@@ -783,18 +783,36 @@ async function handleLogout(request, env, auth) {
 
 /* --------------------------------- sync ---------------------------------- */
 
+/** Rows per page when a device pulls its changes. */
+const SYNC_PAGE = 500;
+
 /** Delta sync: everything the user changed since a server timestamp. */
 async function handleSyncGet(env, url, userId) {
   const since = Number(url.searchParams.get('since')) || 0;
+  // Read the clock before the rows so a write made during the pull is not skipped.
+  const serverTime = nowMs();
   const payload = {};
   for (const table of Object.keys(TABLES)) {
     const owned = scope(table, userId);
-    const { results } = await env.DB.prepare(
-      `SELECT * FROM ${table} WHERE ${owned.sql} AND updated_at >= ? ORDER BY updated_at ASC LIMIT 2000`
-    ).bind(...owned.binds, since).all();
-    payload[table] = results || [];
+    // Page by (updated_at, id) so a table with many rows still syncs in full.
+    const rows = [];
+    let cursorTime = since;
+    let cursorId = '';
+    for (;;) {
+      const { results } = await env.DB.prepare(
+        `SELECT * FROM ${table} WHERE ${owned.sql} AND (updated_at > ? OR (updated_at = ? AND id > ?))
+         ORDER BY updated_at ASC, id ASC LIMIT ${SYNC_PAGE}`
+      ).bind(...owned.binds, cursorTime, cursorTime, cursorId).all();
+      const batch = results || [];
+      rows.push(...batch);
+      if (batch.length < SYNC_PAGE) break;
+      const last = batch[batch.length - 1];
+      cursorTime = last.updated_at;
+      cursorId = last.id;
+    }
+    payload[table] = rows;
   }
-  payload.server_time = nowMs();
+  payload.server_time = serverTime;
   return json({ data: payload });
 }
 
