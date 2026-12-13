@@ -19,8 +19,7 @@
   // Set it here (or as a secret) to show "Continue with Google" on /auth.
   // SUPPORT_EMAIL sends the mail and receives the replies.
   "vars": {
-    "SUPPORT_EMAIL": "istiaq.dev@gmail.com",
-    "GOOGLE_CLIENT_ID": "102769318501-himb0pl66rgksbtiihegsho21m9iok24.apps.googleusercontent.com"
+    "SUPPORT_EMAIL": "istiaq.dev@gmail.com"
   },
 
   // Replace database_id with the value printed by `wrangler d1 create wallet-planner-db`.
