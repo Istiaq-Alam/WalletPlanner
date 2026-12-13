@@ -102,7 +102,7 @@ export function budgetProgress(data, year, month) {
     categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
   }
   const categories = categoryMap(data);
-  const details = data.budgetDetails
+  const rows = data.budgetDetails
     .filter((detail) => detail.year === year && detail.month === month)
     .map((detail) => {
       const amount = Number(detail.amount_minor) || 0;
@@ -131,7 +131,7 @@ export function budgetProgress(data, year, month) {
     repeats: Boolean(overallRow.is_every_month),
   } : null;
 
-  return { overall, categories, spent, totalCaps: sumBy(details, (d) => d.amount) };
+  return { overall, categories: rows, spent, totalCaps: sumBy(rows, (d) => d.amount) };
 }
 
 /**

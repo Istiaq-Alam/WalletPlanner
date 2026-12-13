@@ -1,0 +1,131 @@
+/**
+ * Tiny History API router. Every view module exports `render(root)`.
+ * Unknown paths render the not-found view with a real 404 title.
+ */
+
+import { closeSheet } from './ui.js';
+
+const ROUTES = {
+  '/': { view: () => import('./views/dashboard.js'), title: 'PocketLedger · Home' },
+  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · PocketLedger' },
+  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · PocketLedger' },
+  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · PocketLedger' },
+  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · PocketLedger' },
+};
+
+let current = null;
+let renderToken = 0;
+
+export function navigate(path, { replace = false } = {}) {
+  const url = new URL(path, window.location.origin);
+  const target = url.pathname.replace(/\/+$/, '') || '/';
+  if (target === current && !replace) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  if (replace) history.replaceState({}, '', target);
+  else history.pushState({}, '', target);
+  current = target;
+  renderRoute(target);
+}
+
+export function startRouter() {
+  current = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (window.location.pathname !== current) history.replaceState({}, '', current);
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target.closest('a[href]');
+    if (!anchor) return;
+    if (anchor.target && anchor.target !== '_self') return;
+    if (anchor.hasAttribute('download')) return;
+    const href = anchor.getAttribute('href');
+    if (!href || !href.startsWith('/') || href.startsWith('//')) return;
+    const url = new URL(href, window.location.origin);
+    if (url.origin !== window.location.origin) return;
+    event.preventDefault();
+    navigate(url.pathname + url.search);
+  });
+
+  window.addEventListener('popstate', () => {
+    current = window.location.pathname.replace(/\/+$/, '') || '/';
+    renderRoute(current);
+  });
+
+  renderRoute(current);
+}
+
+export async function refresh() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const route = ROUTES[path];
+  if (!route) return;
+  if (!onboarded()) {
+    const { render } = await import('./views/onboarding.js');
+    await render(document.getElementById('view'));
+    return;
+  }
+  const main = document.getElementById('view');
+  const { render } = await route.view();
+  await render(main);
+}
+
+async function renderRoute(path) {
+  const main = document.getElementById('view');
+  if (!main) return;
+  closeSheet();
+  document.body.classList.remove('is-onboarding');
+  main.setAttribute('aria-busy', 'true');
+  const token = ++renderToken;
+  window.scrollTo({ top: 0 });
+
+  if (!onboarded()) {
+    document.title = 'Welcome · PocketLedger';
+    const { render } = await import('./views/onboarding.js');
+    if (token !== renderToken) return;
+    await render(main);
+    main.removeAttribute('aria-busy');
+    return;
+  }
+
+  const route = ROUTES[path];
+  if (!route) {
+    document.title = 'Page not found · PocketLedger';
+    const { render } = await import('./views/not-found.js');
+    if (token !== renderToken) return;
+    await render(main);
+    main.removeAttribute('aria-busy');
+    return;
+  }
+
+  document.title = route.title;
+  try {
+    const { render } = await route.view();
+    if (token !== renderToken) return;
+    await render(main);
+    main.removeAttribute('aria-busy');
+    syncTabbar(path);
+  } catch (error) {
+    console.error('View failed to render', error);
+    main.innerHTML = `
+      <div class="empty">
+        <h1>Something went wrong</h1>
+        <p>The view could not load. Reloading usually fixes it.</p>
+        <button class="btn primary" type="button" onclick="window.location.reload()">Reload</button>
+      </div>`;
+    main.removeAttribute('aria-busy');
+  }
+}
+
+function onboarded() {
+  return localStorage.getItem('pl_onboarded') === '1';
+}
+
+function syncTabbar(path) {
+  document.querySelectorAll('[data-tab]').forEach((link) => {
+    const tabPath = link.dataset.route || '/';
+    const active = tabPath === '/' ? path === '/' : path.startsWith(tabPath);
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+}

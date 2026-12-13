@@ -46,7 +46,15 @@
 }
 .brand-mark svg { width: 18px; height: 18px; }
 
-.topbar-actions { display: flex; align-items: center; gap: var(--space-1); }
+.topbar-actions { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+
+@media (max-width: 360px) {
+  .topbar-inner { gap: 8px; }
+  .brand { font-size: 15px; gap: 8px; }
+  .brand-mark { width: 30px; height: 30px; }
+  .sync-chip { padding: 6px 8px; }
+  #sync-label { display: none; }
+}
 
 .icon-btn {
   width: 44px;
@@ -274,7 +282,7 @@
 
 .budget-row { display: grid; gap: 6px; padding: var(--space-3) 0; }
 .budget-row + .budget-row { border-top: 1px solid var(--border-subtle); }
-.budget-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.budget-line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px var(--space-3); }
 .budget-name { font-weight: 600; font-size: var(--fs-sm); display: flex; align-items: center; gap: 8px; min-width: 0; }
 .budget-name .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .budget-values { font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -406,6 +414,7 @@
   scrollbar-width: none;
 }
 .chips::-webkit-scrollbar { display: none; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip {
   display: inline-flex;
   align-items: center;
@@ -700,9 +709,17 @@
 }
 .setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
 .setting-row:hover { background: var(--surface-muted); }
+.setting-row .segmented,
+.setting-row .swatches { margin-left: auto; }
+@media (max-width: 480px) {
+  .setting-row.stack { flex-wrap: wrap; }
+  .setting-row.stack .setting-main { flex: 1 1 calc(100% - 56px); }
+  .setting-row.stack .segmented,
+  .setting-row.stack .swatches { flex: 1 1 100%; margin-left: 44px; }
+}
 .setting-main { min-width: 0; flex: 1; }
-.setting-title { font-size: var(--fs-sm); font-weight: 600; }
-.setting-sub { font-size: var(--fs-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
+.setting-title { display: block; font-size: var(--fs-sm); font-weight: 600; }
+.setting-sub { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
 .setting-value { font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .setting-icon {
   width: 34px;
@@ -897,3 +914,30 @@
 @media (min-width: 640px) {
   .form-row.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* --------------------------- Onboarding shell --------------------------- */
+
+body.is-onboarding .topbar,
+body.is-onboarding .tabbar,
+body.is-onboarding .fab { display: none; }
+
+body.is-onboarding .view {
+  padding: 0;
+  max-width: none;
+  min-height: 100dvh;
+}
+
+.onboarding-step {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-2);
+}
+
+.onboard .brand { gap: 8px; font-weight: 800; letter-spacing: -0.01em; }
+.onboard .brand-mark { width: 34px; height: 34px; }
+.onboard .field { margin-top: var(--space-5); }
+.onboard .dots { margin-bottom: var(--space-1); }
+.btn.lg { min-height: 52px; padding: 0 20px; font-size: var(--fs-md); border-radius: var(--radius-md); }

@@ -94,13 +94,13 @@ let syncing = null;
 export function syncNow({ force = false } = {}) {
   if (syncing) return syncing;
   syncing = (async () => {
-    const pending = await outboxCount();
-    if (!isOnline()) {
-      emitSync({ state: 'offline', pending });
-      return { skipped: true, pending };
-    }
-    emitSync({ state: 'syncing', pending });
     try {
+      const pending = await outboxCount();
+      if (!isOnline()) {
+        emitSync({ state: 'offline', pending });
+        return { skipped: true, pending };
+      }
+      emitSync({ state: 'syncing', pending });
       const outbox = await getOutbox();
       if (outbox.length) {
         const ordered = outbox.slice().sort((a, b) => {
@@ -180,6 +180,10 @@ export function receiptUrl(key) {
 }
 
 let started = false;
+let retryTimer = null;
+
+/** Wait before retrying a queue that is still pending. */
+const RETRY_DELAY_MS = 15_000;
 
 export function startSyncLoop() {
   if (started) return;
@@ -192,6 +196,13 @@ export function startSyncLoop() {
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
   document.addEventListener('visibilitychange', safeSync);
   window.addEventListener('pl:changed', () => { syncNow(); });
+  // Queued changes that could not go up (offline, server down) retry sooner
+  // than the regular interval.
+  window.addEventListener('pl:sync', (event) => {
+    if (!event.detail?.pending || !isOnline()) return;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(safeSync, RETRY_DELAY_MS);
+  });
   setInterval(safeSync, SYNC_INTERVAL_MS);
 
   outboxCount().then((pending) => emitSync({ state: isOnline() ? 'pending' : 'offline', pending }));

@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pocketledger",
   "main": "src/worker.js",
-  "compatibility_date": "2026-11-01",
+  "compatibility_date": "2026-12-13",
   "observability": { "enabled": true },
 
   // Static PWA shell. The Worker gets every /api/* request first; everything
@@ -24,10 +24,10 @@
     }
   ],
 
-  // Receipt images and export backups.
+  // Receipt images and export backups (Worker reads env.BUCKET).
   "r2_buckets": [
     {
-      "binding": "FILES",
+      "binding": "BUCKET",
       "bucket_name": "pocketledger-storage"
     }
   ]
