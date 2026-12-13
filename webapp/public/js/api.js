@@ -19,6 +19,7 @@ import {
   outboxCount,
   getActiveUserId,
   getActiveAccount,
+  updateDeviceAccount,
 } from './db-offline.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions'];
@@ -226,6 +227,32 @@ export async function receiptObjectUrl(key) {
 
 let started = false;
 let retryTimer = null;
+
+/**
+ * Refresh the saved account from the server: name, role and Google photo.
+ * A phone that signed in earlier can hold an old avatar URL or none at all,
+ * so call this at boot and after a sync.
+ */
+export async function refreshProfile() {
+  if (!getActiveUserId() || !isOnline()) return null;
+  try {
+    const { data } = await request('/api/auth/me');
+    const user = data?.user;
+    if (!user?.id) return null;
+    const patch = {};
+    if (user.name && user.name !== getActiveAccount()?.name) patch.name = user.name;
+    if (user.role && user.role !== getActiveAccount()?.role) patch.role = user.role;
+    const avatar = /^https:\/\//.test(user.avatar_url || '') ? user.avatar_url : '';
+    if (avatar && avatar !== getActiveAccount()?.avatar) patch.avatar = avatar;
+    if (Object.keys(patch).length) {
+      updateDeviceAccount(user.id, patch);
+      window.dispatchEvent(new CustomEvent('wp:profile-changed'));
+    }
+    return user;
+  } catch {
+    return null; // offline or an expired token: the saved values stay
+  }
+}
 
 /** Wait before retrying a queue that is still pending. */
 const RETRY_DELAY_MS = 15_000;
