@@ -10,6 +10,8 @@
  * published JWKs with Web Crypto. No npm packages, no extra bindings.
  */
 
+import { refreshToken as mailRefreshToken, markMailBroken } from './mail.js';
+
 const encoder = new TextEncoder();
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -137,12 +139,24 @@ export async function consumeOtp(env, { email, purpose, code }) {
 
 let gmailTokenCache = null;
 
+/** The refresh token to use: the admin-connected one, else the deployment secret. */
+async function gmailRefreshToken(env) {
+  try {
+    return await mailRefreshToken(env);
+  } catch {
+    return String(env.GMAIL_REFRESH_TOKEN || '');
+  }
+}
+
 async function gmailAccessToken(env) {
-  if (gmailTokenCache && gmailTokenCache.expiresAt > Date.now() + 30_000) return gmailTokenCache.token;
+  const refresh = await gmailRefreshToken(env);
+  if (gmailTokenCache && gmailTokenCache.forToken === refresh && gmailTokenCache.expiresAt > Date.now() + 30_000) {
+    return gmailTokenCache.token;
+  }
   const body = new URLSearchParams({
     client_id: String(env.GMAIL_CLIENT_ID || ''),
     client_secret: String(env.GMAIL_CLIENT_SECRET || ''),
-    refresh_token: String(env.GMAIL_REFRESH_TOKEN || ''),
+    refresh_token: refresh,
     grant_type: 'refresh_token',
   });
   const response = await fetch('https://oauth2.googleapis.com/token', {
@@ -150,10 +164,18 @@ async function gmailAccessToken(env) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
-  if (!response.ok) throw new Error(`Gmail token refresh failed (${response.status})`);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    // invalid_grant means Google no longer honours this token: tell the admin.
+    if (response.status === 400 || response.status === 401) {
+      await markMailBroken(env, `Gmail token refresh failed (${response.status}) ${detail.slice(0, 200)}`);
+    }
+    throw new Error(`Gmail token refresh failed (${response.status}) ${detail.slice(0, 200)}`);
+  }
   const payload = await response.json();
   gmailTokenCache = {
     token: payload.access_token,
+    forToken: refresh,
     expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000,
   };
   return gmailTokenCache.token;
@@ -221,7 +243,11 @@ function rawMessage({ from, replyTo, to, subject, html }) {
  * local dev never blocks on Google credentials.
  */
 export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
-  if (!env?.GMAIL_REFRESH_TOKEN) {
+  if (!env?.GMAIL_REFRESH_TOKEN && !env?.DB) {
+    console.log('[DEV OTP]', toEmail, purpose, otpCode);
+    return { devFallback: true };
+  }
+  if (!(await gmailRefreshToken(env))) {
     console.log('[DEV OTP]', toEmail, purpose, otpCode);
     return { devFallback: true };
   }
@@ -237,9 +263,36 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
+    if (response.status === 401 || response.status === 403) {
+      await markMailBroken(env, `Gmail send failed (${response.status}) ${detail.slice(0, 200)}`);
+    }
     throw new Error(`Gmail send failed (${response.status}) ${detail.slice(0, 200)}`);
   }
   return { devFallback: false };
+}
+
+/**
+ * Send a plain HTML mail. Used by the admin console to prove that the
+ * connected Google account can still send. Throws with Google's reason.
+ */
+export async function sendMail(env, { to, subject, html }) {
+  const support = supportEmail(env);
+  const raw = rawMessage({ from: support, replyTo: support, to, subject, html });
+  const token = await gmailAccessToken(env);
+  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ raw }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = payload?.error?.message || JSON.stringify(payload).slice(0, 200);
+    if (response.status === 401 || response.status === 403) {
+      await markMailBroken(env, `Gmail send failed (${response.status}) ${detail}`);
+    }
+    throw new Error(`Gmail send failed (${response.status}) ${detail}`);
+  }
+  return { id: String(payload.id || ''), threadId: String(payload.threadId || ''), from: support };
 }
 
 /* ----------------------------- Google ID token ---------------------------- */

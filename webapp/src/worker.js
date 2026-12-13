@@ -38,11 +38,21 @@ import {
   hashPassword,
   verifyPassword,
   signJwt,
+  verifyJwt,
   sessionTtlMs,
   publicUser,
   sessionCookie,
 } from './auth.js';
-import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail } from './otp.js';
+import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
+import {
+  mailStatus,
+  consentUrl,
+  exchangeCode,
+  probeRefreshToken,
+  saveMailCredential,
+  redirectUriFor,
+  markMailBroken,
+} from './mail.js';
 
 /** Copy a response and attach the session cookie (clears it when token is ''). */
 function withSessionCookie(request, response, token, maxAgeSeconds) {
@@ -533,12 +543,19 @@ async function otpChallenge(env, user, purpose, { force = false, status = 200 } 
   }, status);
 }
 
-function handleAuthConfig(env) {
+async function handleAuthConfig(env) {
+  // A token an admin connected in the console counts too, not only the secret.
+  let hasToken = Boolean(env.GMAIL_REFRESH_TOKEN);
+  if (!hasToken) {
+    try {
+      hasToken = (await mailStatus(env)).has_token;
+    } catch { /* keep the secret answer */ }
+  }
   return json({
     data: {
       google_client_id: String(env.GOOGLE_CLIENT_ID || ''),
       support_email: supportEmail(env),
-      gmail_enabled: Boolean(env.GMAIL_REFRESH_TOKEN && env.GMAIL_CLIENT_ID),
+      gmail_enabled: Boolean(hasToken && env.GMAIL_CLIENT_ID),
       currency: DEFAULT_CURRENCY,
       locale: DEFAULT_LOCALE,
     },
@@ -1079,10 +1096,116 @@ async function adminPatchUser(request, env, targetId, actingUser) {
   return json({ data: { user: publicUser(user), sessions_cleared: sessionsCleared, acted_by: actingUser.id } });
 }
 
+/* ------------------------------ mail sending ------------------------------ */
+
+/** GET /api/admin/mail — what the console shows on the mail panel. */
+async function adminMailStatus(request, env) {
+  return json({ data: await mailStatus(env, redirectUriFor(request)) });
+}
+
+/**
+ * POST /api/admin/mail/connect — start Google's consent flow.
+ * The signed state tells the callback which admin asked, and expires in 15 min.
+ */
+async function adminMailConnect(request, env, auth) {
+  if (!env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET) {
+    return fail(409, 'GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET must be set on the project first', 'mail_not_configured');
+  }
+  const redirectUri = redirectUriFor(request);
+  const state = await signJwt(env, {
+    sub: auth.user.id,
+    sid: auth.sessionId,
+    kind: 'mail_connect',
+    exp: Math.floor(Date.now() / 1000) + 900,
+  });
+  return json({ data: { url: consentUrl({ clientId: env.GMAIL_CLIENT_ID, redirectUri, state }), redirect_uri: redirectUri } });
+}
+
+/**
+ * GET /api/admin/mail/callback — Google sends the browser back here.
+ * Public on purpose: it answers with a redirect to /admin, not JSON, and the
+ * signed state plus a fresh admin role check guard it.
+ */
+async function adminMailCallback(request, env) {
+  const url = new URL(request.url);
+  const back = (params) => Response.redirect(new URL(`/admin?${params}`, url.origin).toString(), 302);
+  const denied = url.searchParams.get('error');
+  if (denied) return back(`mail=cancelled&reason=${encodeURIComponent(denied)}`);
+
+  const code = url.searchParams.get('code') || '';
+  if (!code) return back('mail=error&reason=no_code');
+
+  let state = null;
+  try {
+    state = await verifyJwt(env, url.searchParams.get('state') || '');
+  } catch { /* invalid */ }
+  if (!state || state.kind !== 'mail_connect' || !state.sub) return back('mail=error&reason=bad_state');
+
+  const admin = await env.DB.prepare(
+    "SELECT id, role, is_active FROM users WHERE id = ? AND deleted_at IS NULL"
+  ).bind(state.sub).first();
+  if (!admin || admin.role !== 'admin' || !Number(admin.is_active)) return back('mail=error&reason=not_admin');
+
+  const session = await env.DB.prepare('SELECT id, user_id, expires_at FROM sessions WHERE id = ?')
+    .bind(state.sid || '').first();
+  if (!session || session.user_id !== state.sub || Number(session.expires_at) <= Date.now()) {
+    return back('mail=error&reason=session_ended');
+  }
+
+  try {
+    const granted = await exchangeCode(env, { code, redirectUri: redirectUriFor(request) });
+    if (!granted.refreshToken) {
+      throw new Error('Google returned no refresh token. Remove WalletPlanner from the Google account page, then connect again.');
+    }
+    await probeRefreshToken(env, granted.refreshToken);
+    await saveMailCredential(env, {
+      token: granted.refreshToken,
+      accountEmail: granted.accountEmail,
+      scopes: granted.scopes,
+      by: admin.id,
+    });
+    return back('mail=connected');
+  } catch (error) {
+    await markMailBroken(env, error.message);
+    return back(`mail=error&reason=${encodeURIComponent(error.message.slice(0, 160))}`);
+  }
+}
+
+/** POST /api/admin/mail/test — send one mail to prove the token still works. */
+async function adminMailTest(request, env, auth) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  const to = String(body?.to || auth.user.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return fail(422, 'Enter a valid email address', 'invalid_email');
+
+  const support = supportEmail(env);
+  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px">
+    <h2 style="color:#078A6E;margin:0 0 8px">Mail sending works</h2>
+    <p style="font-size:14px;line-height:1.6;color:#4B5651;margin:0 0 12px">
+      This test came from the WalletPlanner admin console. Account activation and password reset codes travel the same path.
+    </p>
+    <p style="font-size:12px;color:#6C7873;margin:0">Sent as ${support} · ${new Date().toISOString()}</p>
+  </div>`;
+
+  try {
+    const result = await sendMail(env, { to, subject: 'WalletPlanner mail test', html });
+    return json({ data: { sent: true, to, message_id: result.id, from: result.from } });
+  } catch (error) {
+    return fail(502, error.message || 'Mail did not send', 'mail_failed');
+  }
+}
+
 async function handleAdmin(request, env, path, auth) {
   const method = request.method;
   if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
   if (path === '/api/admin/users' && method === 'GET') return adminUsers(env);
+  if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
+  if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);
+  if (path === '/api/admin/mail/test' && method === 'POST') return adminMailTest(request, env, auth);
 
   const ledgerMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ledger$/);
   if (ledgerMatch && method === 'GET') return adminLedger(env, decodeURIComponent(ledgerMatch[1]));
@@ -1112,6 +1235,10 @@ async function handle(request, env, ctx) {
   if (path === '/api/auth/login' && method === 'POST') return handleLogin(request, env);
   if (path === '/api/auth/forgot-password' && method === 'POST') return handleForgotPassword(request, env);
   if (path === '/api/auth/reset-password' && method === 'POST') return handleResetPassword(request, env);
+
+  // Google redirects the browser here, so this runs before the JSON auth gate
+  // and answers with a redirect. The signed state and an admin check guard it.
+  if (path === '/api/admin/mail/callback' && method === 'GET') return adminMailCallback(request, env);
 
   const auth = await authenticate(request, env);
 

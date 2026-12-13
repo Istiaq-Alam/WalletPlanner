@@ -1,20 +1,20 @@
 /**
- * Settings: money defaults, appearance, wallets, categories, recurring bills,
- * local data, and the optional server connection.
+ * Settings: money defaults, appearance, wallets, categories, recurring bills
+ * and local data. Backup runs by itself in the background (see api.js), so
+ * there is no server connection to configure here.
  */
 
 import {
   loadAll, walletBalances, defaultWallet,
 } from '../store.js';
 import {
-  escapeHtml, fmtMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
+  escapeHtml, fmtMoney, icon, openSheet, closeSheet, toast, setBusy,
   parseAmountToMinor, currencyInfo, CURRENCIES, todayInputValue,
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
-  getAll, outboxCount, getMeta, getActiveAccount,
+  getAll, getActiveAccount,
 } from '../db-offline.js';
-import { syncNow } from '../api.js';
 
 const ACCENTS = [
   { id: 'teal', label: 'Teal', color: '#0f6f5c' },
@@ -64,8 +64,6 @@ export async function render(root) {
   const settings = data.settings;
   const balances = walletBalances(data);
   const preferred = defaultWallet(data);
-  const pending = await outboxCount();
-  const lastSync = await getMeta('last_sync', 0);
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
   const account = getActiveAccount();
 
@@ -75,7 +73,7 @@ export async function render(root) {
       <button class="settings-back" type="button" data-back aria-label="Back to home">${icon('arrowLeft', 20)}</button>
       <h1 class="settings-head-title">Settings</h1>
     </header>
-    <p class="settings-lede">Stored on this device. Sync is optional.</p>
+    <p class="settings-lede">Saved on this device. Backs up by itself when you are online.</p>
 
     <p class="settings-section-title">Money</p>
     <div class="list-card">
@@ -243,37 +241,13 @@ export async function render(root) {
       </button>
     </div>
 
-    <p class="settings-section-title">Sync (optional)</p>
-    <div class="list-card">
-      <div class="setting-row setting-row-wrap">
-        <span class="setting-icon setting-icon-mint">${icon('cloud', 20)}</span>
-        <span class="setting-main">
-          <span class="setting-title">Backup server</span>
-          <span class="setting-sub">${pending ? `${pending} change${pending === 1 ? '' : 's'} waiting` : 'All changes saved locally'} · last sync ${lastSync ? escapeHtml(fmtDate(lastSync)) : 'never'}</span>
-        </span>
-        <button class="btn sm" type="button" data-sync-now>${icon('refresh', 14)} Sync now</button>
-      </div>
-      <div class="setting-row setting-row-form">
-        <div class="field">
-          <label class="label" for="api-base">Server URL</label>
-          <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://wallet-planner.example.workers.dev"
-            value="${escapeHtml(settings.api_base)}" autocomplete="off" />
-        </div>
-        <div class="field">
-          <span class="label">Session</span>
-          <p class="field-hint">Signed in as ${escapeHtml(account?.email || 'this device')}. Syncing uses your account token.</p>
-        </div>
-        <button class="btn" type="button" data-save-sync>Save connection</button>
-      </div>
-    </div>
-
     <p class="settings-section-title">About</p>
     <div class="list-card">
       <div class="setting-row">
         <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">WalletPlanner 1.0.5</span>
-          <span class="setting-sub">Offline first. Your entries stay in this browser until you sync or export them.</span>
+          <span class="setting-sub">Offline first. Entries save in this browser and back up to your account when you are online.</span>
         </span>
       </div>
       <div class="setting-row">
@@ -357,25 +331,6 @@ export async function render(root) {
   root.querySelector('[data-export-csv]').addEventListener('click', () => exportCsv(data));
   root.querySelector('#import-file').addEventListener('change', (event) => importJson(event, root));
   root.querySelector('[data-clear]').addEventListener('click', () => clearData(root));
-
-  /* Sync */
-  root.querySelector('[data-save-sync]').addEventListener('click', () => {
-    saveSettings({
-      api_base: root.querySelector('#api-base').value.trim(),
-    });
-    toast('Connection saved. Syncing now.');
-    syncNow();
-  });
-  root.querySelector('[data-sync-now]').addEventListener('click', async (event) => {
-    const button = event.currentTarget;
-    setBusy(button, true, 'Syncing');
-    const result = await syncNow();
-    setBusy(button, false);
-    if (result.skipped) toast('You are offline. Changes stay queued.', 'error');
-    else if (result.ok) toast('Everything is up to date.');
-    else toast(`Sync failed. ${result.error}`, 'error');
-    render(root);
-  });
 }
 
 /* --------------------------------- Sheets -------------------------------- */

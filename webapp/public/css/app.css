@@ -133,17 +133,11 @@
 .pill-mint { background: var(--accent-weak); border-color: transparent; color: var(--accent-strong); }
 .pill-neutral { color: var(--text-secondary); }
 
-.pill-btn .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-inactive);
-}
-
-.sync-chip[data-state='pending'] .dot { background: var(--warning-color); }
-.sync-chip[data-state='synced'] .dot { background: var(--accent-bright); }
-.sync-chip[data-state='offline'] .dot { background: var(--expense-color); }
-.sync-chip[data-state='local'] .dot { background: var(--text-tertiary); }
+/* Sync icon in the topbar: green while the app can reach the server, dim
+   while it cannot. Tapping it reports the state in a toast. */
+.sync-chip { color: var(--income-color); }
+.sync-chip svg { display: block; }
+.sync-chip[data-state='offline'] { color: var(--text-tertiary); opacity: 0.45; }
 
 /* --------------------------------- Tabbar ------------------------------- */
 

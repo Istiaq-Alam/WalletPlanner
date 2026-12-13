@@ -31,16 +31,20 @@ async function boot() {
   });
   window.addEventListener('wp:auth-changed', () => reloadRoute());
 
-  const chip = document.getElementById('sync-chip');
-  chip?.addEventListener('click', async () => {
-    if (!getSettings().api_base) {
-      navigate('/settings');
-      toast('Add a backup server to sync.');
+  // The topbar sync icon reports the state; it does not change anything.
+  document.getElementById('sync-chip')?.addEventListener('click', async () => {
+    const { pending, lastSync, online } = await syncFacts();
+    if (!online) {
+      toast(pending
+        ? `You are offline. ${pending} change${pending === 1 ? '' : 's'} saved here, they upload when you are back online.`
+        : 'You are offline. Everything is saved in this browser.');
       return;
     }
-    const result = await syncNow();
-    if (result.ok) toast('Sync complete.');
-    else if (!result.skipped) toast(`Sync failed. ${result.error}`, 'error');
+    if (pending) {
+      toast(`${pending} change${pending === 1 ? '' : 's'} saved here, still uploading.`);
+      return;
+    }
+    toast(lastSync ? `Online. Everything is synced. Last backup ${ago(lastSync)}.` : 'Online. Your changes back up by themselves.');
   });
 
   window.addEventListener('wp:changed', () => refresh());
@@ -109,35 +113,50 @@ function paintAccount() {
   if (!getActiveUserId()) document.getElementById('account-btn')?.setAttribute('hidden', '');
 }
 
+/** Short relative time, e.g. "4 min ago". */
+function ago(ms) {
+  const diff = Date.now() - Number(ms || 0);
+  if (!Number.isFinite(diff) || diff < 0) return 'just now';
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.round(diff / 60_000)} min ago`;
+  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)} h ago`;
+  return `${Math.round(diff / 86_400_000)} d ago`;
+}
+
+/** What the sync icon needs: online or not, what is queued, last backup. */
+async function syncFacts() {
+  return {
+    online: isOnline(),
+    pending: await outboxCount().catch(() => 0),
+    lastSync: await getMeta('last_sync', 0).catch(() => 0),
+  };
+}
+
+/**
+ * Green while the app can reach the server, dim while offline. The button is a
+ * status light only; entries save in the browser and upload in the background.
+ */
 async function paintSyncState() {
   const chip = document.getElementById('sync-chip');
   const label = document.getElementById('sync-label');
-  if (!chip || !label) return;
-  const settings = getSettings();
-  const pending = await outboxCount().catch(() => 0);
-  const lastSync = await getMeta('last_sync', 0).catch(() => 0);
+  if (!chip) return;
+  const { pending, lastSync, online } = await syncFacts();
 
-  if (!isOnline()) {
+  if (!online) {
     chip.dataset.state = 'offline';
-    label.textContent = pending ? `${pending} queued` : 'Offline';
-    chip.setAttribute('aria-label', `Offline. ${pending} change${pending === 1 ? '' : 's'} waiting to sync.`);
+    if (label) label.textContent = pending ? `${pending} queued` : 'Offline';
+    chip.setAttribute('aria-label', pending
+      ? `Offline. ${pending} change${pending === 1 ? '' : 's'} waiting to upload.`
+      : 'Offline. Everything is saved in this browser.');
+    chip.title = 'Sync status: offline';
     return;
   }
-  if (!settings.api_base) {
-    chip.dataset.state = 'local';
-    label.textContent = 'On device';
-    chip.setAttribute('aria-label', 'Saved on this device. No backup server configured.');
-    return;
-  }
-  if (pending) {
-    chip.dataset.state = 'pending';
-    label.textContent = `${pending} to sync`;
-    chip.setAttribute('aria-label', `${pending} change${pending === 1 ? '' : 's'} waiting to sync. Tap to sync now.`);
-    return;
-  }
-  chip.dataset.state = 'synced';
-  label.textContent = lastSync ? 'Synced' : 'Ready';
-  chip.setAttribute('aria-label', lastSync ? 'All changes synced.' : 'Ready to sync.');
+
+  chip.dataset.state = pending ? 'pending' : 'synced';
+  const text = pending ? `${pending} to sync` : lastSync ? 'Synced' : 'Online';
+  if (label) label.textContent = text;
+  chip.setAttribute('aria-label', `Sync status: ${text}. Tap for details.`);
+  chip.title = `Sync status: ${text}`;
 }
 
 boot().catch((error) => {

@@ -78,9 +78,17 @@ export function renderAdminPage({ user, path }) {
     .u-row:last-child { border-bottom: 0; }
     .u-row:hover { background: var(--surface-muted); }
     .u-avatar {
-      width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center;
+      position: relative; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center;
       font-weight: 700; font-size: 14px; background: var(--accent-weak); color: var(--accent-strong);
+      overflow: hidden; flex: none;
     }
+    .u-avatar img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      background: var(--surface-muted);
+    }
+    .u-avatar-letter { position: relative; z-index: 0; }
+    .u-avatar img + .u-avatar-letter { z-index: -1; }
+    .u-avatar-big { width: 48px; height: 48px; font-size: 18px; border-radius: 16px; }
     .u-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-mail { font-size: 12px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-num { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -107,11 +115,29 @@ export function renderAdminPage({ user, path }) {
     .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); text-decoration: none; margin-bottom: 12px; }
     .back-link:hover { color: var(--accent-primary); }
     .user-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 18px; }
-    .user-hero .u-avatar { width: 48px; height: 48px; font-size: 18px; border-radius: 16px; }
     .user-hero .who { min-width: 0; }
     .user-hero .who h1 { font-size: 20px; margin: 0; }
     .user-hero .who p { margin: 2px 0 0; font-size: 13px; color: var(--text-secondary); }
     .user-hero .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .mail-wrap { padding: 16px 18px; display: grid; gap: 12px; }
+    .mail-wrap p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+    .mail-facts { display: grid; gap: 8px; }
+    .mail-fact { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; font-size: 13px; align-items: baseline; }
+    .mail-fact .k { color: var(--text-tertiary); font-weight: 600; }
+    .mail-fact .v { color: var(--text-primary); overflow-wrap: anywhere; }
+    @media (max-width: 560px) { .mail-fact { grid-template-columns: 1fr; gap: 2px; } }
+    .mail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mail-note { font-size: 12px; color: var(--text-tertiary); }
+    .mail-error {
+      font-size: 12px; color: var(--expense-color); background: var(--expense-weak);
+      border-radius: 10px; padding: 9px 11px; overflow-wrap: anywhere;
+    }
+    .code-line {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      background: var(--surface-muted); border: 1px solid var(--border-subtle); border-radius: 10px;
+      padding: 8px 10px; overflow-wrap: anywhere; user-select: all;
+    }
 
     .empty-state { padding: 34px 18px; text-align: center; color: var(--text-secondary); font-size: 14px; }
     .admin-foot { text-align: center; font-size: 12px; color: var(--text-tertiary); padding: 18px 16px 0; }
@@ -220,9 +246,21 @@ export function renderAdminPage({ user, path }) {
       </div>\`;
     }
 
+    // Profile photo when the account has one, otherwise the first letter.
+    function avatar(row, big = false) {
+      const letter = escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase());
+      const url = typeof row.avatar_url === 'string' && /^https:\/\//.test(row.avatar_url) ? row.avatar_url : '';
+      if (!url) return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\`;
+      return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">
+        <img src="\${escapeHtml(url)}" alt="\${escapeHtml(row.name || 'Profile')}" loading="lazy" referrerpolicy="no-referrer"
+          onerror="this.remove()" />
+        <span class="u-avatar-letter">\${letter}</span>
+      </span>\`;
+    }
+
     function userRow(row) {
       return \`<a class="u-row" href="/admin/users/\${encodeURIComponent(row.id)}">
-        <span class="u-avatar">\${escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase())}</span>
+        \${avatar(row)}
         <span style="min-width:0">
           <span class="u-name">\${escapeHtml(row.name || 'Unnamed')}</span>
           <span class="u-mail">\${escapeHtml(row.email || '')}</span>
@@ -238,8 +276,73 @@ export function renderAdminPage({ user, path }) {
       </a>\`;
     }
 
+    function mailPanel(mail) {
+      if (!mail) return '';
+      const healthy = mail.status === 'ok' && mail.has_token;
+      const label = !mail.has_token ? 'no token'
+        : mail.status === 'invalid' ? 'needs reconnect'
+        : healthy ? 'sending' : mail.status;
+      const sourceText = mail.source === 'console' ? 'Connected here by an admin'
+        : mail.source === 'secret' ? 'Deployment secret GMAIL_REFRESH_TOKEN'
+        : 'Nothing connected yet';
+
+      return \`<section class="panel">
+        <div class="panel-head">
+          <h2>Mail sending</h2>
+          <span class="count"><span class="pill \${healthy ? 'pill-on' : 'pill-off'}">\${escapeHtml(label)}</span></span>
+        </div>
+        <div class="mail-wrap">
+          <p>Account codes and password resets go out through the Gmail API. If the token stops working, connect the Google account again here. No redeploy needed.</p>
+          <div class="mail-facts">
+            <div class="mail-fact"><span class="k">Token source</span><span class="v">\${escapeHtml(sourceText)}</span></div>
+            <div class="mail-fact"><span class="k">Sender account</span><span class="v">\${escapeHtml(mail.account_email || mail.support_email || 'not known yet')}</span></div>
+            <div class="mail-fact"><span class="k">Last connected</span><span class="v">\${escapeHtml(when(mail.connected_at))}</span></div>
+            <div class="mail-fact"><span class="k">Google client</span><span class="v">\${mail.configured ? 'client id and secret set' : 'client id or secret missing'}</span></div>
+            \${mail.last_error ? \`<div class="mail-fact"><span class="k">Last error</span><span class="v mail-error">\${escapeHtml(mail.last_error)}</span></div>\` : ''}
+          </div>
+          <div class="mail-actions">
+            <button class="btn primary sm" type="button" data-mail="connect">\${mail.has_token ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
+            <button class="btn sm" type="button" data-mail="test" \${mail.has_token ? '' : 'disabled'}>Send test mail</button>
+          </div>
+          <p class="mail-note">Add this redirect URI to the Google OAuth client before you connect:</p>
+          <div class="code-line">\${escapeHtml(mail.redirect_uri || '')}</div>
+        </div>
+      </section>\`;
+    }
+
+    function wireMailButtons(mail) {
+      const connect = $('[data-mail="connect"]');
+      const test = $('[data-mail="test"]');
+      connect?.addEventListener('click', async () => {
+        connect.disabled = true;
+        try {
+          const data = await api('/api/admin/mail/connect', { method: 'POST' });
+          location.href = data.url;
+        } catch (error) {
+          toast(error.message);
+          connect.disabled = false;
+        }
+      });
+      test?.addEventListener('click', async () => {
+        test.disabled = true;
+        test.textContent = 'Sending…';
+        try {
+          const data = await api('/api/admin/mail/test', { method: 'POST', body: JSON.stringify({ to: SELF.email }) });
+          toast(\`Test mail sent to \${data.to}\`);
+        } catch (error) {
+          toast(error.message);
+        }
+        test.disabled = false;
+        test.textContent = 'Send test mail';
+      });
+    }
+
     async function renderOverview() {
-      const [overview, users] = await Promise.all([api('/api/admin/overview'), api('/api/admin/users')]);
+      const [overview, users, mail] = await Promise.all([
+        api('/api/admin/overview'),
+        api('/api/admin/users'),
+        api('/api/admin/mail').catch(() => null),
+      ]);
 
       setHtml(\`
         <div class="admin-head">
@@ -254,6 +357,8 @@ export function renderAdminPage({ user, path }) {
           \${statCard({ label: 'Recent sign-ups', value: String(overview.recent_signups.length), sub: 'last five accounts' })}
         </div>
 
+        \${mailPanel(mail)}
+
         <section class="panel">
           <div class="panel-head">
             <h2>Newest accounts</h2>
@@ -263,7 +368,7 @@ export function renderAdminPage({ user, path }) {
             \${overview.recent_signups.length
               ? overview.recent_signups.map((row) => \`
                 <div class="list-row">
-                  <span class="u-avatar">\${escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase())}</span>
+                  \${avatar(row)}
                   <span class="grow">
                     <div>\${escapeHtml(row.name || 'Unnamed')}</div>
                     <div class="muted">\${escapeHtml(row.email || '')}</div>
@@ -291,6 +396,8 @@ export function renderAdminPage({ user, path }) {
           \${statCard({ label: 'Spending logged', value: money(overview.expense_minor) })}
         </div>
       \`);
+
+      wireMailButtons(mail);
     }
 
     async function renderUser(id) {
@@ -305,7 +412,7 @@ export function renderAdminPage({ user, path }) {
 
         <section class="panel">
           <div class="user-hero">
-            <span class="u-avatar">\${escapeHtml((user.name || user.email || '?').charAt(0).toUpperCase())}</span>
+            \${avatar(user)}
             <div class="who">
               <h1>\${escapeHtml(user.name || 'Unnamed')}</h1>
               <p>\${escapeHtml(user.email || '')} · joined \${escapeHtml(when(user.created_at))}</p>
@@ -405,7 +512,18 @@ export function renderAdminPage({ user, path }) {
       }
     }
 
+    function mailReturnToast() {
+      const params = new URLSearchParams(location.search);
+      const result = params.get('mail');
+      if (!result) return;
+      if (result === 'connected') toast('Gmail connected. Mail sending works again.');
+      else if (result === 'cancelled') toast('Connect cancelled. Nothing changed.');
+      else toast(\`Connect failed: \${params.get('reason') || 'unknown reason'}\`);
+      history.replaceState(null, '', location.pathname);
+    }
+
     window.addEventListener('popstate', route);
+    mailReturnToast();
     route();
   </script>
 </body>
