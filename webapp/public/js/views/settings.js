@@ -66,6 +66,7 @@ export async function render(root) {
   const preferred = defaultWallet(data);
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
   const account = getActiveAccount();
+  const accountPhoto = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
 
   root.className = 'view view-settings';
   root.innerHTML = `
@@ -192,7 +193,9 @@ export async function render(root) {
     <p class="settings-section-title">Account</p>
     <div class="list-card">
       <div class="setting-row">
-        <span class="setting-icon setting-icon-mint">${escapeHtml(((account?.name || account?.email) || '?').trim().charAt(0).toUpperCase())}</span>
+        ${accountPhoto
+          ? `<img class="setting-icon setting-icon-photo" src="${escapeHtml(accountPhoto)}" alt="" referrerpolicy="no-referrer" />`
+          : `<span class="setting-icon setting-icon-mint">${escapeHtml(((account?.name || account?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
         <span class="setting-main">
           <span class="setting-title">${escapeHtml(account?.name || 'Signed in')}</span>
           <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>

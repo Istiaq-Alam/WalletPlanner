@@ -365,15 +365,22 @@ export async function render(root) {
       accountList.innerHTML = '';
       return;
     }
-    accountList.innerHTML = saved.map((account) => `
+    accountList.innerHTML = saved.map((account) => {
+      const photo = /^https:\/\//.test(account.avatar || '') ? account.avatar : '';
+      const letter = escapeHtml((account.name || account.email || '?').trim().charAt(0).toUpperCase());
+      const avatar = photo
+        ? `<img class="auth-account-avatar auth-account-photo" src="${escapeHtml(photo)}" alt="" referrerpolicy="no-referrer" />`
+        : `<span class="auth-account-avatar" aria-hidden="true">${letter}</span>`;
+      return `
       <button class="auth-account pressable" type="button" data-account="${escapeHtml(account.id)}">
-        <span class="auth-account-avatar" aria-hidden="true">${escapeHtml((account.name || account.email || '?').trim().charAt(0).toUpperCase())}</span>
+        ${avatar}
         <span class="auth-account-text">
           <span class="auth-account-name">${escapeHtml(account.name || account.email)}</span>
           <span class="auth-account-mail">${escapeHtml(account.email || '')}</span>
         </span>
         <span class="auth-account-go" aria-hidden="true">${icon('arrowRight', 18)}</span>
-      </button>`).join('');
+      </button>`;
+    }).join('');
   };
 
   const goTo = (next) => {

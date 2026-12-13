@@ -47,17 +47,17 @@
 }
 .pressable:active { transform: scale(0.975); }
 
-/* Sheet: slides up with the iOS-style curve, backdrop fades in. */
+/* Sheet: rises and fades in, since it is centred on screen. */
 @keyframes pl-sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes pl-backdrop-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 .sheet-backdrop { animation: pl-backdrop-in 220ms ease both; }
-.sheet { animation: pl-sheet-up 420ms var(--ease-sheet) both; }
+.sheet { animation: pl-sheet-up 260ms var(--ease-sheet) both; }
 
 /* Toasts slide in from the bottom. */
 @keyframes pl-toast-in {
@@ -95,6 +95,61 @@
   to { background-position: calc(200px + 100%) 0; }
 }
 
+/* Cards and tappable parts: lift on hover (mouse), press down on touch. */
+.card,
+.cat-card,
+.goal-card,
+.row-btn,
+.setting-row,
+.chip,
+.pill-action,
+.pill-mint,
+.split-pill,
+.tile,
+.month-pill button,
+.tab {
+  transition:
+    transform 180ms var(--ease-out),
+    box-shadow 220ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover,
+  .cat-card:hover,
+  .goal-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.28);
+  }
+  .row-btn:hover,
+  .setting-row:hover {
+    background-color: var(--surface-card);
+    border-color: var(--border-subtle);
+  }
+  .chip:hover,
+  .pill-action:hover,
+  .pill-mint:hover,
+  .split-pill:hover {
+    filter: brightness(0.97);
+  }
+  .tile:hover { transform: translateY(-1px); }
+}
+
+.card:active,
+.cat-card:active,
+.goal-card:active,
+.row-btn:active,
+.setting-row:active,
+.chip:active,
+.pill-action:active,
+.pill-mint:active,
+.split-pill:active,
+.tile:active {
+  transform: scale(0.985);
+}
+
 /* Reduced motion: keep the final state, drop movement. */
 @media (prefers-reduced-motion: reduce) {
   .stagger-item,
@@ -111,5 +166,19 @@
   .ring-progress { transition: none; }
   .pressable:active,
   .fab:active,
-  .key:active { transform: none; }
+  .key:active,
+  .card:active,
+  .cat-card:active,
+  .goal-card:active,
+  .row-btn:active,
+  .setting-row:active,
+  .chip:active,
+  .pill-action:active,
+  .pill-mint:active,
+  .split-pill:active,
+  .tile:active { transform: none; }
+  .card:hover,
+  .cat-card:hover,
+  .goal-card:hover,
+  .tile:hover { transform: none; }
 }
