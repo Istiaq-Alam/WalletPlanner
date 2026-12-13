@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler pages dev public",
     "deploy": "wrangler pages deploy",
-    "check": "node --check src/worker.js && node --check functions/api/[[path]].js && for f in public/js/*.js public/js/views/*.js public/sw.js; do node --check \"$f\" || exit 1; done",
+    "check": "node --check src/worker.js && node --check src/auth.js && node --check src/otp.js && node --check functions/api/[[path]].js && for f in public/js/*.js public/js/views/*.js public/sw.js; do node --check \"$f\" || exit 1; done",
     "db:migrate:local": "wrangler d1 migrations apply wallet-planner-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply wallet-planner-db --remote"
   },

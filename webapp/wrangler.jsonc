@@ -10,6 +10,19 @@
   // build output directory public.
   "pages_build_output_dir": "./public",
 
+  // Public settings. Secrets stay out of this file:
+  //   npx wrangler pages secret put JWT_SECRET
+  //   npx wrangler pages secret put GMAIL_CLIENT_ID
+  //   npx wrangler pages secret put GMAIL_CLIENT_SECRET
+  //   npx wrangler pages secret put GMAIL_REFRESH_TOKEN
+  // GOOGLE_CLIENT_ID is the OAuth web client id from Google Cloud Console.
+  // Set it here (or as a secret) to show "Continue with Google" on /auth.
+  // SUPPORT_EMAIL sends the mail and receives the replies.
+  "vars": {
+    "SUPPORT_EMAIL": "istiaq.dev@gmail.com",
+    "GOOGLE_CLIENT_ID": ""
+  },
+
   // Replace database_id with the value printed by `wrangler d1 create wallet-planner-db`.
   "d1_databases": [
     {

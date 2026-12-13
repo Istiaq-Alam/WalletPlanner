@@ -3,8 +3,12 @@
  *
  * Public routes:
  *   GET    /api/health
- *   POST   /api/auth/signup            POST /api/auth/login
- *   POST   /api/auth/logout            GET  /api/auth/me
+ *   GET    /api/auth/config
+ *   POST   /api/auth/google-preview     POST /api/auth/signup
+ *   POST   /api/auth/verify-otp         POST /api/auth/resend-otp
+ *   POST   /api/auth/login              POST /api/auth/forgot-password
+ *   POST   /api/auth/reset-password
+ *   POST   /api/auth/logout             GET  /api/auth/me
  *
  * User routes (Bearer token required, scoped to the signed-in user):
  *   GET/POST       /api/categories           PUT/DELETE /api/categories/:id
@@ -38,6 +42,7 @@ import {
   publicUser,
   sessionCookie,
 } from './auth.js';
+import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail } from './otp.js';
 
 /** Copy a response and attach the session cookie (clears it when token is ''). */
 function withSessionCookie(request, response, token, maxAgeSeconds) {
@@ -453,86 +458,303 @@ async function issueToken(env, user) {
     email: user.email,
     name: user.name,
     role: user.role,
+    avatar_url: user.avatar_url || '',
     exp: Math.floor(session.expiresAt / 1000),
   });
   return { token, session_id: session.id, expires_at: session.expiresAt };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MIN_PASSWORD = 8;
+const DEFAULT_CURRENCY = 'BDT';
+const DEFAULT_LOCALE = 'en-BD';
 
-async function handleSignup(request, env) {
-  let body;
+async function readJson(request) {
   try {
-    body = await request.json();
+    return await request.json();
   } catch {
-    return fail(400, 'Invalid JSON body', 'invalid_json');
+    return null;
   }
-  const name = String(body?.name || '').trim();
-  const email = String(body?.email || '').trim().toLowerCase();
-  const password = String(body?.password || '');
-  if (name.length < 2) return fail(422, 'Enter your name', 'invalid_name');
-  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
-  if (password.length < 6) return fail(422, 'Use at least 6 characters for the password', 'weak_password');
+}
 
-  const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
-  if (existing) return fail(409, 'An account with this email already exists', 'email_taken');
+function userByEmail(env, email) {
+  return env.DB.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').bind(email).first();
+}
 
-  const countRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
-  const isFirstUser = Number(countRow?.total || 0) === 0;
-  const isAdminEmail = Boolean(env.ADMIN_EMAIL) && String(env.ADMIN_EMAIL).toLowerCase() === email;
-  const role = isFirstUser || isAdminEmail ? 'admin' : 'user';
-
-  const id = newId('usr');
-  const now = nowMs();
-  const passwordHash = await hashPassword(password);
-  const currency = String(body?.currency || 'USD').slice(0, 3).toUpperCase();
-  const locale = String(body?.locale || 'en-US').slice(0, 16);
-
-  await env.DB.prepare(
-    `INSERT INTO users (id, name, email, password_hash, role, is_active, currency, locale, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
-  ).bind(id, name, email, passwordHash, role, currency, locale, now, now).run();
-
-  // A personal default wallet keeps the new ledger usable on the first sync.
-  await env.DB.prepare(
-    `INSERT INTO wallets (id, user_id, name, type, opening_balance_minor, color_hex, is_default, created_at, updated_at)
-     VALUES (?, ?, 'Cash', 'cash', 0, '#0f6f5c', 1, ?, ?)`
-  ).bind(`wal_${id}_cash`, id, now, now).run();
-
-  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+/** Mark a user verified and hand them a signed session. */
+async function grantSession(request, env, user, status = 200) {
   const session = await issueToken(env, user);
   return withSessionCookie(
     request,
-    json({ data: { user: publicUser(user), ...session } }, 201),
+    json({ data: { user: publicUser(user), ...session } }, status),
     session.token,
     Math.floor((session.expires_at - Date.now()) / 1000),
   );
 }
 
-async function handleLogin(request, env) {
-  let body;
+async function ensureDefaultWallet(env, userId, now) {
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO wallets (id, user_id, name, type, opening_balance_minor, color_hex, is_default, created_at, updated_at)
+     VALUES (?, ?, 'Cash', 'cash', 0, '#0f6f5c', 1, ?, ?)`
+  ).bind(`wal_${userId}_cash`, userId, now, now).run();
+}
+
+/**
+ * Should this address get the admin role?
+ * Yes for the support address, or while no verified admin exists yet.
+ */
+async function deservesAdmin(env, email) {
+  if (email === supportEmail(env)) return true;
+  if (env.ADMIN_EMAIL && String(env.ADMIN_EMAIL).trim().toLowerCase() === email) return true;
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND email_verified = 1 AND deleted_at IS NULL AND is_active = 1"
+  ).first();
+  return Number(row?.total || 0) === 0;
+}
+
+/** Send a code and shape the challenge response the client expects. */
+async function otpChallenge(env, user, purpose, { force = false, status = 200 } = {}) {
+  let issued;
   try {
-    body = await request.json();
-  } catch {
-    return fail(400, 'Invalid JSON body', 'invalid_json');
+    issued = await issueOtp(env, { user, purpose, force });
+  } catch (error) {
+    console.error('OTP delivery failed', error?.message);
+    return fail(502, 'We could not send the code. Try again in a moment.', 'mail_failed');
   }
+  return json({
+    data: {
+      requires_otp: true,
+      email: user.email,
+      name: user.name,
+      purpose,
+      retry_after: issued.retryAfter || 60,
+      dev_fallback: Boolean(issued.devFallback || !env.GMAIL_REFRESH_TOKEN),
+    },
+  }, status);
+}
+
+function handleAuthConfig(env) {
+  return json({
+    data: {
+      google_client_id: String(env.GOOGLE_CLIENT_ID || ''),
+      support_email: supportEmail(env),
+      gmail_enabled: Boolean(env.GMAIL_REFRESH_TOKEN && env.GMAIL_CLIENT_ID),
+      currency: DEFAULT_CURRENCY,
+      locale: DEFAULT_LOCALE,
+    },
+  });
+}
+
+/**
+ * Step 1 after a Google button press: tell the client what happens next.
+ * The ID token is verified here, so the profile can be trusted for prefill.
+ */
+async function handleGooglePreview(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(body.credential, env.GOOGLE_CLIENT_ID);
+  } catch (error) {
+    return fail(401, error.message || 'Google sign-in failed', 'google_invalid');
+  }
+  if (!profile.email) return fail(422, 'Google did not return an email address', 'google_no_email');
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').bind(profile.email).first();
+  if (!user) {
+    return json({
+      data: {
+        action: 'prefill_signup',
+        email: profile.email,
+        name: profile.name,
+        avatar_url: /^https:\/\//.test(profile.picture) ? profile.picture : '',
+      },
+    });
+  }
+  if (!Number(user.is_active)) {
+    return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
+  }
+
+  const patch = {};
+  if (!user.google_sub && profile.sub) patch.google_sub = profile.sub;
+  if (!user.avatar_url && /^https:\/\//.test(profile.picture)) patch.avatar_url = profile.picture;
+  if (profile.email_verified && !Number(user.email_verified)) patch.email_verified = 1;
+  if (Object.keys(patch).length) {
+    const columns = Object.keys(patch);
+    await env.DB.prepare(`UPDATE users SET ${columns.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+      .bind(...columns.map((c) => patch[c]), nowMs(), user.id).run();
+  }
+  const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+
+  if (!Number(fresh.email_verified)) return otpChallenge(env, fresh, 'signup_verify');
+
+  if (fresh.role !== 'admin' && await deservesAdmin(env, fresh.email)) {
+    await env.DB.prepare("UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?").bind(nowMs(), fresh.id).run();
+    fresh.role = 'admin';
+  }
+  await ensureDefaultWallet(env, fresh.id, nowMs());
+  return grantSession(request, env, fresh);
+}
+
+/**
+ * Create the account, then hold it unverified until the mailed code comes back.
+ * Re-submitting for a pending account refreshes its details and the code.
+ */
+async function handleSignup(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  const name = String(body?.name || '').trim();
+  const email = String(body?.email || '').trim().toLowerCase();
+  const password = String(body?.password || '');
+  if (name.length < 2) return fail(422, 'Enter your name', 'invalid_name');
+  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
+  if (password.length < MIN_PASSWORD) return fail(422, `Use at least ${MIN_PASSWORD} characters for the password`, 'weak_password');
+
+  const existing = await userByEmail(env, email);
+  if (existing) {
+    if (!Number(existing.is_active)) {
+      return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
+    }
+    if (Number(existing.email_verified)) {
+      return fail(409, 'That email already has an account. Sign in instead.', 'email_taken');
+    }
+    await env.DB.prepare('UPDATE users SET name = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+      .bind(name, await hashPassword(password), nowMs(), existing.id).run();
+    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(existing.id).first();
+    return otpChallenge(env, fresh, 'signup_verify');
+  }
+
+  const role = await deservesAdmin(env, email) ? 'admin' : 'user';
+  const id = newId('usr');
+  const now = nowMs();
+  const avatar = /^https:\/\//.test(String(body?.avatar_url || '')) ? String(body.avatar_url).slice(0, 500) : null;
+
+  await env.DB.prepare(
+    `INSERT INTO users (id, name, email, password_hash, role, is_active, email_verified, avatar_url, currency, locale, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)`
+  ).bind(id, name, email, await hashPassword(password), role, avatar, DEFAULT_CURRENCY, DEFAULT_LOCALE, now, now).run();
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  return otpChallenge(env, user, 'signup_verify', { status: 201 });
+}
+
+/** Step 2 of signup: the mailed code turns the pending account on. */
+async function handleVerifyOtp(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  const email = String(body?.email || '').trim().toLowerCase();
+  const code = String(body?.code || '').replace(/\D/g, '');
+  const purpose = String(body?.purpose || 'signup_verify');
+  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
+  if (code.length !== 6) return fail(422, 'Enter the 6-digit code', 'invalid_code');
+  if (!['signup_verify', 'password_reset'].includes(purpose)) return fail(422, 'Unknown code purpose', 'invalid_purpose');
+
+  const user = await userByEmail(env, email);
+  if (!user) return fail(404, 'No account uses this email', 'not_found');
+
+  const checked = await consumeOtp(env, { email, purpose, code });
+  if (!checked.ok) {
+    const status = checked.reason === 'locked' || checked.reason === 'expired' ? 410 : 401;
+    return json({ error: { message: checked.message, code: checked.reason } }, status);
+  }
+
+  if (purpose === 'signup_verify') {
+    const role = user.role !== 'admin' && await deservesAdmin(env, email) ? 'admin' : user.role;
+    await env.DB.prepare('UPDATE users SET email_verified = 1, role = ?, updated_at = ? WHERE id = ?')
+      .bind(role, nowMs(), user.id).run();
+    await ensureDefaultWallet(env, user.id, nowMs());
+  }
+
+  const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+  return grantSession(request, env, fresh);
+}
+
+async function handleResendOtp(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+  const email = String(body?.email || '').trim().toLowerCase();
+  const purpose = String(body?.purpose || 'signup_verify');
+  if (!['signup_verify', 'password_reset'].includes(purpose)) return fail(422, 'Unknown code purpose', 'invalid_purpose');
+
+  const user = await userByEmail(env, email);
+  if (!user) return fail(404, 'No account uses this email', 'not_found');
+  if (!Number(user.is_active)) return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
+  return otpChallenge(env, user, purpose);
+}
+
+async function handleLogin(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
   const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
   if (!email || !password) return fail(422, 'Enter your email and password', 'missing_credentials');
 
-  const user = await env.DB.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').bind(email).first();
+  const user = await userByEmail(env, email);
   const ok = user ? await verifyPassword(password, user.password_hash) : false;
   if (!ok) return fail(401, 'Email or password is not correct', 'invalid_credentials');
   if (!Number(user.is_active)) {
     return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
   }
-  const session = await issueToken(env, user);
-  return withSessionCookie(
-    request,
-    json({ data: { user: publicUser(user), ...session } }),
-    session.token,
-    Math.floor((session.expires_at - Date.now()) / 1000),
-  );
+  // Signed up but never typed the mailed code: send a fresh one.
+  if (!Number(user.email_verified)) return otpChallenge(env, user, 'signup_verify');
+
+  if (user.role !== 'admin' && await deservesAdmin(env, user.email)) {
+    await env.DB.prepare("UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?").bind(nowMs(), user.id).run();
+    user.role = 'admin';
+  }
+  return grantSession(request, env, user);
+}
+
+/** Forgot password, step A. The reply never reveals whether the email exists. */
+async function handleForgotPassword(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+  const email = String(body?.email || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
+
+  const user = await userByEmail(env, email);
+  if (user && Number(user.is_active)) {
+    try {
+      await issueOtp(env, { user, purpose: 'password_reset' });
+    } catch (error) {
+      console.error('Reset mail failed', error?.message);
+    }
+  }
+  return json({ data: { sent: true, email, purpose: 'password_reset', retry_after: 60 } });
+}
+
+/** Forgot password, step B: code plus a new password. */
+async function handleResetPassword(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+  const email = String(body?.email || '').trim().toLowerCase();
+  const code = String(body?.code || '').replace(/\D/g, '');
+  const password = String(body?.password || '');
+  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
+  if (code.length !== 6) return fail(422, 'Enter the 6-digit code', 'invalid_code');
+  if (password.length < MIN_PASSWORD) return fail(422, `Use at least ${MIN_PASSWORD} characters`, 'weak_password');
+
+  const user = await userByEmail(env, email);
+  const checked = await consumeOtp(env, { email, purpose: 'password_reset', code });
+  if (!user || !checked.ok) {
+    const status = user && (checked.reason === 'locked' || checked.reason === 'expired') ? 410 : 401;
+    return json({ error: { message: checked.message || 'That code is not correct.', code: checked.reason || 'invalid_code' } }, status);
+  }
+  if (!Number(user.is_active)) {
+    return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
+  }
+
+  await env.DB.prepare('UPDATE users SET password_hash = ?, email_verified = 1, updated_at = ? WHERE id = ?')
+    .bind(await hashPassword(password), nowMs(), user.id).run();
+  // A reset signs every other device out.
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run();
+  await ensureDefaultWallet(env, user.id, nowMs());
+
+  const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+  return grantSession(request, env, fresh);
 }
 
 async function handleLogout(request, env, auth) {
@@ -683,9 +905,10 @@ async function handleFiles(request, env, path, auth) {
 /* --------------------------------- admin --------------------------------- */
 
 async function adminOverview(env) {
-  const [users, active, tx, volume, recent] = await Promise.all([
+  const [users, active, verified, tx, volume, recent] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS total FROM users WHERE deleted_at IS NULL').first(),
     env.DB.prepare('SELECT COUNT(*) AS total FROM users WHERE deleted_at IS NULL AND is_active = 1').first(),
+    env.DB.prepare('SELECT COUNT(*) AS total FROM users WHERE deleted_at IS NULL AND email_verified = 1').first(),
     env.DB.prepare('SELECT COUNT(*) AS total FROM transactions WHERE deleted_at IS NULL').first(),
     env.DB.prepare(
       `SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE 0 END), 0) AS income,
@@ -693,7 +916,7 @@ async function adminOverview(env) {
          FROM transactions WHERE deleted_at IS NULL`
     ).first(),
     env.DB.prepare(
-      `SELECT id, name, email, role, is_active, created_at FROM users
+      `SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, created_at FROM users
         WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`
     ).all(),
   ]);
@@ -701,6 +924,7 @@ async function adminOverview(env) {
     data: {
       total_users: Number(users?.total || 0),
       active_users: Number(active?.total || 0),
+      verified_users: Number(verified?.total || 0),
       total_transactions: Number(tx?.total || 0),
       income_minor: Number(volume?.income || 0),
       expense_minor: Number(volume?.expense || 0),
@@ -708,6 +932,7 @@ async function adminOverview(env) {
       recent_signups: (recent?.results || []).map((row) => ({
         ...row,
         is_active: Number(row.is_active),
+        email_verified: Number(row.email_verified || 0),
         created_at: Number(row.created_at),
       })),
     },
@@ -716,7 +941,8 @@ async function adminOverview(env) {
 
 async function adminUsers(env) {
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.role, u.is_active, u.currency, u.created_at, u.updated_at,
+    `SELECT u.id, u.name, u.email, u.role, u.is_active, u.email_verified, u.avatar_url, u.google_sub,
+            u.currency, u.created_at, u.updated_at,
             (SELECT COUNT(*) FROM wallets w WHERE w.user_id = u.id AND w.deleted_at IS NULL) AS wallet_count,
             (SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id AND t.deleted_at IS NULL) AS transaction_count,
             (SELECT COALESCE(SUM(amount_minor), 0) FROM transactions t
@@ -736,6 +962,8 @@ async function adminUsers(env) {
     return {
       ...row,
       is_active: Number(row.is_active),
+      email_verified: Number(row.email_verified || 0),
+      has_google: Boolean(row.google_sub),
       created_at: Number(row.created_at),
       wallet_count: Number(row.wallet_count || 0),
       transaction_count: Number(row.transaction_count || 0),
@@ -750,7 +978,7 @@ async function adminUsers(env) {
 
 async function adminLedger(env, userId) {
   const user = await env.DB.prepare(
-    'SELECT id, name, email, role, is_active, currency, locale, created_at, updated_at FROM users WHERE id = ? AND deleted_at IS NULL'
+    'SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, currency, locale, created_at, updated_at FROM users WHERE id = ? AND deleted_at IS NULL'
   ).bind(userId).first();
   if (!user) return fail(404, 'User not found', 'not_found');
 
@@ -834,8 +1062,10 @@ async function adminPatchUser(request, env, targetId, actingUser) {
     passwordHash = await hashPassword(password);
   }
 
-  await env.DB.prepare('UPDATE users SET role = ?, is_active = ?, updated_at = ? WHERE id = ?')
-    .bind(nextRole, nextActive, now, targetId).run();
+  const nextVerified = body?.email_verified === undefined ? Number(target.email_verified || 0) : (Number(body.email_verified) ? 1 : 0);
+
+  await env.DB.prepare('UPDATE users SET role = ?, is_active = ?, email_verified = ?, updated_at = ? WHERE id = ?')
+    .bind(nextRole, nextActive, nextVerified, now, targetId).run();
   if (passwordHash) {
     await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, targetId).run();
     await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId).run();
@@ -874,8 +1104,14 @@ async function handle(request, env, ctx) {
     return json({ status: 'ok', service: 'wallet-planner', time: nowMs() });
   }
 
+  if (path === '/api/auth/config' && method === 'GET') return handleAuthConfig(env);
+  if (path === '/api/auth/google-preview' && method === 'POST') return handleGooglePreview(request, env);
   if (path === '/api/auth/signup' && method === 'POST') return handleSignup(request, env);
+  if (path === '/api/auth/verify-otp' && method === 'POST') return handleVerifyOtp(request, env);
+  if (path === '/api/auth/resend-otp' && method === 'POST') return handleResendOtp(request, env);
   if (path === '/api/auth/login' && method === 'POST') return handleLogin(request, env);
+  if (path === '/api/auth/forgot-password' && method === 'POST') return handleForgotPassword(request, env);
+  if (path === '/api/auth/reset-password' && method === 'POST') return handleResetPassword(request, env);
 
   const auth = await authenticate(request, env);
 

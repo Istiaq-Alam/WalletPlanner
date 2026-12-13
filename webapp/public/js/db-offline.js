@@ -353,8 +353,8 @@ export async function exportAll() {
 /* ---------------- Preferences (kept in localStorage for sync access) ------- */
 
 export const DEFAULT_SETTINGS = {
-  currency: 'USD',
-  locale: 'en-US',
+  currency: 'BDT',
+  locale: 'en-BD',
   theme: 'auto',
   accent: 'teal',
   skin: 'classic',

@@ -155,7 +155,7 @@ export function renderAdminPage({ user, path }) {
       return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     }
 
-    function money(minor, currency = 'USD') {
+    function money(minor, currency = 'BDT') {
       const value = Number(minor || 0) / 100;
       try {
         return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
@@ -229,8 +229,9 @@ export function renderAdminPage({ user, path }) {
         </span>
         <span class="u-num"><strong>\${row.transaction_count}</strong>entries</span>
         <span class="u-num"><strong>\${row.wallet_count}</strong>wallets</span>
-        <span class="u-num u-balance"><strong>\${escapeHtml(money(row.balance_minor, row.currency || 'USD'))}</strong>\${escapeHtml(when(row.last_activity_at))}</span>
+        <span class="u-num u-balance"><strong>\${escapeHtml(money(row.balance_minor, row.currency))}</strong>\${escapeHtml(when(row.last_activity_at))}</span>
         <span style="display:flex;gap:6px;align-items:center">
+          <span class="pill \${row.email_verified ? 'pill-on' : 'pill-off'}">\${row.email_verified ? 'verified' : 'unverified'}</span>
           <span class="pill \${row.role === 'admin' ? 'pill-admin' : 'pill-user'}">\${escapeHtml(row.role)}</span>
           <span class="pill \${row.is_active ? 'pill-on' : 'pill-off'}">\${row.is_active ? 'active' : 'paused'}</span>
         </span>
@@ -247,9 +248,9 @@ export function renderAdminPage({ user, path }) {
         </div>
 
         <div class="stat-grid">
-          \${statCard({ label: 'People', value: String(overview.total_users), sub: \`\${overview.active_users} active\`, hero: true })}
+          \${statCard({ label: 'People', value: String(overview.total_users), sub: \`\${overview.active_users} active · \${overview.verified_users} verified\`, hero: true })}
           \${statCard({ label: 'Entries', value: String(overview.total_transactions), sub: 'across all ledgers' })}
-          \${statCard({ label: 'Tracked volume', value: money(overview.volume_minor, 'USD'), sub: 'income plus expense' })}
+          \${statCard({ label: 'Tracked volume', value: money(overview.volume_minor), sub: 'income plus expense' })}
           \${statCard({ label: 'Recent sign-ups', value: String(overview.recent_signups.length), sub: 'last five accounts' })}
         </div>
 
@@ -267,6 +268,7 @@ export function renderAdminPage({ user, path }) {
                     <div>\${escapeHtml(row.name || 'Unnamed')}</div>
                     <div class="muted">\${escapeHtml(row.email || '')}</div>
                   </span>
+                  <span class="pill \${row.email_verified ? 'pill-on' : 'pill-off'}">\${row.email_verified ? 'verified' : 'unverified'}</span>
                   <span class="pill \${row.role === 'admin' ? 'pill-admin' : 'pill-user'}">\${escapeHtml(row.role)}</span>
                   <span class="muted">\${escapeHtml(when(row.created_at))}</span>
                 </div>\`).join('')
@@ -285,8 +287,8 @@ export function renderAdminPage({ user, path }) {
         </section>
 
         <div class="stat-grid">
-          \${statCard({ label: 'Income logged', value: money(overview.income_minor, 'USD') })}
-          \${statCard({ label: 'Spending logged', value: money(overview.expense_minor, 'USD') })}
+          \${statCard({ label: 'Income logged', value: money(overview.income_minor) })}
+          \${statCard({ label: 'Spending logged', value: money(overview.expense_minor) })}
         </div>
       \`);
     }
@@ -295,7 +297,7 @@ export function renderAdminPage({ user, path }) {
       const data = await api(\`/api/admin/users/\${encodeURIComponent(id)}/ledger\`);
       const user = data.user;
       const summary = data.summary;
-      const currency = user.currency || 'USD';
+      const currency = user.currency || 'BDT';
       const recent = data.transactions.slice(0, 40);
 
       setHtml(\`
@@ -307,9 +309,11 @@ export function renderAdminPage({ user, path }) {
             <div class="who">
               <h1>\${escapeHtml(user.name || 'Unnamed')}</h1>
               <p>\${escapeHtml(user.email || '')} · joined \${escapeHtml(when(user.created_at))}</p>
-              <p style="margin-top:8px;display:flex;gap:6px">
+              <p style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
                 <span class="pill \${user.role === 'admin' ? 'pill-admin' : 'pill-user'}">\${escapeHtml(user.role)}</span>
                 <span class="pill \${user.is_active ? 'pill-on' : 'pill-off'}">\${user.is_active ? 'active' : 'paused'}</span>
+                <span class="pill \${user.email_verified ? 'pill-on' : 'pill-off'}">\${user.email_verified ? 'email verified' : 'email unverified'}</span>
+                <span class="pill pill-user">\${user.google_sub ? 'Google linked' : 'password only'}</span>
               </p>
             </div>
             <div class="actions">

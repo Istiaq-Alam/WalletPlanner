@@ -1,0 +1,307 @@
+/**
+ * One-time codes and mail delivery for the WalletPlanner Worker.
+ *
+ * Codes are six digits, hashed with SHA-256 before they reach D1, and live for
+ * ten minutes. Mail goes out through the Gmail API with a refresh token; when
+ * that token is missing (local dev) the code is printed to the Worker console
+ * so the flow still works end to end.
+ *
+ * Google ID tokens from Google Identity Services are verified against Google's
+ * published JWKs with Web Crypto. No npm packages, no extra bindings.
+ */
+
+const encoder = new TextEncoder();
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const SUPPORT_FALLBACK = 'istiaq.dev@gmail.com';
+
+export function supportEmail(env) {
+  return String(env?.SUPPORT_EMAIL || SUPPORT_FALLBACK).trim().toLowerCase();
+}
+
+/* ------------------------------- base64url -------------------------------- */
+
+function bytesToB64url(bytes) {
+  let binary = '';
+  const view = new Uint8Array(bytes);
+  for (let i = 0; i < view.length; i += 1) binary += String.fromCharCode(view[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlToBytes(text) {
+  const padded = String(text).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(text).length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function b64urlJson(text) {
+  return JSON.parse(new TextDecoder().decode(b64urlToBytes(text)));
+}
+
+function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* ------------------------------- six digits ------------------------------- */
+
+export function generateOtp() {
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return String(100000 + (buffer[0] % 900000));
+}
+
+export async function hashOtp(code, email) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`${code}:${String(email).toLowerCase()}`));
+  return bytesToHex(digest);
+}
+
+function newOtpId() {
+  return `otp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+}
+
+/**
+ * Create and mail a fresh code.
+ * Returns { ok: true, devFallback } or { ok: false, retryAfter } while cooling down.
+ */
+export async function issueOtp(env, { user, purpose, force = false }) {
+  const email = String(user.email).toLowerCase();
+  if (!force) {
+    const last = await env.DB.prepare(
+      `SELECT created_at FROM otp_codes WHERE email = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1`
+    ).bind(email, purpose).first();
+    if (last) {
+      const waited = Date.now() - Number(last.created_at || 0);
+      if (waited < OTP_COOLDOWN_MS) {
+        return { ok: false, retryAfter: Math.ceil((OTP_COOLDOWN_MS - waited) / 1000) };
+      }
+    }
+  }
+
+  const code = generateOtp();
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO otp_codes (id, user_id, email, purpose, code_hash, attempts, expires_at, used_at, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?)`
+  ).bind(newOtpId(), user.id, email, purpose, await hashOtp(code, email), now + OTP_TTL_MS, now).run();
+
+  const delivery = await sendGmailOtp(env, {
+    toEmail: email,
+    toName: user.name,
+    otpCode: code,
+    purpose,
+  });
+  return { ok: true, devFallback: Boolean(delivery?.devFallback), retryAfter: 60 };
+}
+
+/**
+ * Check a typed code. A wrong code burns one attempt; a matching code is marked
+ * used so it cannot be replayed.
+ * Returns { ok: true } or { ok: false, reason }.
+ */
+export async function consumeOtp(env, { email, purpose, code }) {
+  const cleanEmail = String(email).toLowerCase();
+  const row = await env.DB.prepare(
+    `SELECT * FROM otp_codes
+      WHERE email = ? AND purpose = ? AND used_at IS NULL
+      ORDER BY created_at DESC LIMIT 1`
+  ).bind(cleanEmail, purpose).first();
+  if (!row) return { ok: false, reason: 'no_code', message: 'Send a new code to continue.' };
+  if (Number(row.expires_at) <= Date.now()) {
+    return { ok: false, reason: 'expired', message: 'That code has expired. Send a new one.' };
+  }
+  if (Number(row.attempts) >= OTP_MAX_ATTEMPTS) {
+    return { ok: false, reason: 'locked', message: 'Too many wrong codes. Send a new one.' };
+  }
+
+  const expected = await hashOtp(String(code || '').trim(), cleanEmail);
+  if (expected !== String(row.code_hash)) {
+    await env.DB.prepare('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
+    const left = OTP_MAX_ATTEMPTS - (Number(row.attempts) + 1);
+    return {
+      ok: false,
+      reason: 'mismatch',
+      message: left > 0 ? `That code is not correct. ${left} tries left.` : 'Too many wrong codes. Send a new one.',
+    };
+  }
+
+  await env.DB.prepare('UPDATE otp_codes SET used_at = ? WHERE id = ?').bind(Date.now(), row.id).run();
+  await env.DB.prepare('DELETE FROM otp_codes WHERE email = ? AND purpose = ? AND id != ?')
+    .bind(cleanEmail, purpose, row.id).run();
+  return { ok: true };
+}
+
+/* -------------------------------- Gmail API ------------------------------- */
+
+let gmailTokenCache = null;
+
+async function gmailAccessToken(env) {
+  if (gmailTokenCache && gmailTokenCache.expiresAt > Date.now() + 30_000) return gmailTokenCache.token;
+  const body = new URLSearchParams({
+    client_id: String(env.GMAIL_CLIENT_ID || ''),
+    client_secret: String(env.GMAIL_CLIENT_SECRET || ''),
+    refresh_token: String(env.GMAIL_REFRESH_TOKEN || ''),
+    grant_type: 'refresh_token',
+  });
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  if (!response.ok) throw new Error(`Gmail token refresh failed (${response.status})`);
+  const payload = await response.json();
+  gmailTokenCache = {
+    token: payload.access_token,
+    expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000,
+  };
+  return gmailTokenCache.token;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
+  const reset = purpose === 'password_reset';
+  const subject = reset ? 'Reset Your WalletPlanner Password' : 'Your WalletPlanner Account Activation Code';
+  const lead = reset
+    ? 'Use this code to choose a new password. Old sessions sign out when you finish.'
+    : 'Use this code to activate your WalletPlanner account.';
+  const action = reset ? 'Reset password' : 'Activate account';
+  const safeName = escapeHtml(toName || toEmail);
+  const html = `<!doctype html>
+<html lang="en"><body style="margin:0;padding:0;background:#F6F8F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F8F7;padding:28px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #E3E8E5;border-radius:20px;overflow:hidden;">
+        <tr><td style="background:linear-gradient(135deg,#078A6E,#00C698);padding:22px 26px;color:#FFFFFF;">
+          <div style="font-size:18px;font-weight:800;letter-spacing:-0.01em;">WalletPlanner</div>
+          <div style="font-size:13px;opacity:.85;margin-top:2px;">${action}</div>
+        </td></tr>
+        <tr><td style="padding:26px;">
+          <p style="margin:0 0 10px;font-size:15px;color:#111413;">Hello ${safeName},</p>
+          <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#4B5651;">${lead}</p>
+          <div style="text-align:center;margin:0 0 20px;">
+            <div style="display:inline-block;padding:16px 24px;border-radius:14px;background:#F1F5F3;border:1px solid #DDE5E1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#078A6E;">${escapeHtml(otpCode)}</div>
+          </div>
+          <p style="margin:0 0 6px;font-size:13px;color:#4B5651;">This code expires in 10 minutes. It works one time only.</p>
+          <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">If you did not ask for this code, ignore this email. Nobody can open your ledger without it.</p>
+          <hr style="border:none;border-top:1px solid #E3E8E5;margin:0 0 16px;" />
+          <p style="margin:0;font-size:12px;color:#6C7873;">Need help? Contact ${escapeHtml(support)}</p>
+        </td></tr>
+      </table>
+      <p style="margin:14px 0 0;font-size:11px;color:#8A9791;">WalletPlanner · your ledger, only yours</p>
+    </td></tr>
+  </table>
+</body></html>`;
+
+  return { subject, html };
+}
+
+/** RFC 2822 message, base64url encoded for the Gmail API. */
+function rawMessage({ from, replyTo, to, subject, html }) {
+  const lines = [
+    `From: WalletPlanner <${from}>`,
+    `Reply-To: ${replyTo}`,
+    `To: ${to}`,
+    `Subject: ${subject}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    html,
+  ];
+  return bytesToB64url(encoder.encode(lines.join('\r\n')));
+}
+
+/**
+ * Send one OTP mail. Without a refresh token this logs the code instead, so
+ * local dev never blocks on Google credentials.
+ */
+export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
+  if (!env?.GMAIL_REFRESH_TOKEN) {
+    console.log('[DEV OTP]', toEmail, purpose, otpCode);
+    return { devFallback: true };
+  }
+  const support = supportEmail(env);
+  const { subject, html } = otpEmail({ toEmail, toName, otpCode, purpose, support });
+  const raw = rawMessage({ from: support, replyTo: support, to: toEmail, subject, html });
+
+  const token = await gmailAccessToken(env);
+  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ raw }),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Gmail send failed (${response.status}) ${detail.slice(0, 200)}`);
+  }
+  return { devFallback: false };
+}
+
+/* ----------------------------- Google ID token ---------------------------- */
+
+let jwksCache = null;
+
+async function googleKeys() {
+  if (jwksCache && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
+  const response = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!response.ok) throw new Error(`Google certs failed (${response.status})`);
+  const payload = await response.json();
+  const maxAge = Number((response.headers.get('cache-control') || '').match(/max-age=(\d+)/)?.[1] || 3600);
+  const keys = Array.isArray(payload?.keys) ? payload.keys : [];
+  jwksCache = { keys, expiresAt: Date.now() + maxAge * 1000 };
+  return keys;
+}
+
+/**
+ * Verify a Google Identity Services credential and return its profile.
+ * Throws when the token is forged, expired or meant for another client.
+ */
+export async function verifyGoogleIdToken(credential, clientId) {
+  const token = String(credential || '');
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('Malformed Google credential');
+  if (!clientId) throw new Error('Google sign-in is not configured');
+
+  let header;
+  let claims;
+  try {
+    header = b64urlJson(parts[0]);
+    claims = b64urlJson(parts[1]);
+  } catch {
+    throw new Error('Malformed Google credential');
+  }
+  if (header.alg !== 'RS256') throw new Error('Unexpected Google token algorithm');
+
+  const audience = claims.aud;
+  const audienceOk = audience === clientId || (Array.isArray(audience) && audience.includes(clientId));
+  if (!audienceOk) throw new Error('Google token is for another app');
+  const issuer = claims.iss;
+  if (!['https://accounts.google.com', 'accounts.google.com'].includes(issuer)) throw new Error('Unexpected Google token issuer');
+  if (Number(claims.exp) * 1000 <= Date.now()) throw new Error('Google token has expired');
+
+  const keys = await googleKeys();
+  const jwk = keys.find((key) => key.kid === header.kid);
+  if (!jwk) throw new Error('Unknown Google signing key');
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const valid = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5',
+    key,
+    b64urlToBytes(parts[2]),
+    encoder.encode(`${parts[0]}.${parts[1]}`),
+  );
+  if (!valid) throw new Error('Google token signature is not valid');
+  if (claims.email_verified === false) throw new Error('Google account email is not verified');
+
+  return {
+    sub: String(claims.sub || ''),
+    email: String(claims.email || '').toLowerCase(),
+    email_verified: claims.email_verified !== false,
+    name: String(claims.name || '').trim() || String(claims.email || '').split('@')[0],
+    picture: String(claims.picture || ''),
+  };
+}

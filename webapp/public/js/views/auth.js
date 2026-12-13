@@ -1,9 +1,12 @@
 /**
- * Sign in, sign up and account switching.
+ * Sign in, sign up, Google Sign-In, email codes and account switching.
  *
  * A session token comes from `/api/auth/*`. The token and a local PBKDF2
  * verifier are stored in the device vault (`wp_accounts`), so a known account
  * can be reopened with its password while offline.
+ *
+ * Modes: signin, signup, otp (6-digit code), forgot (email then code+password),
+ * unlock (saved accounts on this device).
  */
 
 import { apiBase } from '../api.js';
@@ -20,6 +23,7 @@ import { toast, openSheet, icon, escapeHtml } from '../ui.js';
 
 const ITERATIONS = 100000;
 const enc = new TextEncoder();
+const GIS_SRC = 'https://accounts.google.com/gsi/client';
 
 const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 const bytes = (text) => Uint8Array.from(text.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) || []);
@@ -48,11 +52,11 @@ export async function checkPassword(account, password) {
   return sameText(candidate, account.verifier);
 }
 
-async function api(path, payload) {
+async function api(path, payload, options = {}) {
   const response = await fetch(`${apiBase()}${path}`, {
-    method: 'POST',
+    method: options.method || 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: options.method === 'GET' ? undefined : JSON.stringify(payload),
   });
   let data = null;
   try {
@@ -73,6 +77,7 @@ export async function commitSession({ token, user }, password) {
     name: user.name || user.email,
     email: user.email,
     role: user.role,
+    avatar: user.avatar_url || '',
     token,
     salt: saltHex,
     verifier,
@@ -101,9 +106,36 @@ export async function useAccount(id) {
   window.dispatchEvent(new CustomEvent('wp:changed'));
 }
 
+/* ------------------------------ Google helper ----------------------------- */
+
+let gisPromise = null;
+
+function loadGoogleScript() {
+  if (window.google?.accounts?.id) return Promise.resolve(true);
+  if (!gisPromise) {
+    gisPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = GIS_SRC;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve(Boolean(window.google?.accounts?.id));
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+  return gisPromise;
+}
+
+/* --------------------------------- screens -------------------------------- */
+
 export async function render(root) {
   const accounts = getDeviceAccounts();
-  let mode = accounts.length ? 'unlock' : 'signup';
+  let mode = accounts.length ? 'unlock' : 'signin';
+  let pending = { email: '', name: '', password: '', purpose: 'signup_verify' };
+  let forgotEmail = '';
+  let googleProfile = null;
+  let resendUntil = 0;
+  let resendTimer = 0;
 
   root.className = 'view view-auth';
   document.body.classList.add('is-auth');
@@ -118,27 +150,92 @@ export async function render(root) {
 
       <div class="card auth-card">
         <div class="segmented auth-tabs" role="tablist" aria-label="Sign in or create an account">
-          <button class="segment ${mode === 'signup' ? 'active' : ''}" type="button" role="tab" data-mode="signup">Create account</button>
-          <button class="segment ${mode === 'signin' ? 'active' : ''}" type="button" role="tab" data-mode="signin">Sign in</button>
+          <button class="segment" type="button" role="tab" data-mode="signin">Sign in</button>
+          <button class="segment" type="button" role="tab" data-mode="signup">Create account</button>
         </div>
 
-        <form id="auth-form" novalidate>
-          <div class="field" data-field="name">
-            <label class="label" for="auth-name">Name</label>
-            <input class="input" id="auth-name" name="name" type="text" autocomplete="name" placeholder="Your name" />
+        <!-- Sign in / create account -->
+        <section data-panel="form">
+          <div class="auth-google-slot" data-google-slot hidden></div>
+          <p class="auth-or" data-google-or hidden><span>or use your email</span></p>
+
+          <div class="auth-linked" data-google-linked hidden>
+            <span class="auth-linked-dot" aria-hidden="true"></span>
+            <span>Connected with Google</span>
+            <button class="auth-link" type="button" data-google-clear>Use another email</button>
           </div>
-          <div class="field">
-            <label class="label" for="auth-email">Email</label>
-            <input class="input" id="auth-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required />
+
+          <form id="auth-form" novalidate>
+            <div class="field" data-field="name">
+              <label class="label" for="auth-name">Name</label>
+              <input class="input" id="auth-name" name="name" type="text" autocomplete="name" placeholder="Your name" />
+            </div>
+            <div class="field">
+              <label class="label" for="auth-email">Email</label>
+              <input class="input" id="auth-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required />
+            </div>
+            <div class="field">
+              <label class="label" for="auth-password">Password</label>
+              <input class="input" id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8" />
+              <p class="field-hint" data-password-hint>8 characters or more.</p>
+            </div>
+            <p class="auth-error" id="auth-error" role="alert" hidden></p>
+            <button class="btn primary lg block" type="submit" data-submit>Sign in</button>
+            <button class="auth-link auth-link-center" type="button" data-forgot>Forgot password?</button>
+          </form>
+        </section>
+
+        <!-- Email code -->
+        <section data-panel="otp" hidden>
+          <h2 class="auth-step-title">Check your email</h2>
+          <p class="auth-step-sub">We sent a 6-digit code to <strong data-otp-email></strong>. It works for 10 minutes.</p>
+          <div class="otp-grid" data-otp-grid role="group" aria-label="6-digit code">
+            ${[0, 1, 2, 3, 4, 5].map((index) => `
+              <input class="otp-box" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1"
+                     aria-label="Digit ${index + 1}" data-otp-input="${index}" />`).join('')}
           </div>
-          <div class="field">
-            <label class="label" for="auth-password">Password</label>
-            <input class="input" id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8" />
-            <p class="field-hint">8 characters or more. Your device keeps a local check so you can open it offline.</p>
+          <p class="auth-error" id="otp-error" role="alert" hidden></p>
+          <p class="auth-dev" data-otp-dev hidden>Dev mode: the code is printed in the server console.</p>
+          <button class="btn primary lg block" type="button" data-otp-submit>Verify code</button>
+          <div class="auth-otp-links">
+            <button class="auth-link" type="button" data-resend>Send a new code</button>
+            <span class="auth-dot" aria-hidden="true">·</span>
+            <button class="auth-link" type="button" data-change-email>Change email</button>
           </div>
-          <p class="auth-error" id="auth-error" role="alert" hidden></p>
-          <button class="btn primary lg block" type="submit" data-submit>Sign in</button>
-        </form>
+          <p class="auth-help">No code after a minute? Check spam, or write to <a data-support href="mailto:istiaq.dev@gmail.com">support</a>.</p>
+        </section>
+
+        <!-- Forgot password -->
+        <section data-panel="forgot" hidden>
+          <h2 class="auth-step-title">Reset your password</h2>
+          <form id="forgot-form" novalidate>
+            <div data-forgot-step="ask">
+              <p class="auth-step-sub">Enter your email. We send a code to prove it is you.</p>
+              <div class="field">
+                <label class="label" for="forgot-email">Email</label>
+                <input class="input" id="forgot-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required />
+              </div>
+              <p class="auth-error" id="forgot-error" role="alert" hidden></p>
+              <button class="btn primary lg block" type="submit" data-forgot-send>Send code</button>
+            </div>
+            <div data-forgot-step="reset" hidden>
+              <p class="auth-step-sub">We sent a code to <strong data-forgot-to></strong>.</p>
+              <div class="otp-grid" data-forgot-grid role="group" aria-label="6-digit code">
+                ${[0, 1, 2, 3, 4, 5].map((index) => `
+                  <input class="otp-box" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1"
+                         aria-label="Digit ${index + 1}" data-forgot-input="${index}" />`).join('')}
+              </div>
+              <div class="field">
+                <label class="label" for="forgot-password">New password</label>
+                <input class="input" id="forgot-password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required />
+              </div>
+              <p class="auth-error" id="forgot-reset-error" role="alert" hidden></p>
+              <button class="btn primary lg block" type="submit" data-forgot-reset>Save new password</button>
+              <button class="auth-link auth-link-center" type="button" data-forgot-again>Send a new code</button>
+            </div>
+          </form>
+          <button class="auth-link auth-link-center" type="button" data-forgot-back>Back to sign in</button>
+        </section>
 
         <div class="auth-accounts" data-accounts hidden>
           <p class="auth-divider"><span>Saved on this device</span></p>
@@ -149,29 +246,115 @@ export async function render(root) {
       <p class="auth-foot">Offline entries stay on this device until you sync. <a href="/help">How it works</a></p>
     </div>`;
 
-  const form = root.querySelector('#auth-form');
-  const error = root.querySelector('#auth-error');
-  const submit = root.querySelector('[data-submit]');
-  const nameField = root.querySelector('[data-field="name"]');
-  const accountBox = root.querySelector('[data-accounts]');
-  const accountList = root.querySelector('[data-account-list]');
+  const $ = (selector) => root.querySelector(selector);
+  const form = $('#auth-form');
+  const error = $('#auth-error');
+  const submit = $('[data-submit]');
+  const nameField = $('[data-field="name"]');
+  const accountBox = $('[data-accounts]');
+  const accountList = $('[data-account-list]');
   const tabs = [...root.querySelectorAll('[data-mode]')];
+  const googleSlots = [...root.querySelectorAll('[data-google-slot]')];
+  const googleOr = $('[data-google-or]');
+  const googleLinked = $('[data-google-linked]');
+  const otpInputs = [...root.querySelectorAll('[data-otp-input]')];
+  const forgotInputs = [...root.querySelectorAll('[data-forgot-input]')];
+  const otpError = $('#otp-error');
+  const supportLink = $('[data-support]');
 
-  const paintMode = () => {
+  const panels = {
+    form: $('[data-panel="form"]'),
+    otp: $('[data-panel="otp"]'),
+    forgot: $('[data-panel="forgot"]'),
+  };
+
+  const showError = (node, message) => {
+    node.textContent = message;
+    node.hidden = false;
+  };
+
+  const hideErrors = () => {
+    [error, otpError, $('#forgot-error'), $('#forgot-reset-error')].forEach((node) => { node.hidden = true; });
+  };
+
+  /* ------------------------------ code boxes ------------------------------ */
+
+  const boxesValue = (boxes) => boxes.map((box) => box.value.replace(/\D/g, '')).join('');
+  const clearBoxes = (boxes) => boxes.forEach((box) => { box.value = ''; });
+
+  function wireBoxes(boxes, { onComplete } = {}) {
+    boxes.forEach((box, index) => {
+      box.addEventListener('input', () => {
+        box.value = box.value.replace(/\D/g, '').slice(-1);
+        if (box.value && index < boxes.length - 1) boxes[index + 1].focus();
+        if (boxesValue(boxes).length === 6 && onComplete) onComplete();
+      });
+      box.addEventListener('keydown', (event) => {
+        if (event.key === 'Backspace' && !box.value && index > 0) {
+          boxes[index - 1].focus();
+          boxes[index - 1].value = '';
+          event.preventDefault();
+        }
+        if (event.key === 'ArrowLeft' && index > 0) boxes[index - 1].focus();
+        if (event.key === 'ArrowRight' && index < boxes.length - 1) boxes[index + 1].focus();
+      });
+      box.addEventListener('paste', (event) => {
+        const text = (event.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+        if (!text) return;
+        event.preventDefault();
+        boxes.forEach((target, slot) => { target.value = text[slot] || ''; });
+        const next = Math.min(text.length, boxes.length - 1);
+        boxes[next].focus();
+        if (text.length === 6 && onComplete) onComplete();
+      });
+    });
+  }
+
+  wireBoxes(otpInputs, { onComplete: () => submitOtp() });
+  wireBoxes(forgotInputs, { onComplete: () => resetPassword() });
+
+  /* ------------------------------- resend timer --------------------------- */
+
+  const paintResend = () => {
+    const resend = $('[data-resend]');
+    const left = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+    resend.disabled = left > 0;
+    resend.textContent = left > 0 ? `Send a new code (${left}s)` : 'Send a new code';
+    if (left === 0 && resendTimer) {
+      clearInterval(resendTimer);
+      resendTimer = 0;
+    }
+  };
+
+  const startResend = (seconds) => {
+    resendUntil = Date.now() + Math.max(0, Number(seconds) || 60) * 1000;
+    if (!resendTimer) resendTimer = setInterval(paintResend, 1000);
+    paintResend();
+  };
+
+  /* --------------------------------- panels ------------------------------- */
+
+  const paintPanels = () => {
+    Object.entries(panels).forEach(([key, node]) => { node.hidden = key !== mode; });
+    const isForm = mode === 'signin' || mode === 'signup' || mode === 'unlock';
+    panels.form.hidden = !isForm;
+    $('.auth-tabs').hidden = !isForm;
     tabs.forEach((tab) => tab.classList.toggle('active', tab.dataset.mode === mode));
-    nameField.hidden = mode !== 'signup';
-    submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-    root.querySelector('#auth-password').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
-    error.hidden = true;
-    if (mode === 'unlock') {
-      form.hidden = true;
-      accountBox.hidden = false;
+    if (isForm) {
+      form.hidden = mode === 'unlock';
+      accountBox.hidden = !getDeviceAccounts().length;
+      nameField.hidden = mode !== 'signup';
+      submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+      $('#auth-password').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+      $('[data-password-hint]').textContent = mode === 'signup'
+        ? '8 characters or more. We email a code to verify your address.'
+        : '8 characters or more. Your device keeps a local check so you can open it offline.';
+      $('[data-forgot]').hidden = mode !== 'signin';
       paintAccounts();
     } else {
-      form.hidden = false;
-      accountBox.hidden = !getDeviceAccounts().length;
-      paintAccounts();
+      accountBox.hidden = true;
     }
+    hideErrors();
   };
 
   const paintAccounts = () => {
@@ -191,15 +374,261 @@ export async function render(root) {
       </button>`).join('');
   };
 
-  const showError = (message) => {
-    error.textContent = message;
-    error.hidden = false;
+  const goTo = (next) => {
+    mode = next;
+    paintPanels();
   };
 
+  const showOtp = (challenge, { password = '', name = '', email = '' } = {}) => {
+    pending = {
+      email: challenge.email || email,
+      name: challenge.name || name,
+      password,
+      purpose: challenge.purpose || 'signup_verify',
+    };
+    $('[data-otp-email]').textContent = pending.email;
+    $('[data-otp-dev]').hidden = !challenge.dev_fallback;
+    clearBoxes(otpInputs);
+    goTo('otp');
+    startResend(challenge.retry_after);
+    otpInputs[0].focus();
+  };
+
+  /* ------------------------------- Google UI ------------------------------ */
+
+  const setGoogleVisible = (visible) => {
+    googleSlots.forEach((node) => { node.hidden = !visible; });
+    googleOr.hidden = !visible;
+    if (!visible) return;
+    googleOr.hidden = googleLinked.hidden === false;
+  };
+
+  const paintGoogle = (config) => {
+    const clientId = String(config.google_client_id || '');
+    if (!clientId || googleProfile) return setGoogleVisible(false);
+    loadGoogleScript().then((ready) => {
+      if (!ready) return setGoogleVisible(false);
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: handleGoogleCredential,
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      googleSlots.forEach((slot) => {
+        slot.innerHTML = '';
+        window.google.accounts.id.renderButton(slot, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'pill',
+          logo_alignment: 'left',
+          width: 320,
+        });
+      });
+      setGoogleVisible(true);
+    });
+  };
+
+  async function handleGoogleCredential(response) {
+    if (!response?.credential) return;
+    hideErrors();
+    try {
+      const data = await api('/api/auth/google-preview', { credential: response.credential });
+      if (data.action === 'prefill_signup') {
+        googleProfile = { email: data.email, name: data.name, avatar_url: data.avatar_url };
+        goTo('signup');
+        $('#auth-email').value = data.email || '';
+        $('#auth-email').setAttribute('readonly', 'readonly');
+        $('#auth-name').value = data.name || '';
+        googleLinked.hidden = false;
+        setGoogleVisible(false);
+        $('#auth-password').focus();
+        return;
+      }
+      if (data.requires_otp) {
+        showOtp(data, { email: data.email, name: data.name });
+        return;
+      }
+      await commitSession(data, '');
+      await afterSignIn();
+    } catch (failure) {
+      showError(error, failure.message || 'Google sign-in failed.');
+    }
+  }
+
   tabs.forEach((tab) => tab.addEventListener('click', () => {
-    mode = tab.dataset.mode;
-    paintMode();
+    goTo(tab.dataset.mode);
   }));
+
+  $('[data-google-clear]')?.addEventListener('click', () => {
+    googleProfile = null;
+    $('#auth-email').removeAttribute('readonly');
+    $('#auth-email').value = '';
+    $('#auth-name').value = '';
+    googleLinked.hidden = true;
+    api('/api/auth/config', null, { method: 'GET' }).then(paintGoogle).catch(() => setGoogleVisible(false));
+  });
+
+  $('[data-forgot]').addEventListener('click', () => {
+    goTo('forgot');
+    $('[data-forgot-step="ask"]').hidden = false;
+    $('[data-forgot-step="reset"]').hidden = true;
+    $('#forgot-email').value = $('#auth-email').value || '';
+    $('#forgot-email').focus();
+  });
+
+  $('[data-forgot-back]').addEventListener('click', () => goTo('signin'));
+  $('[data-forgot-again]').addEventListener('click', () => sendForgotCode(forgotEmail));
+
+  $('[data-change-email]').addEventListener('click', () => {
+    const target = pending.purpose === 'password_reset' ? 'forgot' : 'signup';
+    goTo(target);
+    if (target === 'signup') $('#auth-email').value = pending.email;
+  });
+
+  /* -------------------------------- actions ------------------------------- */
+
+  async function submitOtp() {
+    const code = boxesValue(otpInputs);
+    if (code.length !== 6) return showError(otpError, 'Enter all 6 digits.');
+    hideErrors();
+    const button = $('[data-otp-submit]');
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    try {
+      const data = await api('/api/auth/verify-otp', {
+        email: pending.email,
+        code,
+        purpose: pending.purpose,
+      });
+      await commitSession(data, pending.password);
+      await afterSignIn();
+    } catch (failure) {
+      showError(otpError, failure.message || 'That code did not work.');
+      clearBoxes(otpInputs);
+      otpInputs[0].focus();
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Verify code';
+    }
+  }
+
+  $('[data-otp-submit]').addEventListener('click', () => submitOtp());
+
+  $('[data-resend]').addEventListener('click', async () => {
+    hideErrors();
+    try {
+      const data = await api('/api/auth/resend-otp', { email: pending.email, purpose: pending.purpose });
+      $('[data-otp-dev]').hidden = !data.dev_fallback;
+      startResend(data.retry_after);
+      toast('A new code is on its way.');
+    } catch (failure) {
+      showError(otpError, failure.message || 'Could not send a new code.');
+      startResend(30);
+    }
+  });
+
+  async function sendForgotCode(email) {
+    const target = String(email || $('#forgot-email').value || '').trim().toLowerCase();
+    if (!target) return showError($('#forgot-error'), 'Enter your email.');
+    forgotEmail = target;
+    hideErrors();
+    const button = $('[data-forgot-send]');
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    try {
+      await api('/api/auth/forgot-password', { email: target });
+      $('[data-forgot-to]').textContent = target;
+      $('[data-forgot-step="ask"]').hidden = true;
+      $('[data-forgot-step="reset"]').hidden = false;
+      clearBoxes(forgotInputs);
+      forgotInputs[0].focus();
+      toast('If that email has an account, a code is on its way.');
+    } catch (failure) {
+      showError($('#forgot-error'), failure.message || 'Could not send a code.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Send code';
+    }
+  }
+
+  async function resetPassword() {
+    const code = boxesValue(forgotInputs);
+    const password = $('#forgot-password').value;
+    if (code.length !== 6) return showError($('#forgot-reset-error'), 'Enter all 6 digits.');
+    if (password.length < 8) return showError($('#forgot-reset-error'), 'Use at least 8 characters.');
+    hideErrors();
+    const button = $('[data-forgot-reset]');
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      const data = await api('/api/auth/reset-password', { email: forgotEmail, code, password });
+      await commitSession(data, password);
+      await afterSignIn();
+    } catch (failure) {
+      showError($('#forgot-reset-error'), failure.message || 'That code did not work.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Save new password';
+    }
+  }
+
+  $('#forgot-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!$('[data-forgot-step="ask"]').hidden) return sendForgotCode();
+    return resetPassword();
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const email = $('#auth-email').value.trim().toLowerCase();
+    const password = $('#auth-password').value;
+    const name = $('#auth-name').value.trim();
+
+    if (mode === 'signup') {
+      if (name.length < 2) return showError(error, 'Enter your name.');
+      if (!email) return showError(error, 'Enter your email.');
+      if (password.length < 8) return showError(error, 'Use at least 8 characters.');
+      pending.password = password;
+    } else {
+      if (!email || !password) return showError(error, 'Email and password are required.');
+      if (password.length < 8) return showError(error, 'Use at least 8 characters.');
+    }
+
+    submit.disabled = true;
+    submit.textContent = mode === 'signup' ? 'Creating account…' : 'Signing in…';
+    error.hidden = true;
+
+    try {
+      const payload = mode === 'signup'
+        ? { name, email, password, avatar_url: googleProfile?.avatar_url || '' }
+        : { email, password };
+      const data = mode === 'signup'
+        ? await api('/api/auth/signup', payload)
+        : await api('/api/auth/login', payload);
+
+      if (data.requires_otp) {
+        showOtp(data, { password, name, email });
+        return;
+      }
+      await commitSession(data, password);
+      await afterSignIn();
+    } catch (failure) {
+      // Offline with a known account: check the local verifier instead.
+      const saved = getDeviceAccounts().find((entry) => (entry.email || '').toLowerCase() === email);
+      if (mode === 'signin' && saved && await checkPassword(saved, password)) {
+        await useAccount(saved.id);
+        toast('Offline. Opened your saved copy.');
+        await afterSignIn(saved);
+        return;
+      }
+      showError(error, failure.message || 'Could not sign in.');
+    } finally {
+      submit.disabled = false;
+      submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+    }
+  });
 
   root.querySelector('[data-account-list]').addEventListener('click', (event) => {
     const target = event.target.closest('[data-account]');
@@ -211,53 +640,29 @@ export async function render(root) {
     const account = getDeviceAccounts().find((entry) => entry.id === id);
     if (!account) return;
     if (!account.token && !account.verifier) {
-      showError('Sign in with your password to open this account again.');
-      mode = 'signin';
-      paintMode();
-      root.querySelector('#auth-email').value = account.email || '';
+      showError(error, 'Sign in with your password to open this account again.');
+      goTo('signin');
+      $('#auth-email').value = account.email || '';
+      $('#auth-password').focus();
       return;
     }
     await useAccount(id);
     await afterSignIn(account);
   }
 
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const email = root.querySelector('#auth-email').value.trim().toLowerCase();
-    const password = root.querySelector('#auth-password').value;
-    const name = root.querySelector('#auth-name').value.trim();
+  paintPanels();
+  paintResend();
 
-    if (!email || !password) return showError('Email and password are required.');
-    if (mode === 'signup' && password.length < 8) return showError('Use at least 8 characters.');
-    if (password.length < 8) return showError('Use at least 8 characters.');
-
-    submit.disabled = true;
-    submit.textContent = mode === 'signup' ? 'Creating account…' : 'Signing in…';
-    error.hidden = true;
-
-    try {
-      const data = mode === 'signup'
-        ? await api('/api/auth/signup', { email, password, name })
-        : await api('/api/auth/login', { email, password });
-      await commitSession(data, password);
-      await afterSignIn(data.user);
-    } catch (failure) {
-      // Offline with a known account: check the local verifier instead.
-      const saved = getDeviceAccounts().find((entry) => (entry.email || '').toLowerCase() === email);
-      if (saved && await checkPassword(saved, password)) {
-        await useAccount(saved.id);
-        toast('Offline. Opened your saved copy.');
-        await afterSignIn(saved);
-        return;
+  // Config drives the Google button; the screens work without it.
+  api('/api/auth/config', null, { method: 'GET' })
+    .then((config) => {
+      if (config.support_email) {
+        supportLink.href = `mailto:${config.support_email}`;
+        supportLink.textContent = config.support_email;
       }
-      showError(failure.message || 'Could not sign in.');
-    } finally {
-      submit.disabled = false;
-      submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-    }
-  });
-
-  paintMode();
+      paintGoogle(config);
+    })
+    .catch(() => { /* offline: email and password still work */ });
 }
 
 async function afterSignIn() {
