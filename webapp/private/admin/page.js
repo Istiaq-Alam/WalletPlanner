@@ -25,7 +25,8 @@ export function renderAdminPage({ user, path }) {
     (function () {
       try {
         var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
-        var dark = raw.theme === 'dark' || (raw.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var theme = raw.theme || 'auto';
+        var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.dataset.accent = raw.accent || 'teal';
       } catch (e) { /* defaults are fine */ }
