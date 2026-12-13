@@ -84,7 +84,7 @@ export async function commitSession({ token, user }, password) {
   });
   await setActiveUser(user.id);
   // Pull this account's data now, so a new device shows what the other devices saved.
-  syncNow({ force: true });
+  syncNow();
 }
 
 export async function signOut({ wipe = false } = {}) {
