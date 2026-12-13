@@ -1,9 +1,14 @@
 /**
  * IndexedDB layer for WalletPlanner.
  *
- * The UI always reads from this local mirror, so the app works with no network.
- * Writes update the mirror and append to the `outbox`; api.js flushes the
- * outbox to the Worker and pulls changed rows back down.
+ * Every account gets its own database, `wallet_planner_u_<user_id>`, so two
+ * users on one device never share a row. The UI always reads from this local
+ * mirror, so the app works with no network. Writes update the mirror and
+ * append to the `outbox`; api.js flushes it to the Worker.
+ *
+ * The saved-account vault (`localStorage.wp_accounts`) keeps one entry per
+ * account that signed in on this device, with a local password verifier so
+ * the user can unlock it again while offline.
  */
 
 export const TABLES = [
@@ -17,9 +22,11 @@ export const TABLES = [
   'recurring_transactions',
 ];
 
-const DB_NAME = 'wallet-planner';
+const DB_PREFIX = 'wallet_planner_u_';
 const DB_VERSION = 2;
 const STORES = [...TABLES, 'outbox', 'meta', 'files'];
+const ACTIVE_KEY = 'wp_active_user_id';
+const ACCOUNTS_KEY = 'wp_accounts';
 
 /** Default categories, identical to the seed rows in migrations/0001_init.sql. */
 export const DEFAULT_CATEGORIES = [
@@ -37,6 +44,7 @@ export const DEFAULT_CATEGORIES = [
   ['cat_savings', 'Savings', 'expense', 'piggy', '#0f6f5c'],
 ];
 
+/** Wallet template. The real row id is `wal_<user_id>_cash`. */
 export const DEFAULT_WALLET = {
   id: 'wal_cash',
   name: 'Cash',
@@ -50,11 +58,64 @@ export const DEFAULT_WALLET = {
 };
 
 let dbPromise = null;
+let activeUserId = (() => {
+  try {
+    return localStorage.getItem(ACTIVE_KEY) || null;
+  } catch {
+    return null;
+  }
+})();
+
+export function databaseName(userId = activeUserId) {
+  return `${DB_PREFIX}${userId || 'unset'}`;
+}
+
+export function getActiveUserId() {
+  return activeUserId;
+}
+
+export function defaultWalletId(userId = activeUserId) {
+  return userId ? `wal_${userId}_cash` : DEFAULT_WALLET.id;
+}
+
+/** Close the open database so a switch cannot write into the old store. */
+export async function closeDb() {
+  const pending = dbPromise;
+  dbPromise = null;
+  if (!pending) return;
+  try {
+    const db = await pending;
+    db.close();
+  } catch { /* already closed */ }
+}
+
+/** Point the storage layer at one account and seed its empty database. */
+export async function setActiveUser(userId) {
+  if (!userId) throw new Error('setActiveUser needs a user id');
+  if (userId !== activeUserId) {
+    await closeDb();
+    activeUserId = userId;
+    try {
+      localStorage.setItem(ACTIVE_KEY, userId);
+    } catch { /* storage blocked */ }
+  }
+  await seedDefaults();
+  return activeUserId;
+}
+
+export async function clearActiveUser() {
+  await closeDb();
+  activeUserId = null;
+  try {
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch { /* storage blocked */ }
+}
 
 function openDb() {
+  if (!activeUserId) return Promise.reject(new Error('Sign in to open the ledger.'));
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(databaseName(), DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       for (const store of STORES) {
@@ -115,6 +176,7 @@ export async function putRow(table, row, { queue = true, op = 'upsert' } = {}) {
   const now = Date.now();
   if (!record.id) record.id = `${table.slice(0, 3)}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   if (!record.created_at) record.created_at = now;
+  if (activeUserId) record.user_id = activeUserId;
   record.updated_at = now;
   await tx(table, 'readwrite', (store) => store.put(record));
   if (queue) await enqueue({ table, op, data: record });
@@ -196,12 +258,14 @@ export async function deleteLocalFile(id) {
 }
 
 /** First-run seed so the app is usable before the first sync. */
-export async function seedDefaults() {
+export async function seedDefaults(userId = activeUserId) {
+  if (!userId) return;
   const existing = await getAll('categories');
   if (!existing.length) {
     const now = 0;
+    // Default categories keep their global ids: the server shares them too.
     const rows = DEFAULT_CATEGORIES.map(([id, name, type, icon_key, color_hex]) => ({
-      id, name, type, icon_key, color_hex, is_default: 1, created_at: now, updated_at: now, deleted_at: null,
+      id, name, type, icon_key, color_hex, is_default: 1, user_id: null, created_at: now, updated_at: now, deleted_at: null,
     }));
     await tx('categories', 'readwrite', (store) => {
       for (const row of rows) store.put(row);
@@ -209,7 +273,71 @@ export async function seedDefaults() {
   }
   const wallets = await getAll('wallets');
   if (!wallets.length) {
-    await tx('wallets', 'readwrite', (store) => store.put({ ...DEFAULT_WALLET }));
+    await tx('wallets', 'readwrite', (store) => store.put({
+      ...DEFAULT_WALLET,
+      id: defaultWalletId(userId),
+      user_id: userId,
+    }));
+  }
+}
+
+/* ---------------- Saved accounts on this device (offline unlock) ---------- */
+
+export function getDeviceAccounts() {
+  try {
+    const list = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getActiveAccount() {
+  return getDeviceAccounts().find((account) => account.id === activeUserId) || null;
+}
+
+/** Add or update one saved account. The newest login moves to the front. */
+export function saveDeviceAccount(account) {
+  if (!account || !account.id) return getDeviceAccounts();
+  const list = getDeviceAccounts().filter((entry) => entry.id !== account.id);
+  list.unshift({ ...account, last_active_at: Date.now() });
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  } catch { /* storage full or blocked */ }
+  return list;
+}
+
+/** Replace only the token, after the server issues a fresh session. */
+export function updateDeviceAccount(userId, patch) {
+  const list = getDeviceAccounts().map((entry) => (entry.id === userId ? { ...entry, ...patch } : entry));
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  } catch { /* storage blocked */ }
+  return list;
+}
+
+export async function deleteUserDatabase(userId) {
+  if (!userId) return;
+  if (userId === activeUserId) await closeDb();
+  await new Promise((resolve) => {
+    const request = indexedDB.deleteDatabase(`${DB_PREFIX}${userId}`);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+  if (userId === activeUserId) activeUserId = null;
+}
+
+/** Sign an account out of this device. The token is dropped either way. */
+export async function removeDeviceAccount(userId, { wipe = true } = {}) {
+  const list = getDeviceAccounts().filter((entry) => entry.id !== userId);
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  } catch { /* storage blocked */ }
+  if (wipe) await deleteUserDatabase(userId);
+  if (userId === activeUserId) {
+    await clearActiveUser();
+    await closeDb();
   }
 }
 

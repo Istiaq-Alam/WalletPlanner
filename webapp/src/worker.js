@@ -1,67 +1,80 @@
 /**
  * WalletPlanner API — Cloudflare Worker
  *
- * Routes (all under /api):
+ * Public routes:
  *   GET    /api/health
- *   GET    /api/categories              POST /api/categories
- *   PUT    /api/categories/:id          DELETE /api/categories/:id
- *   GET    /api/transactions            POST /api/transactions
- *   PUT    /api/transactions/:id        DELETE /api/transactions/:id
- *   GET    /api/budgets                 POST /api/budgets
- *   PUT    /api/budgets/:id             DELETE /api/budgets/:id
- *   GET    /api/budget-details          POST /api/budget-details
- *   PUT    /api/budget-details/:id      DELETE /api/budget-details/:id
- *   GET    /api/goals                   POST /api/goals
- *   PUT    /api/goals/:id               DELETE /api/goals/:id
- *   GET    /api/goal-details            POST /api/goal-details
- *   GET    /api/wallets                 POST /api/wallets
- *   PUT    /api/wallets/:id             DELETE /api/wallets/:id
- *   GET    /api/recurring               (alias of /api/recurring-transactions)
- *   GET    /api/summary?year=&month=
- *   GET    /api/sync?since=             POST /api/sync   (batch offline mutations)
- *   POST   /api/files/upload            GET /api/files/:key   DELETE /api/files/:key
+ *   POST   /api/auth/signup            POST /api/auth/login
+ *   POST   /api/auth/logout            GET  /api/auth/me
  *
- * Storage: D1 binding DB, R2 binding BUCKET, static assets binding ASSETS.
+ * User routes (Bearer token required, scoped to the signed-in user):
+ *   GET/POST       /api/categories           PUT/DELETE /api/categories/:id
+ *   GET/POST       /api/transactions         PUT/DELETE /api/transactions/:id
+ *   GET/POST       /api/budgets              PUT/DELETE /api/budgets/:id
+ *   GET/POST       /api/budget-details       PUT/DELETE /api/budget-details/:id
+ *   GET/POST       /api/goals                PUT/DELETE /api/goals/:id
+ *   GET/POST       /api/goal-details         PUT/DELETE /api/goal-details/:id
+ *   GET/POST       /api/wallets              PUT/DELETE /api/wallets/:id
+ *   GET/POST       /api/recurring            PUT/DELETE /api/recurring/:id
+ *   GET            /api/summary?year=&month=
+ *   GET            /api/sync?since=          POST /api/sync
+ *   POST           /api/files/upload         GET/DELETE /api/files/:key
+ *
+ * Admin routes (role = 'admin'):
+ *   GET    /api/admin/overview
+ *   GET    /api/admin/users              PATCH /api/admin/users/:id
+ *   GET    /api/admin/users/:id/ledger
+ *
+ * Storage: D1 binding DB, R2 binding BUCKET, optional ASSETS.
  * Deletes are soft (deleted_at) so that offline clients can pull tombstones.
  */
 
+import {
+  authenticate,
+  requireAdmin,
+  hashPassword,
+  verifyPassword,
+  signJwt,
+  sessionTtlMs,
+  publicUser,
+} from './auth.js';
+
 const TABLES = {
   categories: {
-    columns: ['id', 'name', 'type', 'icon_key', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'name', 'type', 'icon_key', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'type'],
   },
   wallets: {
-    columns: ['id', 'name', 'type', 'opening_balance_minor', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'name', 'type', 'opening_balance_minor', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'type'],
   },
   transactions: {
-    columns: ['id', 'type', 'category_id', 'wallet_id', 'amount_minor', 'note', 'receipt_key', 'recurrence_template_id',
+    columns: ['id', 'user_id', 'type', 'category_id', 'wallet_id', 'amount_minor', 'note', 'receipt_key', 'recurrence_template_id',
       'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'transaction_at'],
   },
   recurring_transactions: {
-    columns: ['id', 'type', 'category_id', 'amount_minor', 'note', 'repeat_type', 'repeat_start_date_millis',
+    columns: ['id', 'user_id', 'type', 'category_id', 'amount_minor', 'note', 'repeat_type', 'repeat_start_date_millis',
       'repeat_end_type', 'repeat_end_date_millis', 'repeat_interval', 'repeat_week_days', 'repeat_month_days',
       'last_processed_date_millis', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'repeat_type'],
   },
   budgets: {
-    columns: ['id', 'amount_minor', 'month', 'year', 'is_every_month', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'amount_minor', 'month', 'year', 'is_every_month', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'amount_minor', 'month', 'year'],
   },
   budget_details: {
-    columns: ['id', 'category_id', 'amount_minor', 'month', 'year', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'category_id', 'amount_minor', 'month', 'year', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'category_id', 'amount_minor', 'month', 'year'],
   },
   goals: {
-    columns: ['id', 'name', 'target_amount_minor', 'saved_amount_minor', 'start_date_millis', 'target_date_millis',
+    columns: ['id', 'user_id', 'name', 'target_amount_minor', 'saved_amount_minor', 'start_date_millis', 'target_date_millis',
       'icon_key', 'color_key', 'funding_type', 'funding_amount_minor',
       'auto_contribution_last_processed_year_month_key', 'is_force_completed', 'is_completed',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'target_amount_minor', 'target_date_millis'],
   },
   goal_details: {
-    columns: ['id', 'goal_id', 'amount_minor', 'type', 'contribution_year_month_key', 'is_pending',
+    columns: ['id', 'user_id', 'goal_id', 'amount_minor', 'type', 'contribution_year_month_key', 'is_pending',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'goal_id', 'amount_minor', 'type'],
   },
@@ -83,6 +96,25 @@ const nowMs = () => Date.now();
 
 function newId(prefix) {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+}
+
+/** Category rows with no owner are shared, read-only defaults. */
+function isGlobalDefaultCategory(table, row) {
+  return table === 'categories' && row && row.user_id == null && Number(row.is_default) === 1;
+}
+
+/** SQL fragment plus bind list that limits a table to one user's rows. */
+function scope(table, userId) {
+  if (table === 'categories') {
+    return { sql: '(user_id = ? OR (user_id IS NULL AND is_default = 1))', binds: [userId] };
+  }
+  return { sql: 'user_id = ?', binds: [userId] };
+}
+
+function ownsRow(table, row, userId) {
+  if (!row) return false;
+  if (row.user_id === userId) return true;
+  return isGlobalDefaultCategory(table, row);
 }
 
 /** Coerce an incoming JSON value into the storage shape for a table column. */
@@ -122,10 +154,10 @@ function coerce(column, value) {
 }
 
 /**
- * Build and run an upsert for one validation-approved row.
- * `now` is the server timestamp written to updated_at.
+ * Build and run an upsert for one validation-approved row, always owned by
+ * `userId`. `now` is the server timestamp written to updated_at.
  */
-async function upsertRow(env, table, input, now) {
+async function upsertRow(env, table, input, now, userId) {
   const spec = TABLES[table];
   if (!spec) throw Object.assign(new Error(`Unknown table "${table}"`), { status: 404 });
 
@@ -152,21 +184,27 @@ async function upsertRow(env, table, input, now) {
   }
   if (table === 'goals' && row.saved_amount_minor == null) row.saved_amount_minor = 0;
 
+  // Ownership is decided here, never by the client payload.
+  row.user_id = userId;
+
+  const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
+  if (existing && existing.user_id !== userId) {
+    throw Object.assign(new Error('That record belongs to another account'), { status: 409, code: 'forbidden' });
+  }
+
   const columns = Object.keys(row).filter((c) => spec.columns.includes(c));
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
   const sql =
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ` +
     `ON CONFLICT(id) DO UPDATE SET ${updates}`;
-  const statement = env.DB.prepare(sql).bind(...columns.map((c) => row[c]));
-  await statement.run();
+  await env.DB.prepare(sql).bind(...columns.map((c) => row[c])).run();
 
-  const saved = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
-  return saved;
+  return env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
 }
 
 /** Business rules enforced on the server, mirroring the Android app. */
-async function checkRules(env, table, row, previous) {
+async function checkRules(env, table, row, previous, userId) {
   if (table === 'transactions') {
     if (!['income', 'expense'].includes(row.type)) {
       throw Object.assign(new Error('Transaction type must be income or expense'), { status: 422 });
@@ -174,12 +212,13 @@ async function checkRules(env, table, row, previous) {
     if (Number(row.amount_minor) <= 0) {
       throw Object.assign(new Error('Amount must be greater than zero.'), { status: 422 });
     }
-    const category = await env.DB.prepare('SELECT id FROM categories WHERE id = ? AND deleted_at IS NULL')
-      .bind(row.category_id).first();
+    const category = await env.DB.prepare(
+      'SELECT id FROM categories WHERE id = ? AND deleted_at IS NULL AND (user_id = ? OR (user_id IS NULL AND is_default = 1))'
+    ).bind(row.category_id, userId).first();
     if (!category) throw Object.assign(new Error('Unknown category'), { status: 422 });
     if (row.wallet_id) {
-      const wallet = await env.DB.prepare('SELECT id FROM wallets WHERE id = ? AND deleted_at IS NULL')
-        .bind(row.wallet_id).first();
+      const wallet = await env.DB.prepare('SELECT id FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+        .bind(row.wallet_id, userId).first();
       if (!wallet) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
     }
   }
@@ -198,8 +237,8 @@ async function checkRules(env, table, row, previous) {
       const delta = Number(row.saved_amount_minor) - Number(previous.saved_amount_minor);
       const now = nowMs();
       await env.DB.prepare(
-        'INSERT INTO goal_details (id, goal_id, amount_minor, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).bind(newId('gdt'), row.id, Math.abs(delta), delta >= 0 ? 'contribution' : 'withdrawal', now, now).run();
+        'INSERT INTO goal_details (id, user_id, goal_id, amount_minor, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(newId('gdt'), userId, row.id, Math.abs(delta), delta >= 0 ? 'contribution' : 'withdrawal', now, now).run();
     }
   }
   if (table === 'categories') {
@@ -209,9 +248,8 @@ async function checkRules(env, table, row, previous) {
   }
 }
 
-async function listRows(request, env, table) {
+async function listRows(request, env, table, userId) {
   const url = new URL(request.url);
-  const spec = TABLES[table];
   const where = [];
   const binds = [];
 
@@ -243,10 +281,14 @@ async function listRows(request, env, table) {
   }
   if (url.searchParams.get('include_deleted') !== '1') where.push('deleted_at IS NULL');
 
+  const owned = scope(table, userId);
+  where.push(owned.sql);
+  binds.push(...owned.binds);
+
   const order = table === 'transactions' ? 'transaction_at DESC' : 'updated_at DESC';
   const limit = Math.min(Number(url.searchParams.get('limit')) || 500, 1000);
   const sql =
-    `SELECT * FROM ${table} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ` +
+    `SELECT * FROM ${table} WHERE ${where.join(' AND ')} ` +
     `ORDER BY ${order} LIMIT ${limit}`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
   return json({ data: results || [] });
@@ -256,7 +298,7 @@ async function listRows(request, env, table) {
  * Budget rows carry live figures so a client can render progress without a
  * second query: spent, remaining and percentage used for the row's month.
  */
-async function budgetList(request, env, table) {
+async function budgetList(request, env, table, userId) {
   const url = new URL(request.url);
   const now = new Date();
   const year = Number(url.searchParams.get('year')) || now.getUTCFullYear();
@@ -265,20 +307,20 @@ async function budgetList(request, env, table) {
   const end = month === 12 ? Date.UTC(year + 1, 0, 1) : Date.UTC(year, month, 1);
   const isDetails = table === 'budget_details';
   const sql = isDetails
-    ? `SELECT * FROM budget_details WHERE deleted_at IS NULL AND year = ? AND month = ? ORDER BY updated_at DESC`
-    : `SELECT * FROM budgets WHERE deleted_at IS NULL AND (is_every_month = 1 OR (year = ? AND month = ?)) ORDER BY updated_at DESC`;
-  const { results } = await env.DB.prepare(sql).bind(year, month).all();
+    ? `SELECT * FROM budget_details WHERE user_id = ? AND deleted_at IS NULL AND year = ? AND month = ? ORDER BY updated_at DESC`
+    : `SELECT * FROM budgets WHERE user_id = ? AND deleted_at IS NULL AND (is_every_month = 1 OR (year = ? AND month = ?)) ORDER BY updated_at DESC`;
+  const { results } = await env.DB.prepare(sql).bind(userId, year, month).all();
 
   const rows = [];
   for (const row of results || []) {
     const query = isDetails
       ? `SELECT COALESCE(SUM(amount_minor), 0) AS total FROM transactions
-          WHERE deleted_at IS NULL AND type = 'expense' AND category_id = ?
+          WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' AND category_id = ?
             AND transaction_at >= ? AND transaction_at < ?`
       : `SELECT COALESCE(SUM(amount_minor), 0) AS total FROM transactions
-          WHERE deleted_at IS NULL AND type = 'expense'
+          WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense'
             AND transaction_at >= ? AND transaction_at < ?`;
-    const binds = isDetails ? [row.category_id, start, end] : [start, end];
+    const binds = isDetails ? [userId, row.category_id, start, end] : [userId, start, end];
     const spent = Number((await env.DB.prepare(query).bind(...binds).first())?.total || 0);
     const amount = Number(row.amount_minor || 0);
     rows.push({
@@ -292,53 +334,53 @@ async function budgetList(request, env, table) {
   return json({ data: rows });
 }
 
-async function monthlySummary(env, year, month, incomeParam = 0) {
+async function monthlySummary(env, year, month, incomeParam, userId) {
   const start = Date.UTC(year, month - 1, 1);
   const end = month === 12 ? Date.UTC(year + 1, 0, 1) : Date.UTC(year, month, 1);
 
   const totals = await env.DB.prepare(
     `SELECT type, SUM(amount_minor) AS total, COUNT(*) AS count
        FROM transactions
-      WHERE deleted_at IS NULL AND transaction_at >= ? AND transaction_at < ?
+      WHERE user_id = ? AND deleted_at IS NULL AND transaction_at >= ? AND transaction_at < ?
       GROUP BY type`
-  ).bind(start, end).all();
+  ).bind(userId, start, end).all();
 
   const byCategory = await env.DB.prepare(
     `SELECT t.category_id, c.name, c.color_hex, c.icon_key, SUM(t.amount_minor) AS total
        FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-      WHERE t.deleted_at IS NULL AND t.transaction_at >= ? AND t.transaction_at < ?
+      WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.transaction_at >= ? AND t.transaction_at < ?
       GROUP BY t.category_id`
-  ).bind(start, end).all();
+  ).bind(userId, start, end).all();
 
   const budget = await env.DB.prepare(
     `SELECT SUM(amount_minor) AS total FROM budget_details
-      WHERE deleted_at IS NULL AND year = ? AND month = ?`
-  ).bind(year, month).first();
+      WHERE user_id = ? AND deleted_at IS NULL AND year = ? AND month = ?`
+  ).bind(userId, year, month).first();
   const overall = await env.DB.prepare(
     `SELECT SUM(amount_minor) AS total FROM budgets
-      WHERE deleted_at IS NULL AND (is_every_month = 1 OR (year = ? AND month = ?))`
-  ).bind(year, month).first();
+      WHERE user_id = ? AND deleted_at IS NULL AND (is_every_month = 1 OR (year = ? AND month = ?))`
+  ).bind(userId, year, month).first();
 
   const income = Number(totals.results?.find((r) => r.type === 'income')?.total || 0);
   const expense = Number(totals.results?.find((r) => r.type === 'expense')?.total || 0);
   const opening = await env.DB.prepare(
     `SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE -amount_minor END), 0) AS total
-       FROM transactions WHERE deleted_at IS NULL AND transaction_at < ?`
-  ).bind(start).first();
+       FROM transactions WHERE user_id = ? AND deleted_at IS NULL AND transaction_at < ?`
+  ).bind(userId, start).first();
 
   const walletOpening = await env.DB.prepare(
-    'SELECT COALESCE(SUM(opening_balance_minor), 0) AS total FROM wallets WHERE deleted_at IS NULL'
-  ).first();
+    'SELECT COALESCE(SUM(opening_balance_minor), 0) AS total FROM wallets WHERE user_id = ? AND deleted_at IS NULL'
+  ).bind(userId).first();
 
   const walletRows = await env.DB.prepare(
     `SELECT w.id, w.name, w.type, w.color_hex, w.opening_balance_minor,
             COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE -t.amount_minor END), 0) AS movement
        FROM wallets w
-       LEFT JOIN transactions t ON t.wallet_id = w.id AND t.deleted_at IS NULL
-      WHERE w.deleted_at IS NULL
+       LEFT JOIN transactions t ON t.wallet_id = w.id AND t.user_id = w.user_id AND t.deleted_at IS NULL
+      WHERE w.user_id = ? AND w.deleted_at IS NULL
       GROUP BY w.id
       ORDER BY w.is_default DESC, w.created_at ASC`
-  ).all();
+  ).bind(userId).all();
 
   const budgetTotal = Number(budget?.total || overall?.total || 0);
   const incomeTarget = Number(incomeParam) > 0 ? Number(incomeParam) : 0;
@@ -381,103 +423,115 @@ async function monthlySummary(env, year, month, incomeParam = 0) {
   };
 }
 
-async function handle(request, env, ctx) {
-  const url = new URL(request.url);
-  const path = url.pathname.replace(/\/+$/, '');
-  const method = request.method;
+/* --------------------------------- auth ---------------------------------- */
 
-  if (path === '/api/health') {
-    return json({ status: 'ok', service: 'wallet-planner', time: nowMs() });
-  }
-
-  // Optional shared-secret guard. Set with: wrangler secret put API_TOKEN
-  if (env.API_TOKEN) {
-    const auth = request.headers.get('authorization') || '';
-    if (auth !== `Bearer ${env.API_TOKEN}`) {
-      return fail(401, 'Unauthorized', 'unauthorized');
-    }
-  }
-
-  if (path.startsWith('/api/files')) {
-    return handleFiles(request, env, path);
-  }
-
-  if (path === '/api/summary' && method === 'GET') {
-    const year = Number(url.searchParams.get('year')) || new Date().getUTCFullYear();
-    const month = Number(url.searchParams.get('month')) || new Date().getUTCMonth() + 1;
-    const income = Number(url.searchParams.get('income')) || 0;
-    return json({ data: await monthlySummary(env, year, month, income) });
-  }
-
-  if (path === '/api/sync') return handleSync(request, env, url);
-
-  // ---- Generic CRUD for the seven ledger tables -----------------------------
-  const match = path.match(/^\/api\/([a-z-]+)(?:\/([^/]+))?$/);
-  if (!match) return fail(404, 'Not found', 'not_found');
-  const table = match[1].replace(/-/g, '_') === 'recurring'
-    ? 'recurring_transactions'
-    : match[1].replace(/-/g, '_');
-  const id = match[2] ? decodeURIComponent(match[2]) : null;
-  const spec = TABLES[table];
-  if (!spec) return fail(404, `Unknown resource "${match[1]}"`, 'not_found');
-
-  if (method === 'GET' && !id) {
-    if (['budgets', 'budget_details'].includes(table)) return budgetList(request, env, table);
-    return listRows(request, env, table);
-  }
-
-  let body = null;
-  if (method === 'POST' || method === 'PUT') {
-    const text = await request.text();
-    if (text.length > MAX_BODY_BYTES) return fail(413, 'Body too large', 'too_large');
-    try {
-      body = text ? JSON.parse(text) : {};
-    } catch {
-      return fail(400, 'Invalid JSON body', 'invalid_json');
-    }
-    if (id) body.id = id;
-  }
-
-  if (method === 'POST') {
-    if (table !== 'wallets') body.is_default = 0;
-    if (table === 'wallets' && Number(body.is_default) === 1) {
-      await env.DB.prepare('UPDATE wallets SET is_default = 0, updated_at = ? WHERE is_default = 1')
-        .bind(nowMs()).run();
-    }
-    body.created_at = nowMs();
-    const saved = await upsertRow(env, table, body, nowMs());
-    await checkRules(env, table, saved, null);
-    return json({ data: saved }, 201);
-  }
-
-  if (method === 'PUT' && id) {
-    const previous = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
-    if (!previous) return fail(404, 'Record not found', 'not_found');
-    const saved = await upsertRow(env, table, { ...previous, ...body }, nowMs());
-    await checkRules(env, table, saved, previous);
-    return json({ data: saved });
-  }
-
-  if (method === 'DELETE' && id) {
-    const now = nowMs();
-    const result = await env.DB.prepare(
-      `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`
-    ).bind(now, now, id).run();
-    if (!result.meta?.changes) return fail(404, 'Record not found', 'not_found');
-    return json({ data: { id, deleted_at: now } });
-  }
-
-  return fail(405, 'Method not allowed', 'method_not_allowed');
+async function createSession(env, userId) {
+  const id = newId('ses');
+  const createdAt = nowMs();
+  const expiresAt = createdAt + sessionTtlMs();
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .bind(id, userId, expiresAt, createdAt).run();
+  return { id, expiresAt };
 }
 
-/** Delta sync: everything changed since a server timestamp. */
-async function handleSyncGet(env, url) {
+async function issueToken(env, user) {
+  const session = await createSession(env, user.id);
+  const token = await signJwt(env, {
+    sub: user.id,
+    sid: session.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    exp: Math.floor(session.expiresAt / 1000),
+  });
+  return { token, session_id: session.id, expires_at: session.expiresAt };
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+async function handleSignup(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+  const name = String(body?.name || '').trim();
+  const email = String(body?.email || '').trim().toLowerCase();
+  const password = String(body?.password || '');
+  if (name.length < 2) return fail(422, 'Enter your name', 'invalid_name');
+  if (!EMAIL_RE.test(email)) return fail(422, 'Enter a valid email address', 'invalid_email');
+  if (password.length < 6) return fail(422, 'Use at least 6 characters for the password', 'weak_password');
+
+  const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  if (existing) return fail(409, 'An account with this email already exists', 'email_taken');
+
+  const countRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const isFirstUser = Number(countRow?.total || 0) === 0;
+  const isAdminEmail = Boolean(env.ADMIN_EMAIL) && String(env.ADMIN_EMAIL).toLowerCase() === email;
+  const role = isFirstUser || isAdminEmail ? 'admin' : 'user';
+
+  const id = newId('usr');
+  const now = nowMs();
+  const passwordHash = await hashPassword(password);
+  const currency = String(body?.currency || 'USD').slice(0, 3).toUpperCase();
+  const locale = String(body?.locale || 'en-US').slice(0, 16);
+
+  await env.DB.prepare(
+    `INSERT INTO users (id, name, email, password_hash, role, is_active, currency, locale, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+  ).bind(id, name, email, passwordHash, role, currency, locale, now, now).run();
+
+  // A personal default wallet keeps the new ledger usable on the first sync.
+  await env.DB.prepare(
+    `INSERT INTO wallets (id, user_id, name, type, opening_balance_minor, color_hex, is_default, created_at, updated_at)
+     VALUES (?, ?, 'Cash', 'cash', 0, '#0f6f5c', 1, ?, ?)`
+  ).bind(`wal_${id}_cash`, id, now, now).run();
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  const session = await issueToken(env, user);
+  return json({ data: { user: publicUser(user), ...session } }, 201);
+}
+
+async function handleLogin(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+  const email = String(body?.email || '').trim().toLowerCase();
+  const password = String(body?.password || '');
+  if (!email || !password) return fail(422, 'Enter your email and password', 'missing_credentials');
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').bind(email).first();
+  const ok = user ? await verifyPassword(password, user.password_hash) : false;
+  if (!ok) return fail(401, 'Email or password is not correct', 'invalid_credentials');
+  if (!Number(user.is_active)) {
+    return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
+  }
+  const session = await issueToken(env, user);
+  return json({ data: { user: publicUser(user), ...session } });
+}
+
+async function handleLogout(request, env, auth) {
+  if (auth?.sessionId) {
+    await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.sessionId).run();
+  }
+  return json({ data: { ok: true } });
+}
+
+/* --------------------------------- sync ---------------------------------- */
+
+/** Delta sync: everything the user changed since a server timestamp. */
+async function handleSyncGet(env, url, userId) {
   const since = Number(url.searchParams.get('since')) || 0;
   const payload = {};
   for (const table of Object.keys(TABLES)) {
+    const owned = scope(table, userId);
     const { results } = await env.DB.prepare(
-      `SELECT * FROM ${table} WHERE updated_at >= ? ORDER BY updated_at ASC LIMIT 2000`
-    ).bind(since).all();
+      `SELECT * FROM ${table} WHERE ${owned.sql} AND updated_at >= ? ORDER BY updated_at ASC LIMIT 2000`
+    ).bind(...owned.binds, since).all();
     payload[table] = results || [];
   }
   payload.server_time = nowMs();
@@ -485,7 +539,7 @@ async function handleSyncGet(env, url) {
 }
 
 /** Batch push of queued offline mutations: { changes: [{ table, op, data }] }. */
-async function handleSyncPost(request, env) {
+async function handleSyncPost(request, env, userId) {
   let body;
   try {
     body = await request.json();
@@ -501,21 +555,31 @@ async function handleSyncPost(request, env) {
     try {
       const table = String(change.table || '').replace(/-/g, '_');
       if (!TABLES[table]) throw Object.assign(new Error(`Unknown table "${table}"`), { status: 404 });
-      const data = change.data || {};
+      const data = { ...(change.data || {}) };
+      // The owner is never taken from the request body.
+      data.user_id = userId;
       const now = nowMs();
       if (change.op === 'delete') {
         const id = data.id || change.id;
         if (!id) throw Object.assign(new Error('Missing id for delete'), { status: 422 });
+        const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
+        if (existing && existing.user_id !== userId) {
+          throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
+        }
+        if (!existing) throw Object.assign(new Error('Record not found'), { status: 404 });
         await env.DB.prepare(
-          `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ?`
-        ).bind(now, now, id).run();
+          `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`
+        ).bind(now, now, id, userId).run();
         applied.push({ table, op: 'delete', id });
       } else {
         const previous = data.id
           ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(data.id).first()
           : null;
-        const saved = await upsertRow(env, table, data, now);
-        await checkRules(env, table, saved, previous);
+        if (previous && previous.user_id !== userId) {
+          throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
+        }
+        const saved = await upsertRow(env, table, data, now, userId);
+        await checkRules(env, table, saved, previous, userId);
         applied.push({ table, op: 'upsert', id: saved.id });
       }
     } catch (error) {
@@ -526,15 +590,20 @@ async function handleSyncPost(request, env) {
     rejected.length ? 207 : 200);
 }
 
-function handleSync(request, env, url) {
-  if (request.method === 'GET') return handleSyncGet(env, url);
-  if (request.method === 'POST') return handleSyncPost(request, env);
+function handleSync(request, env, url, auth) {
+  if (request.method === 'GET') return handleSyncGet(env, url, auth.user.id);
+  if (request.method === 'POST') return handleSyncPost(request, env, auth.user.id);
   return fail(405, 'Method not allowed', 'method_not_allowed');
 }
 
-async function handleFiles(request, env, path) {
+/* --------------------------------- files --------------------------------- */
+
+async function handleFiles(request, env, path, auth) {
   const bucket = env.BUCKET || env.FILES;
   if (!bucket) return fail(503, 'R2 bucket is not configured. Bind it as BUCKET.', 'no_storage');
+  const userId = auth.user.id;
+  const isAdmin = auth.user.role === 'admin';
+
   if (path === '/api/files/upload' && request.method === 'POST') {
     const contentType = request.headers.get('content-type') || '';
     let bytes;
@@ -553,7 +622,7 @@ async function handleFiles(request, env, path) {
     }
     if (!bytes.byteLength) return fail(422, 'Empty upload', 'invalid_upload');
     const safeName = name.replace(/[^\w.\-]/g, '_').slice(0, 80);
-    const key = `receipts/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${safeName}`;
+    const key = `receipts/${userId}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${safeName}`;
     await bucket.put(key, bytes, {
       httpMetadata: { contentType: contentType.includes('multipart') ? 'application/octet-stream' : contentType },
     });
@@ -563,6 +632,9 @@ async function handleFiles(request, env, path) {
   if (path.startsWith('/api/files/') && request.method === 'GET') {
     const key = decodeURIComponent(path.slice('/api/files/'.length));
     if (!key) return fail(400, 'Missing file key', 'bad_request');
+    if (!key.startsWith(`receipts/${userId}/`) && !isAdmin) {
+      return fail(403, 'You cannot open this file', 'forbidden');
+    }
     const object = await bucket.get(key);
     if (!object) return fail(404, 'File not found', 'not_found');
     const headers = new Headers();
@@ -578,9 +650,303 @@ async function handleFiles(request, env, path) {
     if (!key.startsWith('receipts/')) {
       return fail(403, 'Only receipt files can be deleted', 'forbidden');
     }
+    if (!key.startsWith(`receipts/${userId}/`) && !isAdmin) {
+      return fail(403, 'You cannot delete this file', 'forbidden');
+    }
     await bucket.delete(key);
     return json({ data: { key, deleted: true } });
   }
+  return fail(405, 'Method not allowed', 'method_not_allowed');
+}
+
+/* --------------------------------- admin --------------------------------- */
+
+async function adminOverview(env) {
+  const [users, active, tx, volume, recent] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS total FROM users WHERE deleted_at IS NULL').first(),
+    env.DB.prepare('SELECT COUNT(*) AS total FROM users WHERE deleted_at IS NULL AND is_active = 1').first(),
+    env.DB.prepare('SELECT COUNT(*) AS total FROM transactions WHERE deleted_at IS NULL').first(),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE 0 END), 0) AS income,
+              COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_minor ELSE 0 END), 0) AS expense
+         FROM transactions WHERE deleted_at IS NULL`
+    ).first(),
+    env.DB.prepare(
+      `SELECT id, name, email, role, is_active, created_at FROM users
+        WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`
+    ).all(),
+  ]);
+  return json({
+    data: {
+      total_users: Number(users?.total || 0),
+      active_users: Number(active?.total || 0),
+      total_transactions: Number(tx?.total || 0),
+      income_minor: Number(volume?.income || 0),
+      expense_minor: Number(volume?.expense || 0),
+      volume_minor: Number(volume?.income || 0) + Number(volume?.expense || 0),
+      recent_signups: (recent?.results || []).map((row) => ({
+        ...row,
+        is_active: Number(row.is_active),
+        created_at: Number(row.created_at),
+      })),
+    },
+  });
+}
+
+async function adminUsers(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.name, u.email, u.role, u.is_active, u.currency, u.created_at, u.updated_at,
+            (SELECT COUNT(*) FROM wallets w WHERE w.user_id = u.id AND w.deleted_at IS NULL) AS wallet_count,
+            (SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id AND t.deleted_at IS NULL) AS transaction_count,
+            (SELECT COALESCE(SUM(amount_minor), 0) FROM transactions t
+               WHERE t.user_id = u.id AND t.deleted_at IS NULL AND t.type = 'income') AS income_minor,
+            (SELECT COALESCE(SUM(amount_minor), 0) FROM transactions t
+               WHERE t.user_id = u.id AND t.deleted_at IS NULL AND t.type = 'expense') AS expense_minor,
+            (SELECT MAX(updated_at) FROM transactions t
+               WHERE t.user_id = u.id) AS last_activity_at
+       FROM users u
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.role = 'admin' DESC, u.created_at ASC`
+  ).all();
+
+  const rows = (results || []).map((row) => {
+    const income = Number(row.income_minor || 0);
+    const expense = Number(row.expense_minor || 0);
+    return {
+      ...row,
+      is_active: Number(row.is_active),
+      created_at: Number(row.created_at),
+      wallet_count: Number(row.wallet_count || 0),
+      transaction_count: Number(row.transaction_count || 0),
+      income_minor: income,
+      expense_minor: expense,
+      balance_minor: income - expense,
+      last_activity_at: row.last_activity_at ? Number(row.last_activity_at) : null,
+    };
+  });
+  return json({ data: rows });
+}
+
+async function adminLedger(env, userId) {
+  const user = await env.DB.prepare(
+    'SELECT id, name, email, role, is_active, currency, locale, created_at, updated_at FROM users WHERE id = ? AND deleted_at IS NULL'
+  ).bind(userId).first();
+  if (!user) return fail(404, 'User not found', 'not_found');
+
+  const read = async (table, extra = '') => {
+    const sql = table === 'categories'
+      ? `SELECT * FROM categories WHERE (user_id = ? OR (user_id IS NULL AND is_default = 1)) AND deleted_at IS NULL ORDER BY name ASC LIMIT 500`
+      : `SELECT * FROM ${table} WHERE user_id = ? AND deleted_at IS NULL ${extra} LIMIT 1000`;
+    const { results } = await env.DB.prepare(sql).bind(userId).all();
+    return results || [];
+  };
+
+  const [wallets, categories, budgets, budgetDetails, goals, goalDetails, transactions] = await Promise.all([
+    read('wallets', 'ORDER BY is_default DESC, name ASC'),
+    read('categories'),
+    read('budgets', 'ORDER BY year DESC, month DESC'),
+    read('budget_details', 'ORDER BY year DESC, month DESC'),
+    read('goals', 'ORDER BY name ASC'),
+    read('goal_details', 'ORDER BY created_at DESC'),
+    read('transactions', 'ORDER BY transaction_at DESC'),
+  ]);
+
+  const income = transactions.filter((t) => t.type === 'income').reduce((sum, t) => sum + Number(t.amount_minor || 0), 0);
+  const expense = transactions.filter((t) => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount_minor || 0), 0);
+  const opening = wallets.reduce((sum, w) => sum + Number(w.opening_balance_minor || 0), 0);
+
+  return json({
+    data: {
+      user: { ...user, is_active: Number(user.is_active) },
+      summary: {
+        income_minor: income,
+        expense_minor: expense,
+        net_minor: income - expense,
+        balance_minor: opening + income - expense,
+        transaction_count: transactions.length,
+      },
+      wallets,
+      categories,
+      budgets,
+      budget_details: budgetDetails,
+      goals,
+      goal_details: goalDetails,
+      transactions: transactions.map((row) => ({
+        ...row,
+        receipt_url: row.receipt_key ? `/api/files/${row.receipt_key}` : null,
+      })),
+    },
+  });
+}
+
+async function adminPatchUser(request, env, targetId, actingUser) {
+  const target = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(targetId).first();
+  if (!target) return fail(404, 'User not found', 'not_found');
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+
+  const nextRole = body?.role === undefined ? target.role : String(body.role);
+  const nextActive = body?.is_active === undefined ? Number(target.is_active) : Number(body.is_active) ? 1 : 0;
+  if (!['admin', 'user'].includes(nextRole)) return fail(422, 'Role must be admin or user', 'invalid_role');
+
+  const losesAdmin = target.role === 'admin' && (nextRole !== 'admin' || nextActive === 0);
+  if (losesAdmin) {
+    const others = await env.DB.prepare(
+      `SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1 AND deleted_at IS NULL AND id != ?`
+    ).bind(targetId).first();
+    if (Number(others?.total || 0) === 0) {
+      return fail(409, 'You cannot remove the last active administrator', 'last_admin');
+    }
+  }
+
+  const now = nowMs();
+  let passwordHash = null;
+  let sessionsCleared = false;
+  if (body?.password !== undefined) {
+    const password = String(body.password || '');
+    if (password.length < 6) return fail(422, 'Use at least 6 characters for the password', 'weak_password');
+    passwordHash = await hashPassword(password);
+  }
+
+  await env.DB.prepare('UPDATE users SET role = ?, is_active = ?, updated_at = ? WHERE id = ?')
+    .bind(nextRole, nextActive, now, targetId).run();
+  if (passwordHash) {
+    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, targetId).run();
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId).run();
+    sessionsCleared = true;
+  }
+  if (nextActive === 0) {
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId).run();
+  }
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+  return json({ data: { user: publicUser(user), sessions_cleared: sessionsCleared, acted_by: actingUser.id } });
+}
+
+async function handleAdmin(request, env, path, auth) {
+  const method = request.method;
+  if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+  if (path === '/api/admin/users' && method === 'GET') return adminUsers(env);
+
+  const ledgerMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ledger$/);
+  if (ledgerMatch && method === 'GET') return adminLedger(env, decodeURIComponent(ledgerMatch[1]));
+
+  const userMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+  if (userMatch && method === 'PATCH') return adminPatchUser(request, env, decodeURIComponent(userMatch[1]), auth.user);
+
+  return fail(404, 'Not found', 'not_found');
+}
+
+/* -------------------------------- routing -------------------------------- */
+
+async function handle(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '');
+  const method = request.method;
+
+  if (path === '/api/health') {
+    return json({ status: 'ok', service: 'wallet-planner', time: nowMs() });
+  }
+
+  if (path === '/api/auth/signup' && method === 'POST') return handleSignup(request, env);
+  if (path === '/api/auth/login' && method === 'POST') return handleLogin(request, env);
+
+  const auth = await authenticate(request, env);
+
+  if (path === '/api/auth/me' && method === 'GET') {
+    return json({ data: { user: publicUser(auth.user), session_id: auth.sessionId } });
+  }
+  if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env, auth);
+
+  if (path.startsWith('/api/admin')) {
+    if (auth.user.role !== 'admin') return fail(403, 'Administrators only', 'forbidden');
+    return handleAdmin(request, env, path, auth);
+  }
+
+  if (path.startsWith('/api/files')) {
+    return handleFiles(request, env, path, auth);
+  }
+
+  const userId = auth.user.id;
+
+  if (path === '/api/summary' && method === 'GET') {
+    const year = Number(url.searchParams.get('year')) || new Date().getUTCFullYear();
+    const month = Number(url.searchParams.get('month')) || new Date().getUTCMonth() + 1;
+    const income = Number(url.searchParams.get('income')) || 0;
+    return json({ data: await monthlySummary(env, year, month, income, userId) });
+  }
+
+  if (path === '/api/sync') return handleSync(request, env, url, auth);
+
+  // ---- Generic CRUD for the eight ledger tables ----------------------------
+  const match = path.match(/^\/api\/([a-z-]+)(?:\/([^/]+))?$/);
+  if (!match) return fail(404, 'Not found', 'not_found');
+  const table = match[1].replace(/-/g, '_') === 'recurring'
+    ? 'recurring_transactions'
+    : match[1].replace(/-/g, '_');
+  const id = match[2] ? decodeURIComponent(match[2]) : null;
+  const spec = TABLES[table];
+  if (!spec) return fail(404, `Unknown resource "${match[1]}"`, 'not_found');
+
+  if (method === 'GET' && !id) {
+    if (['budgets', 'budget_details'].includes(table)) return budgetList(request, env, table, userId);
+    return listRows(request, env, table, userId);
+  }
+
+  let body = null;
+  if (method === 'POST' || method === 'PUT') {
+    const text = await request.text();
+    if (text.length > MAX_BODY_BYTES) return fail(413, 'Body too large', 'too_large');
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      return fail(400, 'Invalid JSON body', 'invalid_json');
+    }
+    if (id) body.id = id;
+  }
+
+  if (method === 'POST') {
+    if (table !== 'wallets') body.is_default = 0;
+    if (table === 'wallets' && Number(body.is_default) === 1) {
+      await env.DB.prepare('UPDATE wallets SET is_default = 0, updated_at = ? WHERE is_default = 1 AND user_id = ?')
+        .bind(nowMs(), userId).run();
+    }
+    body.created_at = nowMs();
+    const saved = await upsertRow(env, table, body, nowMs(), userId);
+    await checkRules(env, table, saved, null, userId);
+    return json({ data: saved }, 201);
+  }
+
+  if (method === 'PUT' && id) {
+    const previous = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
+    if (!previous || !ownsRow(table, previous, userId)) return fail(404, 'Record not found', 'not_found');
+    if (isGlobalDefaultCategory(table, previous)) {
+      return fail(403, 'Built-in categories cannot be changed', 'forbidden');
+    }
+    const saved = await upsertRow(env, table, { ...previous, id, ...body }, nowMs(), userId);
+    await checkRules(env, table, saved, previous, userId);
+    return json({ data: saved });
+  }
+
+  if (method === 'DELETE' && id) {
+    const previous = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
+    if (!previous || !ownsRow(table, previous, userId)) return fail(404, 'Record not found', 'not_found');
+    if (isGlobalDefaultCategory(table, previous)) {
+      return fail(403, 'Built-in categories cannot be deleted', 'forbidden');
+    }
+    const now = nowMs();
+    const result = await env.DB.prepare(
+      `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`
+    ).bind(now, now, id, userId).run();
+    if (!result.meta?.changes) return fail(404, 'Record not found', 'not_found');
+    return json({ data: { id, deleted_at: now } });
+  }
+
   return fail(405, 'Method not allowed', 'method_not_allowed');
 }
 
@@ -596,7 +962,8 @@ export default {
     } catch (error) {
       const status = error && error.status ? error.status : 500;
       if (status === 500) console.error('WalletPlanner API error:', error && error.stack ? error.stack : error);
-      return fail(status, status === 500 ? 'Something went wrong' : error.message);
+      const code = (error && error.code) || (status === 500 ? 'server_error' : 'bad_request');
+      return fail(status, status === 500 ? 'Something went wrong' : error.message, code);
     }
   },
 };

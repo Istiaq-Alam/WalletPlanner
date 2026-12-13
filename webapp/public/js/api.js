@@ -17,6 +17,8 @@ import {
   getLocalFile,
   deleteLocalFile,
   outboxCount,
+  getActiveUserId,
+  getActiveAccount,
 } from './db-offline.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions'];
@@ -30,9 +32,15 @@ export function apiBase() {
   return (localStorage.getItem('wp_api_base') || '').replace(/\/+$/, '');
 }
 
+export function authToken() {
+  const account = getActiveAccount();
+  // wp_api_token is the older single-user shared secret; keep it as fallback.
+  return (account && account.token) || localStorage.getItem('wp_api_token') || '';
+}
+
 export async function request(path, { method = 'GET', body, form, blob, timeout = 15_000 } = {}) {
   const headers = {};
-  const token = localStorage.getItem('wp_api_token');
+  const token = authToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
   if (form) {
@@ -58,11 +66,20 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let code = '';
     try {
       const data = await response.json();
       message = data?.error?.message || message;
+      code = data?.error?.code || '';
     } catch { /* not JSON */ }
-    throw new Error(message);
+    if (response.status === 401) {
+      // Keep queued offline changes; the UI asks the user to sign in again.
+      window.dispatchEvent(new CustomEvent('wp:auth-expired', { detail: { message } }));
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    error.code = code;
+    throw error;
   }
   if (response.status === 204) return null;
   const type = response.headers.get('content-type') || '';
@@ -94,6 +111,13 @@ let syncing = null;
 export function syncNow({ force = false } = {}) {
   if (syncing) return syncing;
   syncing = (async () => {
+    // Snapshot the account: a switch during the network call must not write
+    // one user's rows into another user's database.
+    const syncUserId = getActiveUserId();
+    const stillActive = () => getActiveUserId() === syncUserId;
+    if (!syncUserId || !authToken()) {
+      return { skipped: true, pending: 0, reason: 'signed-out' };
+    }
     try {
       const pending = await outboxCount();
       if (!isOnline()) {
@@ -121,6 +145,7 @@ export function syncNow({ force = false } = {}) {
         const applied = new Set((response?.data?.applied || []).map((a) => `${a.table}:${a.id}`));
         const rejected = response?.data?.rejected || [];
         const rejectedKeys = new Set(rejected.map((r) => `${r.table}:${r.id}`));
+        if (!stillActive()) return { skipped: true, reason: 'account-switched' };
         const seqs = ordered
           .filter((item) => {
             const id = item.data?.id || item.id;
@@ -138,9 +163,13 @@ export function syncNow({ force = false } = {}) {
       const cursor = (await getMeta('sync_cursor', 0)) || 0;
       const pull = await request(`/api/sync?since=${encodeURIComponent(cursor)}`, { timeout: 25_000 });
       const payload = pull?.data || {};
+      if (!stillActive()) return { skipped: true, reason: 'account-switched' };
       for (const table of TABLES) {
         const rows = payload[table] || [];
-        for (const row of rows) await mergeServerRow(table, row);
+        for (const row of rows) {
+          if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+          await mergeServerRow(table, row);
+        }
       }
       if (payload.server_time) await setMeta('sync_cursor', payload.server_time);
       await setMeta('last_sync', Date.now());
@@ -177,6 +206,22 @@ export function receiptUrl(key) {
   if (!key) return null;
   if (key.startsWith('loc_')) return null;
   return `${apiBase()}/api/files/${key}`;
+}
+
+/**
+ * Private receipts need the bearer token, so an <img src> cannot load them.
+ * Fetch the blob once and hand back an object URL that the view can show.
+ */
+const receiptBlobs = new Map();
+
+export async function receiptObjectUrl(key) {
+  if (!key || key.startsWith('loc_')) return null;
+  if (receiptBlobs.has(key)) return receiptBlobs.get(key);
+  const response = await request(`/api/files/${key}`, { timeout: 20_000 });
+  if (!response || typeof response.blob !== 'function') return null;
+  const url = URL.createObjectURL(await response.blob());
+  receiptBlobs.set(key, url);
+  return url;
 }
 
 let started = false;
