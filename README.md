@@ -21,14 +21,8 @@ PocketLedger/
 │   ├── package.json   # Dev, check, migrate and deploy scripts
 │   ├── SPEC.md        # Screens, tables, formulas and API
 │   └── README.md      # Full setup and deploy guide
-└── app-pwa/           # Android source material (not used at runtime)
-    ├── Budget_Planner_*.apk
-    ├── decoded_ui/
-    └── decoded_src/
 ```
 
-The app was rebuilt from the Android APK in `app-pwa/`. The decompiled folders are
-only reference material. You do not need them to run or deploy the app.
 
 ---
 
