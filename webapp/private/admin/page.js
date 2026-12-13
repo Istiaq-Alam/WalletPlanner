@@ -275,7 +275,7 @@ export function renderAdminPage({ user, path }) {
     // Profile photo when the account has one, otherwise the first letter.
     function avatar(row, big = false) {
       const letter = escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase());
-      const url = typeof row.avatar_url === 'string' && /^https:\/\//.test(row.avatar_url) ? row.avatar_url : '';
+      const url = typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://') ? row.avatar_url : '';
       if (!url) return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\`;
       return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">
         <img src="\${escapeHtml(url)}" alt="\${escapeHtml(row.name || 'Profile')}" loading="lazy" referrerpolicy="no-referrer"
