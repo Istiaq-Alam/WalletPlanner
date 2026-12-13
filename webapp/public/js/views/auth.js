@@ -156,9 +156,6 @@ export async function render(root) {
 
         <!-- Sign in / create account -->
         <section data-panel="form">
-          <div class="auth-google-slot" data-google-slot hidden></div>
-          <p class="auth-or" data-google-or hidden><span>or use your email</span></p>
-
           <div class="auth-linked" data-google-linked hidden>
             <span class="auth-linked-dot" aria-hidden="true"></span>
             <span>Connected with Google</span>
@@ -183,6 +180,9 @@ export async function render(root) {
             <button class="btn primary lg block" type="submit" data-submit>Sign in</button>
             <button class="auth-link auth-link-center" type="button" data-forgot>Forgot password?</button>
           </form>
+
+          <p class="auth-or" data-google-or hidden><span>or</span></p>
+          <div class="auth-google-slot" data-google-slot hidden></div>
         </section>
 
         <!-- Email code -->
@@ -423,7 +423,7 @@ export async function render(root) {
           text: 'continue_with',
           shape: 'pill',
           logo_alignment: 'left',
-          width: 320,
+          width: Math.max(200, Math.min(400, Math.round(slot.getBoundingClientRect().width) || 320)),
         });
       });
       setGoogleVisible(true);

@@ -70,6 +70,12 @@ export function renderAdminPage({ user, path }) {
     }
     .stat-card .label { font-size: 12px; font-weight: 600; color: var(--text-secondary); letter-spacing: 0.02em; }
     .stat-card .value { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    @media (max-width: 640px) {
+      .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .stat-card { padding: 14px; min-width: 0; }
+      .stat-card .value { font-size: 20px; overflow-wrap: anywhere; }
+      .stat-card .sub { font-size: 11px; }
+    }
     .stat-card .sub { font-size: 12px; color: var(--text-tertiary); }
     .stat-card.hero { background: var(--accent-gradient); border-color: transparent; color: var(--accent-contrast); }
     .stat-card.hero .label, .stat-card.hero .sub { color: rgba(255, 255, 255, 0.82); }

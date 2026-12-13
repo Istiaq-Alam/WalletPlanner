@@ -2268,13 +2268,17 @@ body.is-onboarding .view {
 .auth-google-slot {
   display: grid;
   place-items: center;
-  min-height: 40px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
 }
 
 .auth-google-slot > div,
 .auth-google-slot iframe {
   width: 100% !important;
   max-width: 100%;
+  border-radius: var(--radius-pill) !important;
+  overflow: hidden;
 }
 
 .auth-or {
