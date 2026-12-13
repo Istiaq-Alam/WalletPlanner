@@ -9,7 +9,7 @@
  * unlock (saved accounts on this device).
  */
 
-import { apiBase } from '../api.js';
+import { apiBase, syncNow } from '../api.js';
 import {
   getDeviceAccounts,
   saveDeviceAccount,
@@ -83,6 +83,8 @@ export async function commitSession({ token, user }, password) {
     verifier,
   });
   await setActiveUser(user.id);
+  // Pull this account's data now, so a new device shows what the other devices saved.
+  syncNow({ force: true });
 }
 
 export async function signOut({ wipe = false } = {}) {
