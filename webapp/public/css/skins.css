@@ -16,19 +16,31 @@
 }
 
 /* The photographed page field behind the app. Cards keep a solid or
-   frosted fill, so text never sits straight on the image. */
+   frosted fill, so text never sits straight on the image.
+
+   The field is a fixed layer, not a body background. A body background
+   scrolls with the page on phones and background-attachment: fixed is
+   unreliable in mobile Safari. The layer stays still while the body
+   scrolls under it. */
 :root body {
+  background-image: none;
+}
+
+:root body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
   background-image:
     linear-gradient(var(--skin-scrim), var(--skin-scrim)),
     var(--skin-photo);
-  background-position: center top;
+  background-position: center center;
   background-size: cover;
-  background-attachment: scroll;
   background-repeat: no-repeat;
-}
-
-@media (min-width: 992px) {
-  :root body { background-attachment: fixed; }
 }
 
 /* ============================ BRUTALISM ================================
@@ -38,7 +50,7 @@
 :root[data-skin='brutalist'] {
   --skin-border-w: 2px;
   --skin-photo: url('/img/themes/brutalism-1600.jpg');
-  --skin-scrim: rgba(233, 233, 228, 0.82);
+  --skin-scrim: rgba(233, 233, 228, 0.72);
 
   --bg-primary: #e9e9e4;
   --bg-sunken: #e0e0d8;
@@ -89,13 +101,13 @@
   --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 
   --ring-track: #d8d8d0;
-  --topbar-bg: #e9e9e4;
-  --tabbar-bg: #e9e9e4;
+  --topbar-bg: rgba(233, 233, 228, 0.97);
+  --tabbar-bg: rgba(233, 233, 228, 0.97);
   --tabbar-solid: #e9e9e4;
 }
 
 :root[data-skin='brutalist'][data-theme='dark'] {
-  --skin-scrim: rgba(18, 18, 16, 0.86);
+  --skin-scrim: rgba(18, 18, 16, 0.9);
 
   --bg-primary: #121210;
   --bg-sunken: #0b0b0a;
@@ -128,8 +140,8 @@
   --shadow-tabbar: 0 -3px 0 #f2f2ea;
 
   --ring-track: #2c2c28;
-  --topbar-bg: #121210;
-  --tabbar-bg: #121210;
+  --topbar-bg: rgba(18, 18, 16, 0.97);
+  --tabbar-bg: rgba(18, 18, 16, 0.97);
   --tabbar-solid: #1c1c19;
 }
 
@@ -262,7 +274,7 @@
 
 :root[data-skin='liquidglass'] {
   --skin-photo: url('/img/themes/liquidglass-1600.jpg');
-  --skin-scrim: rgba(224, 244, 250, 0.72);
+  --skin-scrim: rgba(224, 244, 250, 0.5);
 
   --bg-primary: #dff0f7;
   --bg-sunken: #cfe7f1;
@@ -318,7 +330,7 @@
 }
 
 :root[data-skin='liquidglass'][data-theme='dark'] {
-  --skin-scrim: rgba(4, 24, 34, 0.66);
+  --skin-scrim: rgba(4, 24, 34, 0.55);
 
   --bg-primary: #06131f;
   --bg-sunken: #081a28;
@@ -437,7 +449,7 @@
 
 :root[data-skin='vertexone'] {
   --skin-photo: url('/img/themes/vertexone-1600.jpg');
-  --skin-scrim: rgba(243, 245, 249, 0.9);
+  --skin-scrim: rgba(243, 245, 249, 0.7);
 
   --bg-primary: #f3f5f9;
   --bg-sunken: #e9edf5;
@@ -487,13 +499,13 @@
   --font-sans: 'Nunito', 'Manrope', 'Segoe UI', sans-serif;
 
   --ring-track: #e2e8f5;
-  --topbar-bg: rgba(255, 255, 255, 0.95);
-  --tabbar-bg: rgba(255, 255, 255, 0.96);
+  --topbar-bg: rgba(247, 249, 253, 0.88);
+  --tabbar-bg: rgba(247, 249, 253, 0.95);
   --tabbar-solid: #ffffff;
 }
 
 :root[data-skin='vertexone'][data-theme='dark'] {
-  --skin-scrim: rgba(10, 18, 36, 0.78);
+  --skin-scrim: rgba(10, 18, 36, 0.66);
 
   --bg-primary: #0a1224;
   --bg-sunken: #080f1e;
@@ -533,8 +545,8 @@
   --shadow-raised: 0 20px 50px rgba(0, 0, 0, 0.55);
 
   --ring-track: #22345a;
-  --topbar-bg: rgba(10, 18, 36, 0.92);
-  --tabbar-bg: rgba(18, 30, 56, 0.95);
+  --topbar-bg: rgba(10, 18, 36, 0.86);
+  --tabbar-bg: rgba(18, 30, 56, 0.9);
   --tabbar-solid: #121e38;
 }
 
@@ -617,4 +629,11 @@
 :root[data-skin='vertexone'] .fab {
   border-radius: 8px;
   box-shadow: 0 6px 16px rgba(29, 71, 196, 0.3);
+}
+
+/* Vertex bars sit over the field too, so they need the same frost as Glass. */
+:root[data-skin='vertexone'] .topbar,
+:root[data-skin='vertexone'] .tabbar {
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
 }

@@ -1,34 +1,35 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pocketledger",
-  "main": "src/worker.js",
   "compatibility_date": "2026-12-13",
   "observability": { "enabled": true },
 
-  // Static PWA shell. The Worker gets every /api/* request first; everything
-  // else is served from Cloudflare's asset layer (SPA fallback to index.html).
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
+  // Cloudflare Pages project (pages.dev). Pages serves the static PWA in public/
+  // and runs functions/api/[[path]].js for every /api/* request.
+  // Git build settings: root directory webapp, build command empty,
+  // build output directory public.
+  "pages_build_output_dir": "./public",
 
   // Replace database_id with the value printed by `wrangler d1 create pocketledger-db`.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "pocketledger-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "356320e2-0ce8-4e1b-9274-288a4865c167",
       "migrations_dir": "migrations"
     }
   ],
 
   // Receipt images and export backups (Worker reads env.BUCKET).
-  "r2_buckets": [
-    {
-      "binding": "BUCKET",
-      "bucket_name": "pocketledger-storage"
-    }
-  ]
+  // R2 is off on this account, so the binding is parked. To turn receipts on:
+  //   1. Cloudflare dashboard -> R2 -> enable R2 for the account.
+  //   2. npx wrangler r2 bucket create pocketledger-storage
+  //   3. remove the comment markers below and run npx wrangler deploy again.
+  // The Worker already copes with a missing bucket: file routes answer 503.
+  // "r2_buckets": [
+  //   {
+  //     "binding": "BUCKET",
+  //     "bucket_name": "pocketledger-storage"
+  //   }
+  // ]
 }

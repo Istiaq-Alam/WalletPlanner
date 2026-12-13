@@ -19,39 +19,40 @@ npm run dev            # http://localhost:8787
 The app works with no Worker at all: serve `public/` with any static server and every
 feature except sync and R2 receipts still works.
 
-## Deploy
+## Deploy — Cloudflare Pages (pages.dev)
 
-### Option A — Workers with static assets (one deploy, API included)
+The app runs as a Pages project. Pages serves `public/` and runs
+`functions/api/[[path]].js` for every `/api/*` call, so the sync API lives on the
+same origin. D1 database: `pocketledger-db`, id `356320e2-0ce8-4e1b-9274-288a4865c167`
+(schema already applied with `wrangler d1 migrations apply --remote`).
 
-```bash
-cd webapp
-npx wrangler login
-npx wrangler d1 create pocketledger-db        # copy database_id into wrangler.jsonc
-npx wrangler r2 bucket create pocketledger-storage
-npx wrangler d1 migrations apply pocketledger-db --remote
-npx wrangler secret put API_TOKEN             # optional shared token
-npx wrangler deploy
-```
-
-### Option B — Cloudflare Pages from GitHub (static app only)
+### From GitHub (Pages build)
 
 1. Push this repository to GitHub.
-2. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git.
+2. Dashboard → Workers & Pages → Create → Pages → Connect to Git.
 3. Build settings:
    - Root directory: `webapp`
    - Framework preset: `None`
    - Build command: *(empty)*
    - Build output directory: `public`
-4. Deploy. Pages serves the PWA; `/api/*` calls return 404 until you also deploy the
-   Worker and set its URL in Settings → Sync.
+4. Settings → Bindings → add **D1 database**: variable name `DB`,
+database `pocketledger-db`. Do this before the first build if the build log says
+the binding is missing.
+5. Deploy. The site is live at `https://<project>.pages.dev`.
 
-### Option C — Workers Builds from GitHub
+### From the CLI
 
-Connect the repo, set root directory `webapp`, build command `npm install`, deploy
-command `npx wrangler deploy`. Add the D1 `database_id` and create the R2 bucket first.
+```bash
+cd webapp
+npx wrangler pages deploy          # builds functions/ and uploads public/
+```
 
-After deploying, open the site, finish onboarding, then paste the Worker URL in
-Settings → Sync. Set the same `API_TOKEN` there if the Worker uses one.
+R2 is off on this account, so the `r2_buckets` block in `wrangler.jsonc` is parked and
+receipt uploads answer 503. To turn receipts on: enable R2 in the dashboard, run
+`npx wrangler r2 bucket create pocketledger-storage`, uncomment the block, push.
+
+Leave Settings → Sync empty: the app calls `/api` on its own origin. Set an API URL
+there only if you later move the API to a separate Worker.
 
 ## Checks
 
@@ -72,6 +73,7 @@ webapp/
     icons/ fonts/    generated PNG icons, self-hosted Manrope
     sw.js            CacheFirst shell, NetworkFirst /api
   src/worker.js      REST API, sync, R2 files
+  functions/api/     Pages Function that runs worker.js on /api/*
   migrations/        D1 schema and seed rows
   wrangler.jsonc     D1 DB, R2 BUCKET, assets
   SPEC.md            reverse-engineered specification

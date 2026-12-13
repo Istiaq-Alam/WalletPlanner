@@ -1,0 +1,4 @@
+# Cloudflare Pages has no built-in single-page fallback. Send every unknown
+# path to the app shell so /settings, /budgets and other routes load the UI.
+# Real files are served first, and /api/* goes to the Pages Function.
+/*    /index.html   200

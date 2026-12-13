@@ -5,9 +5,9 @@
   "description": "Offline-first pocket-money, allowance and budget tracker PWA on Cloudflare Workers, D1 and R2.",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "check": "node --check src/worker.js && for f in public/js/*.js public/js/views/*.js public/sw.js; do node --check \"$f\" || exit 1; done",
+    "dev": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy",
+    "check": "node --check src/worker.js && node --check functions/api/[[path]].js && for f in public/js/*.js public/js/views/*.js public/sw.js; do node --check \"$f\" || exit 1; done",
     "db:migrate:local": "wrangler d1 migrations apply pocketledger-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply pocketledger-db --remote"
   },
