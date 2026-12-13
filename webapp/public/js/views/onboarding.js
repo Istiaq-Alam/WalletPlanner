@@ -1,6 +1,9 @@
 /**
  * First-run welcome flow. Three slides, then straight into the app.
  * Copy follows the Task 2 wordings exactly for the slide titles.
+ *
+ * The shell is built once. Continue, Back and the dots only swap the slide
+ * inside `.slides`, so the old card slides out and the new one slides in.
  */
 
 import { icon, CURRENCIES, currencyInfo } from '../ui.js';
@@ -24,68 +27,108 @@ const SLIDES = [
   },
 ];
 
+const OUT_MS = 170;
+const IN_MS = 280;
+const SHIFT = 26;
+
 export async function render(root) {
   let index = 0;
+  let busy = false;
   const settings = getSettings();
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   root.className = 'view view-onboarding';
   document.body.classList.add('is-onboarding');
 
-  const draw = () => {
-    const slide = SLIDES[index];
-    root.innerHTML = `
-      <div class="onboard">
-        <div class="onboard-top">
-          <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">PocketLedger</span></span>
-          ${index < SLIDES.length - 1 ? '<button class="onboard-skip" type="button" data-skip>Skip</button>' : ''}
-        </div>
+  root.innerHTML = `
+    <div class="onboard">
+      <div class="onboard-top">
+        <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">PocketLedger</span></span>
+        <button class="onboard-skip" type="button" data-skip>Skip</button>
+      </div>
 
-        <div class="slides">
-          <section class="slide active">
-            <div class="slide-art">${slide.art()}</div>
-            <p class="onboarding-step">Step ${index + 1} of ${SLIDES.length}</p>
-            <h1>${slide.title}</h1>
-            <p>${slide.body}</p>
-            ${index === SLIDES.length - 1 ? `
-              <div class="field onboard-currency">
-                <label class="label" for="ob-currency">Currency</label>
-                <select class="select" id="ob-currency">
-                  ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${item.code} · ${item.label}</option>`).join('')}
-                </select>
-              </div>` : ''}
-          </section>
-        </div>
+      <div class="slides" aria-live="polite"></div>
 
-        <div class="onboard-foot">
-          <div class="dots">
-            ${SLIDES.map((_, dot) => `<button class="dot-btn" type="button" data-dot="${dot}" aria-current="${dot === index}" aria-label="Slide ${dot + 1}"><span></span></button>`).join('')}
-          </div>
-          <button class="btn primary lg block" type="button" data-next>
-            ${index === SLIDES.length - 1 ? 'Start tracking' : 'Continue'} ${icon('arrowRight', 18)}
-          </button>
-          ${index > 0 ? '<button class="btn ghost block" type="button" data-back>Back</button>' : '<p class="field-hint onboard-note">No account. No ads. Your data stays yours.</p>'}
+      <div class="onboard-foot">
+        <div class="dots">
+          ${SLIDES.map((_, dot) => `<button class="dot-btn" type="button" data-dot="${dot}" aria-current="false" aria-label="Slide ${dot + 1}"><span></span></button>`).join('')}
         </div>
-      </div>`;
+        <button class="btn primary lg block" type="button" data-next></button>
+        <div data-second></div>
+      </div>
+    </div>`;
 
-    root.querySelectorAll('[data-dot]').forEach((dot) => {
-      dot.addEventListener('click', () => {
-        index = Number(dot.dataset.dot);
-        draw();
+  const layer = root.querySelector('.slides');
+  const skip = root.querySelector('[data-skip]');
+  const next = root.querySelector('[data-next]');
+  const second = root.querySelector('[data-second]');
+  const dots = [...root.querySelectorAll('[data-dot]')];
+
+  const slideMarkup = (at, currency) => {
+    const slide = SLIDES[at];
+    const last = at === SLIDES.length - 1;
+    return `
+      <section class="slide active">
+        <div class="slide-art">${slide.art()}</div>
+        <p class="onboarding-step">Step ${at + 1} of ${SLIDES.length}</p>
+        <h1>${slide.title}</h1>
+        <p>${slide.body}</p>
+        ${last ? `
+          <div class="field onboard-currency">
+            <label class="label" for="ob-currency">Currency</label>
+            <select class="select" id="ob-currency">
+              ${CURRENCIES.map((item) => `<option value="${item.code}" ${currency === item.code ? 'selected' : ''}>${item.code} · ${item.label}</option>`).join('')}
+            </select>
+          </div>` : ''}
+      </section>`;
+  };
+
+  const paint = () => {
+    const chosen = root.querySelector('#ob-currency')?.value || settings.currency;
+    layer.innerHTML = slideMarkup(index, chosen);
+    dots.forEach((dot, at) => dot.setAttribute('aria-current', String(at === index)));
+    skip.hidden = index === SLIDES.length - 1;
+    next.innerHTML = `${index === SLIDES.length - 1 ? 'Start tracking' : 'Continue'} ${icon('arrowRight', 18)}`;
+    second.innerHTML = index > 0
+      ? '<button class="btn ghost block" type="button" data-back>Back</button>'
+      : '<p class="field-hint onboard-note">No account. No ads. Your data stays yours.</p>';
+  };
+
+  /** Swap the slide. delta > 0 goes forward (new card enters from the right). */
+  const go = async (delta) => {
+    const target = index + delta;
+    if (busy || !delta || target < 0 || target >= SLIDES.length) return;
+    busy = true;
+    const dir = delta > 0 ? 1 : -1;
+    const outgoing = layer.firstElementChild;
+
+    if (!reduceMotion && outgoing) {
+      const out = outgoing.animate([
+        { opacity: 1, transform: 'translateX(0)' },
+        { opacity: 0, transform: `translateX(${-SHIFT * dir}px)` },
+      ], { duration: OUT_MS, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+      await out.finished.catch(() => {});
+    }
+
+    index = target;
+    paint();
+
+    if (!reduceMotion) {
+      const incoming = layer.firstElementChild;
+      incoming.animate([
+        { opacity: 0, transform: `translateX(${SHIFT * dir}px)` },
+        { opacity: 1, transform: 'translateX(0)' },
+      ], { duration: IN_MS, easing: 'cubic-bezier(.16,.84,.28,1)' });
+      [...incoming.children].forEach((part, at) => {
+        part.animate([
+          { opacity: 0, transform: 'translateY(7px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ], { duration: 260, delay: 34 * at, easing: 'ease-out' });
       });
-    });
+      second.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 60, easing: 'ease-out' });
+    }
 
-    root.querySelector('[data-skip]')?.addEventListener('click', finish);
-    root.querySelector('[data-next]').addEventListener('click', () => {
-      if (index === SLIDES.length - 1) finish();
-      else {
-        index += 1;
-        draw();
-        root.querySelector('.slide h1')?.focus?.();
-      }
-    });
-    root.querySelector('[data-back]')?.addEventListener('click', () => {
-      index -= 1;
-      draw();
-    });
+    busy = false;
   };
 
   const finish = async () => {
@@ -98,7 +141,25 @@ export async function render(root) {
     navigate('/', { replace: true });
   };
 
-  draw();
+  root.addEventListener('click', (event) => {
+    const dot = event.target.closest('[data-dot]');
+    if (dot) {
+      go(Number(dot.dataset.dot) - index);
+      return;
+    }
+    if (event.target.closest('[data-skip]')) {
+      finish();
+      return;
+    }
+    if (event.target.closest('[data-next]')) {
+      if (index === SLIDES.length - 1) finish();
+      else go(1);
+      return;
+    }
+    if (event.target.closest('[data-back]')) go(-1);
+  });
+
+  paint();
 }
 
 /* ------------------------------- Inline art ------------------------------- */

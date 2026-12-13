@@ -1914,10 +1914,18 @@ body.is-onboarding .view {
   color: var(--text-secondary);
 }
 
-.slides { flex: 1; display: grid; }
+.onboard-skip[hidden] { display: none; }
 
-.slide { display: none; }
+/* `clip` on the x axis keeps the slide-in movement inside the page,
+   `visible` on y lets tall slides push the layout as before. */
+.slides { flex: 1; display: grid; overflow-x: clip; overflow-y: visible; }
+
+.slide { display: none; transform-origin: center; }
 .slide.active { display: grid; gap: 14px; align-content: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide.active { animation: none !important; }
+}
 
 .slide-art { display: grid; place-items: center; padding: 12px 0; }
 .slide-art svg,
