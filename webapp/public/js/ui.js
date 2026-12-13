@@ -9,6 +9,7 @@ export const CURRENCIES = [
   { code: 'EUR', symbol: '€', label: 'Euro', locale: 'de-DE', decimals: 2 },
   { code: 'GBP', symbol: '£', label: 'British Pound', locale: 'en-GB', decimals: 2 },
   { code: 'INR', symbol: '₹', label: 'Indian Rupee', locale: 'en-IN', decimals: 2 },
+  { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka', locale: 'en-BD', decimals: 2 },
   { code: 'JPY', symbol: '¥', label: 'Japanese Yen', locale: 'ja-JP', decimals: 0 },
   { code: 'IDR', symbol: 'Rp', label: 'Indonesian Rupiah', locale: 'id-ID', decimals: 0 },
   { code: 'PHP', symbol: '₱', label: 'Philippine Peso', locale: 'en-PH', decimals: 2 },

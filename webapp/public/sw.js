@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'pocketledger-v7';
+const VERSION = 'pocketledger-v8';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
