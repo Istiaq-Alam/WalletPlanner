@@ -1,6 +1,6 @@
 {
-  "name": "PocketLedger",
-  "short_name": "PocketLedger",
+  "name": "WalletPlanner",
+  "short_name": "WalletPlanner",
   "description": "Offline budget tracker with wallets, budgets and a daily safe-to-spend figure.",
   "id": "/",
   "start_url": "/?source=pwa",

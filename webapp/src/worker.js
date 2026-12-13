@@ -1,5 +1,5 @@
 /**
- * PocketLedger API — Cloudflare Worker
+ * WalletPlanner API — Cloudflare Worker
  *
  * Routes (all under /api):
  *   GET    /api/health
@@ -387,7 +387,7 @@ async function handle(request, env, ctx) {
   const method = request.method;
 
   if (path === '/api/health') {
-    return json({ status: 'ok', service: 'pocketledger', time: nowMs() });
+    return json({ status: 'ok', service: 'wallet-planner', time: nowMs() });
   }
 
   // Optional shared-secret guard. Set with: wrangler secret put API_TOKEN
@@ -595,7 +595,7 @@ export default {
       return await handle(request, env, ctx);
     } catch (error) {
       const status = error && error.status ? error.status : 500;
-      if (status === 500) console.error('PocketLedger API error:', error && error.stack ? error.stack : error);
+      if (status === 500) console.error('WalletPlanner API error:', error && error.stack ? error.stack : error);
       return fail(status, status === 500 ? 'Something went wrong' : error.message);
     }
   },

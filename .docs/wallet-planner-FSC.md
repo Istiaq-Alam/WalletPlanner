@@ -1,9 +1,9 @@
-# PocketLedger Full Source Code
+# WalletPlanner Full Source Code
 
 ## `README.md`
 
 ```md
-# PocketLedger
+# WalletPlanner
 
 Offline-first budget tracker for pocket money, allowances and small monthly budgets.
 Vanilla HTML, CSS and ES modules on the front. Cloudflare Workers + D1 + R2 on the
@@ -17,7 +17,7 @@ The Android APK and its decompiled resources used as the source of truth stay in
 ```bash
 cd webapp
 npm install
-npx wrangler d1 migrations apply pocketledger-db --local
+npx wrangler d1 migrations apply wallet-planner-db --local
 npm run dev            # http://localhost:8787
 ```
 
@@ -31,9 +31,9 @@ feature except sync and R2 receipts still works.
 ```bash
 cd webapp
 npx wrangler login
-npx wrangler d1 create pocketledger-db        # copy database_id into wrangler.jsonc
-npx wrangler r2 bucket create pocketledger-storage
-npx wrangler d1 migrations apply pocketledger-db --remote
+npx wrangler d1 create wallet-planner-db        # copy database_id into wrangler.jsonc
+npx wrangler r2 bucket create wallet-planner-storage
+npx wrangler d1 migrations apply wallet-planner-db --remote
 npx wrangler secret put API_TOKEN             # optional shared token
 npx wrangler deploy
 ```
@@ -87,7 +87,7 @@ webapp/
 ## `SPEC.md`
 
 ```md
-# PocketLedger — Specification
+# WalletPlanner — Specification
 
 Derived from the Android app **Budget Planner** (`com.tet.thebudgetingapp.thebudgeting`,
 version 1.0.5.1) by reading `app-pwa/decoded_ui` (apktool resources) and
@@ -101,7 +101,7 @@ The Android app stays untouched in `app-pwa/`. This document describes the PWA i
 
 ## 1. Product summary
 
-PocketLedger is an offline-first tracker for pocket money, allowances and small
+WalletPlanner is an offline-first tracker for pocket money, allowances and small
 monthly budgets. It has no user account: every record is written to IndexedDB first
 and the UI only reads that local mirror. A Cloudflare Worker with D1 is an optional
 backup target; R2 stores receipt photos.
@@ -360,7 +360,7 @@ Booleans are stored as 0/1. `updated_at` is set by the server on write.
 ## `migrations/0001_init.sql`
 
 ```sql
--- PocketLedger D1 schema
+-- WalletPlanner D1 schema
 -- Mirrors the Budget Planner Android data model (Room tables reverse-engineered
 -- from the APK). All money is stored as integers in minor units (cents).
 -- The local app mirrors these rows and pulls changes with ?since=<updated_at>.
@@ -521,7 +521,7 @@ VALUES
 ## `public/css/app.css`
 
 ```css
-/* PocketLedger - application layout and components.
+/* WalletPlanner - application layout and components.
    Mobile first. Breakpoints: <640, 640-1023, >=1024. */
 
 #app { min-height: 100dvh; }
@@ -1470,7 +1470,7 @@ body.is-onboarding .view {
 ## `public/css/theme.css`
 
 ```css
-/* PocketLedger - design tokens, themes and base element styles.
+/* WalletPlanner - design tokens, themes and base element styles.
    Tokens follow the names required by Task.md phase 2. There is no DESIGN.md
    in this repository, so this file is the source of truth for the palette. */
 
@@ -1748,16 +1748,16 @@ img, svg { display: block; max-width: 100%; }
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>PocketLedger - offline budget tracker</title>
-  <meta name="description" content="Track spending, plan budgets and see what is safe to spend. PocketLedger works offline and keeps your data on your device." />
+  <title>WalletPlanner - offline budget tracker</title>
+  <meta name="description" content="Track spending, plan budgets and see what is safe to spend. WalletPlanner works offline and keeps your data on your device." />
   <meta name="theme-color" content="#f4f6f4" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#131614" media="(prefers-color-scheme: dark)" />
   <meta name="color-scheme" content="light dark" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="PocketLedger" />
+  <meta name="apple-mobile-web-app-title" content="WalletPlanner" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="PocketLedger - offline budget tracker" />
+  <meta property="og:title" content="WalletPlanner - offline budget tracker" />
   <meta property="og:description" content="Know what is safe to spend before you spend it. Budgets, wallets and daily totals that work with no connection." />
   <meta property="og:image" content="/icons/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -1785,7 +1785,7 @@ img, svg { display: block; max-width: 100%; }
   <div id="app">
     <header class="topbar" id="topbar">
       <div class="topbar-inner">
-        <a class="brand" href="/" data-route="/" aria-label="PocketLedger home">
+        <a class="brand" href="/" data-route="/" aria-label="WalletPlanner home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10" />
@@ -1793,7 +1793,7 @@ img, svg { display: block; max-width: 100%; }
               <path d="M8 14.5h3" />
             </svg>
           </span>
-          PocketLedger
+          WalletPlanner
         </a>
         <div class="topbar-actions">
           <button class="sync-chip" id="sync-chip" data-state="pending" type="button" aria-label="Sync status: loading">
@@ -1840,7 +1840,7 @@ img, svg { display: block; max-width: 100%; }
 
   <noscript>
     <div class="view">
-      <div class="empty"><h3>JavaScript is off</h3><p>PocketLedger stores your ledger in this browser. Turn JavaScript on to use it.</p></div>
+      <div class="empty"><h3>JavaScript is off</h3><p>WalletPlanner stores your ledger in this browser. Turn JavaScript on to use it.</p></div>
     </div>
   </noscript>
 
@@ -2132,12 +2132,12 @@ async function boot() {
   });
   document.addEventListener('pl:install-request', async () => {
     if (!installEvent) {
-      toast('Use your browser menu to add PocketLedger to the home screen.');
+      toast('Use your browser menu to add WalletPlanner to the home screen.');
       return;
     }
     installEvent.prompt();
     const choice = await installEvent.userChoice;
-    if (choice.outcome === 'accepted') toast('PocketLedger installed.');
+    if (choice.outcome === 'accepted') toast('WalletPlanner installed.');
     installEvent = null;
   });
 }
@@ -2174,11 +2174,11 @@ async function paintSyncState() {
 }
 
 boot().catch((error) => {
-  console.error('PocketLedger failed to start', error);
+  console.error('WalletPlanner failed to start', error);
   const main = document.getElementById('view');
   if (main) {
     main.innerHTML = `<div class="empty" style="margin-top:12vh">
-      <h1>PocketLedger could not start</h1>
+      <h1>WalletPlanner could not start</h1>
       <p>${String(error.message || error)}</p>
       <button class="btn primary" type="button" onclick="location.reload()">Reload</button>
     </div>`;
@@ -2191,7 +2191,7 @@ boot().catch((error) => {
 
 ```js
 /**
- * IndexedDB layer for PocketLedger.
+ * IndexedDB layer for WalletPlanner.
  *
  * The UI always reads from this local mirror, so the app works with no network.
  * Writes update the mirror and append to the `outbox`; api.js flushes the
@@ -2209,7 +2209,7 @@ export const TABLES = [
   'recurring_transactions',
 ];
 
-const DB_NAME = 'pocketledger';
+const DB_NAME = 'wallet-planner';
 const DB_VERSION = 2;
 const STORES = [...TABLES, 'outbox', 'meta', 'files'];
 
@@ -2409,7 +2409,7 @@ export async function exportAll() {
   const data = {};
   for (const table of TABLES) data[table] = await getAll(table);
   data.exported_at = new Date().toISOString();
-  data.app = 'PocketLedger';
+  data.app = 'WalletPlanner';
   data.version = 1;
   return data;
 }
@@ -2465,11 +2465,11 @@ export async function importAll(data) {
 import { closeSheet } from './ui.js';
 
 const ROUTES = {
-  '/': { view: () => import('./views/dashboard.js'), title: 'PocketLedger · Home' },
-  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · PocketLedger' },
-  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · PocketLedger' },
-  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · PocketLedger' },
-  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · PocketLedger' },
+  '/': { view: () => import('./views/dashboard.js'), title: 'WalletPlanner · Home' },
+  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · WalletPlanner' },
+  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · WalletPlanner' },
+  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · WalletPlanner' },
+  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · WalletPlanner' },
 };
 
 let current = null;
@@ -2538,7 +2538,7 @@ async function renderRoute(path) {
   window.scrollTo({ top: 0 });
 
   if (!onboarded()) {
-    document.title = 'Welcome · PocketLedger';
+    document.title = 'Welcome · WalletPlanner';
     const { render } = await import('./views/onboarding.js');
     if (token !== renderToken) return;
     await render(main);
@@ -2548,7 +2548,7 @@ async function renderRoute(path) {
 
   const route = ROUTES[path];
   if (!route) {
-    document.title = 'Page not found · PocketLedger';
+    document.title = 'Page not found · WalletPlanner';
     const { render } = await import('./views/not-found.js');
     if (token !== renderToken) return;
     await render(main);
@@ -3799,7 +3799,7 @@ export async function render(root) {
         </div>` : `
         <div class="card card-flat" style="border-style:dashed">
           <p class="card-title">No budget for this month yet</p>
-          <p class="page-sub" style="margin-top:4px">Set one monthly cap and PocketLedger works out a daily figure to live by.</p>
+          <p class="page-sub" style="margin-top:4px">Set one monthly cap and WalletPlanner works out a daily figure to live by.</p>
           <a class="btn primary sm" href="/budgets" data-route="/budgets" style="margin-top:12px;display:inline-flex">Set a budget</a>
         </div>`}
     </div>
@@ -3808,7 +3808,7 @@ export async function render(root) {
       ${install ? `
         <div class="install-banner" style="margin-bottom:16px">
           <div class="main">
-            <strong>Keep PocketLedger on your home screen</strong>
+            <strong>Keep WalletPlanner on your home screen</strong>
             <span>Opens full screen and works with no connection.</span>
           </div>
           <button class="btn sm primary" type="button" data-install>Install</button>
@@ -3937,7 +3937,7 @@ function firstRunCard() {
       <div class="empty" style="border:0;padding:8px 0;background:none;text-align:left">
         <div class="empty-icon" style="margin:0 0 12px">${icon('sparkles', 24)}</div>
         <h3>One entry is enough to begin</h3>
-        <p style="margin:4px 0 16px">Record what you spent today. PocketLedger keeps it on this device and shows where the month is heading.</p>
+        <p style="margin:4px 0 16px">Record what you spent today. WalletPlanner keeps it on this device and shows where the month is heading.</p>
         <button class="btn primary" type="button" data-add="expense">Add your first expense</button>
       </div>
       <div class="tx-meta">Tips: set a monthly income in Settings, then a budget, and the daily figure appears here.</div>
@@ -4323,7 +4323,7 @@ export async function render(root) {
     <div class="empty" style="margin-top:12vh">
       <div class="empty-icon">${icon('search', 24)}</div>
       <h1 style="font-size:22px;font-weight:800;letter-spacing:-0.01em">Page not found</h1>
-      <p>That address is not part of PocketLedger. The ledger itself is one tap away.</p>
+      <p>That address is not part of WalletPlanner. The ledger itself is one tap away.</p>
       <a class="btn primary" href="/" data-route="/">Back to home</a>
     </div>`;
   root.querySelector('[data-route]').addEventListener('click', (event) => {
@@ -4353,7 +4353,7 @@ const SLIDES = [
   },
   {
     title: 'Know What’s Safe to Spend',
-    body: 'Set a monthly cap or just your expected income. PocketLedger divides what is left by the days remaining.',
+    body: 'Set a monthly cap or just your expected income. WalletPlanner divides what is left by the days remaining.',
     art: artSafe,
   },
   {
@@ -4374,7 +4374,7 @@ export async function render(root) {
     root.innerHTML = `
       <div class="onboard">
         <div class="onboard-top">
-          <span class="brand"><span class="brand-mark">${icon('ledger', 22)}</span> PocketLedger</span>
+          <span class="brand"><span class="brand-mark">${icon('ledger', 22)}</span> WalletPlanner</span>
           ${index < SLIDES.length - 1 ? '<button class="onboard-skip" type="button" data-skip>Skip</button>' : ''}
         </div>
 
@@ -4696,7 +4696,7 @@ export async function render(root) {
       <div class="setting-row" style="display:grid;gap:12px;align-items:stretch">
         <div class="field" style="width:100%">
           <label class="label" for="api-base">Server URL</label>
-          <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://pocketledger.example.workers.dev"
+          <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://wallet-planner.example.workers.dev"
             value="${escapeHtml(settings.api_base)}" autocomplete="off" />
         </div>
         <div class="field" style="width:100%">
@@ -4713,7 +4713,7 @@ export async function render(root) {
       <div class="setting-row">
         <span class="setting-icon">${icon('info', 18)}</span>
         <span class="setting-main">
-          <span class="setting-title">PocketLedger 1.0</span>
+          <span class="setting-title">WalletPlanner 1.0</span>
           <span class="setting-sub">Offline first. No account needed. Data stays in this browser until you sync or export it.</span>
         </span>
       </div>
@@ -5124,7 +5124,7 @@ function download(filename, content, type) {
 
 async function exportJson() {
   const data = await exportAll();
-  download(`pocketledger-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
+  download(`wallet-planner-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
   toast('Backup downloaded.');
 }
 
@@ -5145,7 +5145,7 @@ function exportCsv(data) {
     ];
     lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
   }
-  download(`pocketledger-${todayInputValue()}.csv`, lines.join('\n'), 'text/csv');
+  download(`wallet-planner-${todayInputValue()}.csv`, lines.join('\n'), 'text/csv');
   toast('CSV downloaded.');
 }
 
@@ -5156,7 +5156,7 @@ async function importJson(event, root) {
     const text = await file.text();
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) {
-      toast('Import failed. That file is not a PocketLedger backup.', 'error');
+      toast('Import failed. That file is not a WalletPlanner backup.', 'error');
       return;
     }
     await importAll(parsed);
@@ -5180,7 +5180,7 @@ async function clearData(root) {
   });
   if (!ok) return;
   await new Promise((resolve) => {
-    const request = indexedDB.deleteDatabase('pocketledger');
+    const request = indexedDB.deleteDatabase('wallet-planner');
     request.onsuccess = resolve;
     request.onerror = resolve;
     request.onblocked = resolve;
@@ -5438,8 +5438,8 @@ function openFilters(data, root) {
 
 ```json
 {
-  "name": "PocketLedger",
-  "short_name": "PocketLedger",
+  "name": "WalletPlanner",
+  "short_name": "WalletPlanner",
   "description": "Offline budget tracker with wallets, budgets and a daily safe-to-spend figure.",
   "id": "/",
   "start_url": "/?source=pwa",
@@ -5468,11 +5468,11 @@ function openFilters(data, root) {
 ## `public/sw.js`
 
 ```js
-/* PocketLedger service worker.
+/* WalletPlanner service worker.
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'pocketledger-v8';
+const VERSION = 'wallet-planner-v8';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -5600,7 +5600,7 @@ self.addEventListener('fetch', (event) => {
 
 ```js
 /**
- * PocketLedger API — Cloudflare Worker
+ * WalletPlanner API — Cloudflare Worker
  *
  * Routes (all under /api):
  *   GET    /api/health
@@ -5988,7 +5988,7 @@ async function handle(request, env, ctx) {
   const method = request.method;
 
   if (path === '/api/health') {
-    return json({ status: 'ok', service: 'pocketledger', time: nowMs() });
+    return json({ status: 'ok', service: 'wallet-planner', time: nowMs() });
   }
 
   // Optional shared-secret guard. Set with: wrangler secret put API_TOKEN
@@ -6196,7 +6196,7 @@ export default {
       return await handle(request, env, ctx);
     } catch (error) {
       const status = error && error.status ? error.status : 500;
-      if (status === 500) console.error('PocketLedger API error:', error && error.stack ? error.stack : error);
+      if (status === 500) console.error('WalletPlanner API error:', error && error.stack ? error.stack : error);
       return fail(status, status === 500 ? 'Something went wrong' : error.message);
     }
   },

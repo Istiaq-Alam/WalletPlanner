@@ -6,11 +6,11 @@
 import { closeSheet } from './ui.js';
 
 const ROUTES = {
-  '/': { view: () => import('./views/dashboard.js'), title: 'PocketLedger · Home' },
-  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · PocketLedger' },
-  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · PocketLedger' },
-  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · PocketLedger' },
-  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · PocketLedger' },
+  '/': { view: () => import('./views/dashboard.js'), title: 'WalletPlanner · Home' },
+  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · WalletPlanner' },
+  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · WalletPlanner' },
+  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · WalletPlanner' },
+  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · WalletPlanner' },
 };
 
 let current = null;
@@ -79,7 +79,7 @@ async function renderRoute(path) {
   window.scrollTo({ top: 0 });
 
   if (!onboarded()) {
-    document.title = 'Welcome · PocketLedger';
+    document.title = 'Welcome · WalletPlanner';
     const { render } = await import('./views/onboarding.js');
     if (token !== renderToken) return;
     await render(main);
@@ -89,7 +89,7 @@ async function renderRoute(path) {
 
   const route = ROUTES[path];
   if (!route) {
-    document.title = 'Page not found · PocketLedger';
+    document.title = 'Page not found · WalletPlanner';
     const { render } = await import('./views/not-found.js');
     if (token !== renderToken) return;
     await render(main);

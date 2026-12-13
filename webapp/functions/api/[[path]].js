@@ -5,7 +5,7 @@
  * Worker by itself, so this function forwards every /api/* request to the
  * existing API in src/worker.js. The app then keeps one origin on pages.dev.
  *
- * Bindings (set on the Pages project): DB = the D1 database pocketledger-db.
+ * Bindings (set on the Pages project): DB = the D1 database wallet-planner-db.
  */
 import worker from '../../src/worker.js';
 

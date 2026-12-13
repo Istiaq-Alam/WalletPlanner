@@ -228,7 +228,7 @@ export async function render(root) {
       <div class="setting-row setting-row-form">
         <div class="field">
           <label class="label" for="api-base">Server URL</label>
-          <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://pocketledger.example.workers.dev"
+          <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://wallet-planner.example.workers.dev"
             value="${escapeHtml(settings.api_base)}" autocomplete="off" />
         </div>
         <div class="field">
@@ -245,7 +245,7 @@ export async function render(root) {
       <div class="setting-row">
         <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
         <span class="setting-main">
-          <span class="setting-title">PocketLedger 1.0.5</span>
+          <span class="setting-title">WalletPlanner 1.0.5</span>
           <span class="setting-sub">Offline first. No account needed. Data stays in this browser until you sync or export it.</span>
         </span>
       </div>
@@ -254,7 +254,7 @@ export async function render(root) {
       </div>
     </div>
 
-    <p class="settings-foot">PocketLedger · v1.0.5</p>`;
+    <p class="settings-foot">WalletPlanner · v1.0.5</p>`;
 
   root.querySelector('[data-back]').addEventListener('click', () => {
     import('../router.js').then(({ navigate }) => navigate('/'));
@@ -670,7 +670,7 @@ function download(filename, content, type) {
 
 async function exportJson() {
   const data = await exportAll();
-  download(`pocketledger-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
+  download(`wallet-planner-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
   toast('Backup downloaded.');
 }
 
@@ -691,7 +691,7 @@ function exportCsv(data) {
     ];
     lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
   }
-  download(`pocketledger-${todayInputValue()}.csv`, lines.join('\n'), 'text/csv');
+  download(`wallet-planner-${todayInputValue()}.csv`, lines.join('\n'), 'text/csv');
   toast('CSV downloaded.');
 }
 
@@ -702,7 +702,7 @@ async function importJson(event, root) {
     const text = await file.text();
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) {
-      toast('Import failed. That file is not a PocketLedger backup.', 'error');
+      toast('Import failed. That file is not a WalletPlanner backup.', 'error');
       return;
     }
     await importAll(parsed);
@@ -726,7 +726,7 @@ async function clearData(root) {
   });
   if (!ok) return;
   await new Promise((resolve) => {
-    const request = indexedDB.deleteDatabase('pocketledger');
+    const request = indexedDB.deleteDatabase('wallet-planner');
     request.onsuccess = resolve;
     request.onerror = resolve;
     request.onblocked = resolve;

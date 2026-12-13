@@ -1,4 +1,4 @@
--- PocketLedger D1 schema
+-- WalletPlanner D1 schema
 -- Mirrors the Budget Planner Android data model (Room tables reverse-engineered
 -- from the APK). All money is stored as integers in minor units (cents).
 -- The local app mirrors these rows and pulls changes with ?since=<updated_at>.

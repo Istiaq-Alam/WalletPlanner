@@ -6,7 +6,7 @@ export async function render(root) {
     <div class="empty empty-page">
       <div class="empty-icon">${icon('search', 24)}</div>
       <h1 class="page-title">Page not found</h1>
-      <p>That address is not part of PocketLedger. The ledger itself is one tap away.</p>
+      <p>That address is not part of WalletPlanner. The ledger itself is one tap away.</p>
       <a class="btn primary" href="/" data-route="/">Back to home</a>
     </div>`;
   root.querySelector('[data-route]').addEventListener('click', (event) => {

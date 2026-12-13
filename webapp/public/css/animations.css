@@ -1,4 +1,4 @@
-/* PocketLedger motion. Each rule has a reduced-motion fallback at the bottom. */
+/* WalletPlanner motion. Each rule has a reduced-motion fallback at the bottom. */
 
 /* Entrance: items rise and fade in, staggered by --stagger-delay. */
 @keyframes pl-rise {

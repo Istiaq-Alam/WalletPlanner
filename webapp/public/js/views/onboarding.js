@@ -17,7 +17,7 @@ const SLIDES = [
   },
   {
     title: 'Know What’s Safe to Spend',
-    body: 'Set a monthly cap or just your expected income. PocketLedger divides what is left by the days remaining.',
+    body: 'Set a monthly cap or just your expected income. WalletPlanner divides what is left by the days remaining.',
     art: artSafe,
   },
   {
@@ -43,7 +43,7 @@ export async function render(root) {
   root.innerHTML = `
     <div class="onboard">
       <div class="onboard-top">
-        <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">PocketLedger</span></span>
+        <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">WalletPlanner</span></span>
         <button class="onboard-skip" type="button" data-skip>Skip</button>
       </div>
 

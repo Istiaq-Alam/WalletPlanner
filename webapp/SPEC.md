@@ -1,4 +1,4 @@
-# PocketLedger — Specification
+# WalletPlanner — Specification
 
 Derived from the Android app **Budget Planner** (`com.tet.thebudgetingapp.thebudgeting`,
 version 1.0.5.1) by reading `app-pwa/decoded_ui` (apktool resources) and
@@ -12,7 +12,7 @@ The Android app stays untouched in `app-pwa/`. This document describes the PWA i
 
 ## 1. Product summary
 
-PocketLedger is an offline-first tracker for pocket money, allowances and small
+WalletPlanner is an offline-first tracker for pocket money, allowances and small
 monthly budgets. It has no user account: every record is written to IndexedDB first
 and the UI only reads that local mirror. A Cloudflare Worker with D1 is an optional
 backup target; R2 stores receipt photos.

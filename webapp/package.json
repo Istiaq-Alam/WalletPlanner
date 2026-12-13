@@ -1,5 +1,5 @@
 {
-  "name": "pocketledger",
+  "name": "wallet-planner",
   "private": true,
   "version": "1.0.0",
   "description": "Offline-first pocket-money, allowance and budget tracker PWA on Cloudflare Workers, D1 and R2.",
@@ -8,8 +8,8 @@
     "dev": "wrangler pages dev public",
     "deploy": "wrangler pages deploy",
     "check": "node --check src/worker.js && node --check functions/api/[[path]].js && for f in public/js/*.js public/js/views/*.js public/sw.js; do node --check \"$f\" || exit 1; done",
-    "db:migrate:local": "wrangler d1 migrations apply pocketledger-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply pocketledger-db --remote"
+    "db:migrate:local": "wrangler d1 migrations apply wallet-planner-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply wallet-planner-db --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

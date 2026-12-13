@@ -1,4 +1,4 @@
-# PocketLedger
+# WalletPlanner
 
 Offline-first budget tracker for pocket money, allowances and small monthly budgets.
 Vanilla HTML, CSS and ES modules on the front. Cloudflare Workers + D1 + R2 on the
@@ -12,7 +12,7 @@ The Android APK and its decompiled resources used as the source of truth stay in
 ```bash
 cd webapp
 npm install
-npx wrangler d1 migrations apply pocketledger-db --local
+npx wrangler d1 migrations apply wallet-planner-db --local
 npm run dev            # http://localhost:8787
 ```
 
@@ -23,20 +23,21 @@ feature except sync and R2 receipts still works.
 
 The app runs as a Pages project. Pages serves `public/` and runs
 `functions/api/[[path]].js` for every `/api/*` call, so the sync API lives on the
-same origin. D1 database: `pocketledger-db`, id `356320e2-0ce8-4e1b-9274-288a4865c167`
+same origin. D1 database: `wallet-planner-db`, id `56bceb7b-701e-4d42-af2a-98291da6fdef`
 (schema already applied with `wrangler d1 migrations apply --remote`).
 
 ### From GitHub (Pages build)
 
-1. Push this repository to GitHub.
-2. Dashboard → Workers & Pages → Create → Pages → Connect to Git.
+1. Push this repository to GitHub (`Istiaq-Alam/Wallet-planner`).
+2. Dashboard → Workers & Pages → Create → Pages → Connect to Git. Pick the repo
+   and name the Pages project `wallet-planner`.
 3. Build settings:
    - Root directory: `webapp`
    - Framework preset: `None`
    - Build command: *(empty)*
    - Build output directory: `public`
 4. Settings → Bindings → add **D1 database**: variable name `DB`,
-database `pocketledger-db`. Do this before the first build if the build log says
+database `wallet-planner-db`. Do this before the first build if the build log says
 the binding is missing.
 5. Deploy. The site is live at `https://<project>.pages.dev`.
 
@@ -53,12 +54,12 @@ cd webapp
 npx wrangler pages deploy          # builds functions/ and uploads public/
 ```
 
-Receipts use R2. Bucket `pocketledger-storage` is bound as `BUCKET` in
+Receipts use R2. Bucket `wallet-planner-storage` is bound as `BUCKET` in
 `wrangler.jsonc`, so a Pages build picks the binding up on its own. Objects are
 stored as `receipts/<date>/<uuid>-<name>` and are served from `/api/files/<key>`.
 If uploads answer 503 with code `no_storage`, the binding is missing on the Pages
 project: Settings → Bindings → add **R2 bucket**, variable name `BUCKET`, bucket
-`pocketledger-storage`.
+`wallet-planner-storage`.
 
 Leave Settings → Sync empty: the app calls `/api` on its own origin. Set an API URL
 there only if you later move the API to a separate Worker.

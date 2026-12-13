@@ -1,8 +1,8 @@
-/* PocketLedger service worker.
+/* WalletPlanner service worker.
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'pocketledger-v17';
+const VERSION = 'wallet-planner-v18';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 

@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "pocketledger",
+  "name": "wallet-planner",
   "compatibility_date": "2026-12-13",
   "observability": { "enabled": true },
 
@@ -10,23 +10,23 @@
   // build output directory public.
   "pages_build_output_dir": "./public",
 
-  // Replace database_id with the value printed by `wrangler d1 create pocketledger-db`.
+  // Replace database_id with the value printed by `wrangler d1 create wallet-planner-db`.
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "pocketledger-db",
-      "database_id": "356320e2-0ce8-4e1b-9274-288a4865c167",
+      "database_name": "wallet-planner-db",
+      "database_id": "56bceb7b-701e-4d42-af2a-98291da6fdef",
       "migrations_dir": "migrations"
     }
   ],
 
   // Receipt images and export backups (the API reads env.BUCKET).
-  // Bucket created with `npx wrangler r2 bucket create pocketledger-storage`.
+  // Bucket created with `npx wrangler r2 bucket create wallet-planner-storage`.
   // If the binding is missing, file routes answer 503 with code "no_storage".
   "r2_buckets": [
     {
       "binding": "BUCKET",
-      "bucket_name": "pocketledger-storage"
+      "bucket_name": "wallet-planner-storage"
     }
   ]
 }

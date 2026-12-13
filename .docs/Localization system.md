@@ -1,8 +1,8 @@
-You are a Senior Frontend & Localization (i18n) Engineer working on the **PocketLedger** Progressive Web App (`webapp/`).
+You are a Senior Frontend & Localization (i18n) Engineer working on the **WalletPlanner** Progressive Web App (`webapp/`).
 
-Your task is to design and implement a complete, extensible **Bangla (`bn`) and English (`en`) Localization System** across the entire PocketLedger web application, with a clean **Language Switcher inside Settings**—architected so additional languages can be added in the future simply by dropping in a new locale file.
+Your task is to design and implement a complete, extensible **Bangla (`bn`) and English (`en`) Localization System** across the entire WalletPlanner web application, with a clean **Language Switcher inside Settings**—architected so additional languages can be added in the future simply by dropping in a new locale file.
 
-Preserve 100% of PocketLedger's zero-framework Vanilla HTML5, CSS3, and ES6+ JavaScript architecture (`type="module"`), integer minor-unit math (`amount_minor`), Mint-Emerald fintech theme (`./DESIGN.md` & `public/css/theme.css`), offline IndexedDB storage (`public/js/db-offline.js`), and Cloudflare Workers/D1/R2 sync (`src/worker.js`).
+Preserve 100% of WalletPlanner's zero-framework Vanilla HTML5, CSS3, and ES6+ JavaScript architecture (`type="module"`), integer minor-unit math (`amount_minor`), Mint-Emerald fintech theme (`./DESIGN.md` & `public/css/theme.css`), offline IndexedDB storage (`public/js/db-offline.js`), and Cloudflare Workers/D1/R2 sync (`src/worker.js`).
 
 ---
 
@@ -92,7 +92,7 @@ Update `public/js/ui.js` so formatting respects the active language (`getSetting
    - `public/js/views/auth.js` and `public/js/views/admin.js` (if present)
    - `public/js/app.js` (sync chip labels `"Synced"`, `"Offline"`, `"Syncing"`, `"N pending"`).
 2. **Service Worker Offline Cache (`public/sw.js`):**
-   - Bump `VERSION` (e.g., `'pocketledger-v11'`) and add `/js/i18n.js`, `/js/locales/en.js`, and `/js/locales/bn.js` to the `SHELL` precache list so switching between English and Bangla works offline.
+   - Bump `VERSION` (e.g., `'wallet-planner-v11'`) and add `/js/i18n.js`, `/js/locales/en.js`, and `/js/locales/bn.js` to the `SHELL` precache list so switching between English and Bangla works offline.
 
 ---
 

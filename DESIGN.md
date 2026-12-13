@@ -1,4 +1,4 @@
-# PocketLedger — Design System & UI Architecture (`DESIGN.md`)
+# WalletPlanner — Design System & UI Architecture (`DESIGN.md`)
 
 > **Visual Direction:** Mint-Emerald Fintech & Personal Ledger  
 > **Reference Aesthetic:** Clean, airy off-white canvas paired with vibrant emerald-to-deep-teal gradient hero surfaces, soft hairline-bordered white cards, vivid rounded-square category/setting icon tiles, and tactile micro-interactions.  
@@ -109,7 +109,7 @@ Used for `40px–46px` rounded-square (`border-radius: 11px`) icon tiles with `#
 
 ### 4.1 Global Shell (`index.html`)
 1. **Top App Bar (`height: 60px` + `env(safe-area-inset-top)`)**:
-   - **Left**: Bold title `"PocketLedger"` (or dynamic view header; shows `← Settings` back button on `/settings`).
+   - **Left**: Bold title `"WalletPlanner"` (or dynamic view header; shows `← Settings` back button on `/settings`).
    - **Right**: Four `36px × 36px` circular icon action pills (`gap: 8px`):
      1. **Wallets / Accounts Badge**: Warm amber-gold circle (`#FFF4E5`, icon `#F59E0B`) — opens Wallet switcher/manager.
      2. **Sync Status Pill**: Soft neutral circle (`#EDF1EF`) with status badge dot (live sync/offline status).
@@ -179,13 +179,13 @@ Used for `40px–46px` rounded-square (`border-radius: 11px`) icon tiles with `#
      - Smooth cubic-bezier SVG `<path>` with vertical linear-gradient area fill underneath.
      - Horizontal dashed gridlines (`#EDF1EF`) and Y-axis ticks (`0`, `3k`, `6k`, `9k`, `13k`, `16k`, `19k`).
      - Interactive pointer/touch scrubbing across X-axis day ticks: highlights the selected day with a soft vertical gradient column, active ring marker dot, and floating dark-teal (`#078A6E`) or crimson (`#E53935`) value pill (`Tk15,000`) above the point.
-   - Below the spline chart card: Category Breakdown Donut card (preserving PocketLedger's category insights in the new visual theme).
+   - Below the spline chart card: Category Breakdown Donut card (preserving WalletPlanner's category insights in the new visual theme).
 
 ### 4.5 Settings Screen (`views/settings.js`)
 - Top bar with `←` back arrow + `"Settings"` (`22px` bold).
 - Grouped white card (`border-radius: 20px`, `1px solid #E8ECEA`) with `1px solid #F1F4F3` row dividers.
 - Each setting row features a `40px × 40px` solid vivid rounded-square icon (`border-radius: 10px`, white SVG icon), bold title (`15px`), current value or subtitle, and right chevron `>`.
-- Preserves all PocketLedger settings (Currency, Monthly Income, Theme Auto/Light/Dark, Wallets, Categories, Recurring Entries, Goals, JSON/CSV Export & Import, Cloudflare Sync) organized cleanly into grouped white icon-tile cards.
+- Preserves all WalletPlanner settings (Currency, Monthly Income, Theme Auto/Light/Dark, Wallets, Categories, Recurring Entries, Goals, JSON/CSV Export & Import, Cloudflare Sync) organized cleanly into grouped white icon-tile cards.
 
 ---
 

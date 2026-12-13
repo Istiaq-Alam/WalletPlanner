@@ -1,4 +1,4 @@
-# PocketLedger
+# WalletPlanner
 
 Offline-first budget tracker for pocket money, allowances and small monthly budgets.
 
@@ -12,7 +12,7 @@ No framework, no bundler. Plain HTML, CSS and JavaScript.
 ## Repository layout
 
 ```text
-PocketLedger/
+WalletPlanner/          # GitHub repo: Wallet-planner
 ├── webapp/            # The web app. Deploy this folder.
 │   ├── public/        # Static PWA: HTML, CSS, JS, icons, fonts, sw.js
 │   ├── src/worker.js  # REST API, sync and R2 file handlers
@@ -31,7 +31,7 @@ PocketLedger/
 ```bash
 cd webapp
 npm install
-npx wrangler d1 migrations apply pocketledger-db --local
+npx wrangler d1 migrations apply wallet-planner-db --local
 npm run dev
 ```
 
@@ -49,9 +49,9 @@ Every feature works except sync and receipt upload.
 ```bash
 cd webapp
 npx wrangler login
-npx wrangler d1 create pocketledger-db        # copy database_id into wrangler.jsonc
-npx wrangler r2 bucket create pocketledger-storage
-npx wrangler d1 migrations apply pocketledger-db --remote
+npx wrangler d1 create wallet-planner-db        # copy database_id into wrangler.jsonc
+npx wrangler r2 bucket create wallet-planner-storage
+npx wrangler d1 migrations apply wallet-planner-db --remote
 npx wrangler deploy
 ```
 

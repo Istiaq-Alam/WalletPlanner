@@ -43,7 +43,7 @@ export async function render(root) {
       ${install ? `
         <div class="install-banner">
           <div class="main">
-            <strong>Keep PocketLedger on your home screen</strong>
+            <strong>Keep WalletPlanner on your home screen</strong>
             <span>Opens full screen and works with no connection.</span>
           </div>
           <button class="btn sm primary" type="button" data-install>Install</button>
@@ -421,7 +421,7 @@ function firstRunCard() {
     <div class="card empty-goal">
       <span class="tile tile-teal tile-lg">${icon('sparkles', 24)}</span>
       <h3 class="card-title">One entry is enough to begin</h3>
-      <p class="page-sub">Record what you spent today. PocketLedger keeps it on this device and shows where the month is heading.</p>
+      <p class="page-sub">Record what you spent today. WalletPlanner keeps it on this device and shows where the month is heading.</p>
       <button class="btn primary block" type="button" data-add="expense">Add your first expense</button>
       <p class="field-hint">Set a monthly income in Settings, then a budget, and the daily figure appears here.</p>
     </div>`;

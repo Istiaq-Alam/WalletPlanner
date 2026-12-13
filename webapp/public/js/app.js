@@ -61,12 +61,12 @@ async function boot() {
   });
   document.addEventListener('pl:install-request', async () => {
     if (!installEvent) {
-      toast('Use your browser menu to add PocketLedger to the home screen.');
+      toast('Use your browser menu to add WalletPlanner to the home screen.');
       return;
     }
     installEvent.prompt();
     const choice = await installEvent.userChoice;
-    if (choice.outcome === 'accepted') toast('PocketLedger installed.');
+    if (choice.outcome === 'accepted') toast('WalletPlanner installed.');
     installEvent = null;
   });
 }
@@ -103,11 +103,11 @@ async function paintSyncState() {
 }
 
 boot().catch((error) => {
-  console.error('PocketLedger failed to start', error);
+  console.error('WalletPlanner failed to start', error);
   const main = document.getElementById('view');
   if (main) {
     main.innerHTML = `<div class="empty" style="margin-top:12vh">
-      <h1>PocketLedger could not start</h1>
+      <h1>WalletPlanner could not start</h1>
       <p>${String(error.message || error)}</p>
       <button class="btn primary" type="button" onclick="location.reload()">Reload</button>
     </div>`;

@@ -1,5 +1,5 @@
 /**
- * IndexedDB layer for PocketLedger.
+ * IndexedDB layer for WalletPlanner.
  *
  * The UI always reads from this local mirror, so the app works with no network.
  * Writes update the mirror and append to the `outbox`; api.js flushes the
@@ -17,7 +17,7 @@ export const TABLES = [
   'recurring_transactions',
 ];
 
-const DB_NAME = 'pocketledger';
+const DB_NAME = 'wallet-planner';
 const DB_VERSION = 2;
 const STORES = [...TABLES, 'outbox', 'meta', 'files'];
 
@@ -217,7 +217,7 @@ export async function exportAll() {
   const data = {};
   for (const table of TABLES) data[table] = await getAll(table);
   data.exported_at = new Date().toISOString();
-  data.app = 'PocketLedger';
+  data.app = 'WalletPlanner';
   data.version = 1;
   return data;
 }
