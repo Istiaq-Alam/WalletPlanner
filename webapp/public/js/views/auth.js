@@ -685,7 +685,9 @@ export function openAccountSheet() {
       const current = accounts.find((entry) => entry.id === active);
       return `
         <div class="account-head">
-          <span class="account-avatar" aria-hidden="true">${escapeHtml(((current?.name || current?.email) || '?').trim().charAt(0).toUpperCase())}</span>
+          ${/^https:\/\//.test(current?.avatar || '')
+            ? `<img class="account-avatar account-avatar-photo" src="${escapeHtml(current.avatar)}" alt="" referrerpolicy="no-referrer">`
+            : `<span class="account-avatar" aria-hidden="true">${escapeHtml(((current?.name || current?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
           <div>
             <p class="account-name">${escapeHtml(current?.name || 'Signed out')}</p>
             <p class="account-mail">${escapeHtml(current?.email || '')}${current?.role === 'admin' ? ' · Admin' : ''}</p>

@@ -89,7 +89,22 @@ function paintAccount() {
   const button = document.getElementById('account-btn');
   const account = getActiveAccount();
   const name = (account?.name || account?.email || '').trim();
-  if (initial) initial.textContent = name ? name.charAt(0).toUpperCase() : 'W';
+  const photo = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
+  if (initial) {
+    initial.textContent = name ? name.charAt(0).toUpperCase() : 'W';
+    initial.hidden = Boolean(photo);
+  }
+  if (button) {
+    button.querySelector('img.avatar-photo')?.remove();
+    if (photo) {
+      const img = document.createElement('img');
+      img.className = 'avatar-photo';
+      img.src = photo;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      button.prepend(img);
+    }
+  }
   if (button) button.setAttribute('aria-label', name ? `Account: ${name}` : 'Your account');
   if (!getActiveUserId()) document.getElementById('account-btn')?.setAttribute('hidden', '');
 }
