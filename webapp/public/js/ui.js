@@ -1,0 +1,390 @@
+/**
+ * Small shared helpers: icons, money/date formatting, toasts and sheets.
+ */
+
+import { getSettings } from './db-offline.js';
+
+export const CURRENCIES = [
+  { code: 'USD', symbol: '$', label: 'US Dollar', locale: 'en-US', decimals: 2 },
+  { code: 'EUR', symbol: '€', label: 'Euro', locale: 'de-DE', decimals: 2 },
+  { code: 'GBP', symbol: '£', label: 'British Pound', locale: 'en-GB', decimals: 2 },
+  { code: 'INR', symbol: '₹', label: 'Indian Rupee', locale: 'en-IN', decimals: 2 },
+  { code: 'JPY', symbol: '¥', label: 'Japanese Yen', locale: 'ja-JP', decimals: 0 },
+  { code: 'IDR', symbol: 'Rp', label: 'Indonesian Rupiah', locale: 'id-ID', decimals: 0 },
+  { code: 'PHP', symbol: '₱', label: 'Philippine Peso', locale: 'en-PH', decimals: 2 },
+  { code: 'NGN', symbol: '₦', label: 'Nigerian Naira', locale: 'en-NG', decimals: 2 },
+  { code: 'BRL', symbol: 'R$', label: 'Brazilian Real', locale: 'pt-BR', decimals: 2 },
+  { code: 'AUD', symbol: 'A$', label: 'Australian Dollar', locale: 'en-AU', decimals: 2 },
+  { code: 'CAD', symbol: 'C$', label: 'Canadian Dollar', locale: 'en-CA', decimals: 2 },
+];
+
+export function currencyInfo(code) {
+  return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
+}
+
+/** minor units (cents) -> display string */
+export function fmtMoney(minor, { compact = false } = {}) {
+  const settings = getSettings();
+  const info = currencyInfo(settings.currency);
+  const value = (Number(minor) || 0) / 10 ** info.decimals;
+  try {
+    return new Intl.NumberFormat(settings.locale || info.locale, {
+      style: 'currency',
+      currency: info.code,
+      minimumFractionDigits: compact ? 0 : info.decimals,
+      maximumFractionDigits: compact ? 0 : info.decimals,
+      notation: compact ? 'compact' : 'standard',
+    }).format(value);
+  } catch {
+    return `${info.symbol}${value.toFixed(info.decimals)}`;
+  }
+}
+
+export function currencySymbol() {
+  return currencyInfo(getSettings().currency).symbol;
+}
+
+/** "12.34" | "$12.34" -> minor units integer */
+export function parseAmountToMinor(text) {
+  const info = currencyInfo(getSettings().currency);
+  const cleaned = String(text ?? '')
+    .replace(/[^\d.,-]/g, '')
+    .replace(/,/g, '.');
+  // Keep only the last decimal separator: "1.234.56" -> "1234.56"
+  const parts = cleaned.split('.');
+  const normalised = parts.length > 2
+    ? `${parts.slice(0, -1).join('')}.${parts.pop()}`
+    : cleaned;
+  const value = Number(normalised);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10 ** info.decimals);
+}
+
+export function fmtDate(ms, style = 'short') {
+  const settings = getSettings();
+  const date = new Date(Number(ms) || Date.now());
+  try {
+    return new Intl.DateTimeFormat(settings.locale, {
+      day: '2-digit', month: style === 'long' ? 'long' : 'short',
+      year: style === 'long' ? 'numeric' : undefined,
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+export function fmtDayLabel(ms) {
+  const date = new Date(Number(ms) || Date.now());
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(date, today)) return 'Today';
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  return fmtDate(ms, 'short');
+}
+
+export function monthBounds(year, month) {
+  const start = new Date(year, month - 1, 1, 0, 0, 0, 0).getTime();
+  const end = new Date(year, month, 0, 23, 59, 59, 999).getTime();
+  return { start, end };
+}
+
+export function currentMonth() {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
+export function shiftMonth({ year, month }, delta) {
+  const date = new Date(year, month - 1 + delta, 1);
+  return { year: date.getFullYear(), month: date.getMonth() + 1 };
+}
+
+export function monthKey(ms) {
+  const d = new Date(Number(ms));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function sumBy(rows, pick) {
+  return rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0);
+}
+
+export function spinner() {
+  return '<span class="spinner" aria-hidden="true"></span>';
+}
+
+/** Toggle a button's busy state: keeps its label and width stable. */
+export function setBusy(button, busy, label = 'Saving') {
+  if (!button) return;
+  if (busy) {
+    button.dataset.label = button.innerHTML;
+    button.setAttribute('aria-busy', 'true');
+    button.disabled = true;
+    button.innerHTML = `${spinner()}<span>${escapeHtml(label)}</span>`;
+  } else {
+    button.removeAttribute('aria-busy');
+    button.disabled = false;
+    if (button.dataset.label) button.innerHTML = button.dataset.label;
+    delete button.dataset.label;
+  }
+}
+
+export function skeletonList(rows = 3) {
+  return `<div class="card skeleton-card" aria-hidden="true">
+    ${Array.from({ length: rows }, () => `<div class="skeleton-row">
+      <div class="skeleton" style="width:40px;height:40px;border-radius:12px"></div>
+      <div style="flex:1;display:grid;gap:6px">
+        <div class="skeleton sk-line" style="width:52%"></div>
+        <div class="skeleton sk-line" style="width:32%;height:9px"></div>
+      </div>
+      <div class="skeleton sk-line" style="width:56px"></div>
+    </div>`).join('')}
+  </div>`;
+}
+
+/** Donut chart from [{label, value, color}]. Pure SVG, no library. */
+export function donutChart(segments, { centerLabel = 'Spent', centerValue = '' } = {}) {
+  const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const arcs = segments.filter((s) => s.value > 0).map((s) => {
+    const length = (Math.max(0, s.value) / total) * circumference;
+    const arc = `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="${s.color}"
+      stroke-width="16" stroke-dasharray="${length} ${circumference - length}"
+      stroke-dashoffset="${-offset}" />`;
+    offset += length;
+    return arc;
+  }).join('');
+  return `<svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Spending split by category">
+    <circle cx="60" cy="60" r="${radius}" fill="none" stroke="var(--surface-muted)" stroke-width="16" />
+    <g transform="rotate(-90 60 60)">${total > 0 ? arcs : ''}</g>
+    <text class="donut-center-value" x="60" y="58" text-anchor="middle">${escapeHtml(centerValue)}</text>
+    <text class="donut-center-label" x="60" y="74" text-anchor="middle">${escapeHtml(centerLabel)}</text>
+  </svg>`;
+}
+
+export function fmtMonth(year, month) {
+  const date = new Date(year, month - 1, 1);
+  try {
+    return new Intl.DateTimeFormat(getSettings().locale, { month: 'long', year: 'numeric' }).format(date);
+  } catch {
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+}
+
+export function todayInputValue(ms) {
+  const d = ms ? new Date(Number(ms)) : new Date();
+  const tz = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - tz).toISOString().slice(0, 10);
+}
+
+export function inputValueToMs(value, keepTimeFrom) {
+  const [y, m, d] = String(value || '').split('-').map(Number);
+  const base = keepTimeFrom ? new Date(Number(keepTimeFrom)) : new Date();
+  const date = new Date(y || base.getFullYear(), (m || 1) - 1, d || 1,
+    base.getHours(), base.getMinutes(), 0, 0);
+  return date.getTime();
+}
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/* ------------------------------- Icons ---------------------------------- */
+
+const ICON_PATHS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+  activity: '<path d="M3 6h13"/><path d="M3 12h9"/><path d="M3 18h13"/><circle cx="19" cy="12" r="2"/><circle cx="16" cy="6" r="2"/>',
+  budget: '<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 3.5A9 9 0 0 1 20.5 10H14z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 7 2.6h.1A1.7 1.7 0 0 0 8.2 1V1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 2.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1.1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  close: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+  check: '<path d="M4 12.5 9 17.5 20 6.5"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/>',
+  edit: '<path d="M4 20h4L20 8l-4-4L4 16z"/>',
+  arrowLeft: '<path d="M15 5 8 12l7 7"/>',
+  arrowRight: '<path d="M9 5l7 7-7 7"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>',
+  arrowUp: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.5 9.5c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 1.2 1.2 1.6 2.5 1.9 1.3.3 2.5.7 2.5 1.9 0 1.1-1.1 1.8-2.5 1.8-1 0-1.9-.4-2.5-1.2"/>',
+  gift: '<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M3.5 12.5h17"/><path d="M12 8v12"/><path d="M12 8C10 4.5 6 4 6 6.5 6 8 9 8 12 8z"/><path d="M12 8c2-3.5 6-4 6-1.5 0 1.5-3 1.5-6 1.5z"/>',
+  briefcase: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V5h6v2.5"/><path d="M3 12.5h18"/>',
+  cutlery: '<path d="M7 3v7a2 2 0 0 0 2 2v9"/><path d="M5 3v4"/><path d="M9 3v4"/><path d="M17 3c-1.5 0-2.5 2-2.5 5s1 4 2.5 4v9"/>',
+  basket: '<path d="M3 9h18l-2 10H5z"/><path d="M8 9l2-5"/><path d="M16 9l-2-5"/>',
+  bus: '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M4 10h16"/><circle cx="8" cy="19" r="1.6"/><circle cx="16" cy="19" r="1.6"/>',
+  book: '<path d="M5 4.5h9a3 3 0 0 1 3 3V21H8a3 3 0 0 1-3-3z"/><path d="M17 4.5h2v16.5h-2"/>',
+  gamepad: '<rect x="2.5" y="7.5" width="19" height="10" rx="5"/><path d="M8 10.5v4"/><path d="M6 12.5h4"/><circle cx="16.5" cy="11.5" r="1"/><circle cx="18.5" cy="13.5" r="1"/>',
+  heart: '<path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9z"/>',
+  bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  piggy: '<path d="M4 13a6 6 0 0 1 6-6h5a5 5 0 0 1 5 5v2a4 4 0 0 1-4 4h-1v2h-3v-2H9v2H6v-3a6 6 0 0 1-2-4z"/><circle cx="16" cy="11" r="1"/><path d="M9 7V5h4v2"/>',
+  tag: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8" cy="8" r="1.2"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 5h11l-2 4 2 4H5"/>',
+  chart: '<path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 17v-5"/><path d="M12.5 17V8"/><path d="M17 17v-7"/>',
+  wifiOff: '<path d="M2 3l20 18"/><path d="M8.5 15.5a5 5 0 0 1 6 0"/><path d="M5 12a10 10 0 0 1 4-2.4"/><path d="M14.5 9.6A10 10 0 0 1 19 12"/><circle cx="12" cy="19" r="1"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  download: '<path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>',
+  upload: '<path d="M12 16V5"/><path d="M7 10l5-5 5 5"/><path d="M4 20h16"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+  inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M4 13 6 5h12l2 8v6H4z"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M16 14.5h2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  filter: '<path d="M3 6h18"/><path d="M6 12h12"/><path d="M10 18h4"/>',
+  sparkles: '<path d="M12 3.5 13.6 9l5.4 1.6L13.6 12 12 17.5 10.4 12 5 10.6 10.4 9z"/><path d="M19 16.5l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
+  cloud: '<path d="M7 18h9.5a3.5 3.5 0 0 0 .3-7A5.5 5.5 0 0 0 6.4 9.6 4.2 4.2 0 0 0 7 18z"/>',
+  cloudOff: '<path d="M3 3l18 18"/><path d="M8.2 5.6A5.5 5.5 0 0 1 17 10.9a3.5 3.5 0 0 1 1.6 6.1"/><path d="M6.4 9.6A4.2 4.2 0 0 0 7 18h9"/>',
+  chevronRight: '<path d="m9 5 7 7-7 7"/>',
+  walletArrow: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M15 15h3"/>',
+  file: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/>',
+  repeat: '<path d="M4 9V7a3 3 0 0 1 3-3h9"/><path d="m13 1.5 3 2.5-3 2.5"/><path d="M20 15v2a3 3 0 0 1-3 3H8"/><path d="m11 22.5-3-2.5 3-2.5"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m5.2 5.2 1.4 1.4"/><path d="m17.4 17.4 1.4 1.4"/><path d="m18.8 5.2-1.4 1.4"/><path d="m6.6 17.4-1.4 1.4"/>',
+  chevronLeft: '<path d="m15 5-7 7 7 7"/>',
+};
+
+export function icon(name, size = 20) {
+  const path = ICON_PATHS[name] || ICON_PATHS.tag;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+export function avatar(category, fallbackName = '') {
+  if (!category) {
+    return `<span class="avatar">${escapeHtml(fallbackName.slice(0, 1).toUpperCase() || '?')}</span>`;
+  }
+  return `<span class="avatar" style="background:${category.color_hex}22;color:${category.color_hex}">
+    ${icon(category.icon_key)}</span>`;
+}
+
+/* ------------------------------ Toasts ---------------------------------- */
+
+export function toast(message, type = 'info') {
+  let stack = document.querySelector('.toast-stack');
+  if (!stack) {
+    stack = document.createElement('div');
+    stack.className = 'toast-stack';
+    stack.setAttribute('role', 'status');
+    stack.setAttribute('aria-live', 'polite');
+    document.body.append(stack);
+  }
+  const el = document.createElement('div');
+  el.className = `toast${type === 'error' ? ' error' : ''}`;
+  el.textContent = message;
+  stack.append(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+/* ------------------------------ Sheets ---------------------------------- */
+
+let openSheetClose = null;
+
+export function closeSheet() {
+  if (!openSheetClose) return;
+  const close = openSheetClose;
+  openSheetClose = null;
+  close();
+}
+
+/**
+ * Open a bottom sheet. Returns a promise that resolves when it closes.
+ * `render(close)` returns the sheet HTML; `mount(sheetEl, close)` wires events.
+ */
+export function openSheet({ title, render, mount, dismissible = true }) {
+  closeSheet();
+  return new Promise((resolve) => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'sheet-backdrop';
+    const sheet = document.createElement('div');
+    sheet.className = 'sheet';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-label', title);
+    backdrop.append(sheet);
+    document.body.append(backdrop);
+
+    const previousFocus = document.activeElement;
+    document.body.style.overflow = 'hidden';
+
+    const close = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      openSheetClose = null;
+      if (previousFocus && previousFocus.focus) previousFocus.focus({ preventScroll: true });
+      resolve();
+    };
+    openSheetClose = close;
+
+    const onKey = (event) => {
+      if (event.key === 'Escape' && dismissible) {
+        close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = sheet.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    if (dismissible) {
+      backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) close();
+      });
+    }
+
+    sheet.innerHTML = render(close);
+    mount?.(sheet, close);
+    const firstField = sheet.querySelector('input:not([type="file"]):not([type="hidden"]), select, textarea');
+    (firstField || sheet.querySelector('button'))?.focus({ preventScroll: true });
+  });
+}
+
+export function confirmSheet({ title, message, confirmLabel = 'Confirm', danger = false }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const answer = (value) => {
+      if (answered) return;
+      answered = true;
+      resolve(value);
+    };
+    openSheet({
+      title,
+      render: () => `
+        <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(title)}</h2></div>
+        <p class="muted-text">${escapeHtml(message)}</p>
+        <div class="sheet-actions">
+          <button class="btn" data-act="cancel" type="button">Cancel</button>
+          <button class="btn ${danger ? 'danger' : 'primary'}" data-act="ok" type="button">${escapeHtml(confirmLabel)}</button>
+        </div>`,
+      mount: (sheet, close) => {
+        sheet.querySelector('[data-act="cancel"]').addEventListener('click', () => {
+          answer(false);
+          close();
+        });
+        sheet.querySelector('[data-act="ok"]').addEventListener('click', () => {
+          answer(true);
+          close();
+        });
+      },
+    }).then(() => answer(false));
+  });
+}

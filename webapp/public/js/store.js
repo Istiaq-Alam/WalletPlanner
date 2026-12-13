@@ -1,0 +1,202 @@
+/**
+ * Read models shared by the views.
+ *
+ * Everything here runs against the local IndexedDB mirror, so it needs no
+ * network. Money stays in integer minor units until formatting.
+ */
+
+import { getAll, getSettings } from './db-offline.js';
+import { monthBounds, sumBy } from './ui.js';
+
+export function live(rows) {
+  return (rows || []).filter((row) => !row.deleted_at);
+}
+
+export async function loadAll() {
+  const [categories, wallets, transactions, budgets, budgetDetails, recurring] = await Promise.all([
+    getAll('categories'),
+    getAll('wallets'),
+    getAll('transactions'),
+    getAll('budgets'),
+    getAll('budget_details'),
+    getAll('recurring_transactions'),
+  ]);
+  return {
+    categories: live(categories).sort((a, b) => a.name.localeCompare(b.name)),
+    wallets: live(wallets).sort((a, b) => (b.is_default - a.is_default) || a.name.localeCompare(b.name)),
+    transactions: live(transactions),
+    budgets: live(budgets),
+    budgetDetails: live(budgetDetails),
+    recurring: live(recurring),
+    settings: getSettings(),
+  };
+}
+
+export function categoryMap(data) {
+  return new Map(data.categories.map((category) => [category.id, category]));
+}
+
+export function walletMap(data) {
+  return new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
+}
+
+export function defaultWallet(data) {
+  return data.wallets.find((wallet) => wallet.is_default) || data.wallets[0] || null;
+}
+
+export function transactionsBetween(transactions, start, end) {
+  return transactions.filter((tx) => tx.transaction_at >= start && tx.transaction_at <= end);
+}
+
+export function totals(transactions) {
+  return {
+    income: sumBy(transactions.filter((tx) => tx.type === 'income'), (tx) => tx.amount_minor),
+    expense: sumBy(transactions.filter((tx) => tx.type === 'expense'), (tx) => tx.amount_minor),
+    count: transactions.length,
+  };
+}
+
+/** Balance = opening balances + income - expenses, across every wallet. */
+export function walletBalances(data) {
+  const byWallet = new Map(data.wallets.map((wallet) => [wallet.id, {
+    wallet,
+    opening: Number(wallet.opening_balance_minor) || 0,
+    income: 0,
+    expense: 0,
+  }]));
+  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, opening: 0, income: 0, expense: 0 };
+  for (const tx of data.transactions) {
+    const bucket = byWallet.get(tx.wallet_id) || unassigned;
+    if (tx.type === 'income') bucket.income += Number(tx.amount_minor) || 0;
+    else bucket.expense += Number(tx.amount_minor) || 0;
+  }
+  const rows = [...byWallet.values()];
+  if (unassigned.income || unassigned.expense) rows.push(unassigned);
+  return rows.map((row) => ({ ...row, balance: row.opening + row.income - row.expense }));
+}
+
+export function totalBalance(data) {
+  return walletBalances(data).reduce((sum, row) => sum + row.balance, 0);
+}
+
+export function findOverallBudget(data, year, month) {
+  return data.budgets.find((b) => b.year === year && b.month === month)
+    || data.budgets.find((b) => b.is_every_month)
+    || null;
+}
+
+export function categoryBudget(data, categoryId, year, month) {
+  return data.budgetDetails.find((detail) => detail.category_id === categoryId && detail.year === year && detail.month === month) || null;
+}
+
+/**
+ * Budget progress for one month.
+ * Category caps come from budget_details (exact month only); the overall cap
+ * comes from budgets and may repeat every month.
+ */
+export function budgetProgress(data, year, month) {
+  const { start, end } = monthBounds(year, month);
+  const monthTx = transactionsBetween(data.transactions, start, end).filter((tx) => tx.type === 'expense');
+  const categorySpent = new Map();
+  for (const tx of monthTx) {
+    categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
+  }
+  const categories = categoryMap(data);
+  const details = data.budgetDetails
+    .filter((detail) => detail.year === year && detail.month === month)
+    .map((detail) => {
+      const amount = Number(detail.amount_minor) || 0;
+      const spent = categorySpent.get(detail.category_id) || 0;
+      return {
+        detail,
+        category: categories.get(detail.category_id) || { id: detail.category_id, name: 'Uncategorised', color_hex: '#7b857f', icon_key: 'tag' },
+        amount,
+        spent,
+        remaining: amount - spent,
+        percent: amount > 0 ? Math.min((spent / amount) * 100, 999) : 0,
+        over: spent > amount,
+      };
+    })
+    .sort((a, b) => b.percent - a.percent);
+
+  const overallRow = findOverallBudget(data, year, month);
+  const spent = sumBy(monthTx, (tx) => tx.amount_minor);
+  const overall = overallRow ? {
+    row: overallRow,
+    amount: Number(overallRow.amount_minor) || 0,
+    spent,
+    remaining: (Number(overallRow.amount_minor) || 0) - spent,
+    percent: overallRow.amount_minor > 0 ? Math.min((spent / overallRow.amount_minor) * 100, 999) : 0,
+    over: spent > Number(overallRow.amount_minor),
+    repeats: Boolean(overallRow.is_every_month),
+  } : null;
+
+  return { overall, categories, spent, totalCaps: sumBy(details, (d) => d.amount) };
+}
+
+/**
+ * Safe to spend: the plan for this month minus what is already spent, spread
+ * over the days that are left. The plan is the overall budget for the month,
+ * or the expected monthly income when no budget is set.
+ */
+export function safeToSpend(data, year, month, now = new Date()) {
+  const { start, end } = monthBounds(year, month);
+  const monthTx = transactionsBetween(data.transactions, start, end);
+  const stats = totals(monthTx);
+  const budget = findingPlan(data, year, month);
+  const monthlyIncome = Number(data.settings.monthly_income_minor) || 0;
+  const plan = budget || monthlyIncome;
+  const remaining = plan - stats.expense;
+  const isCurrentMonth = now.getFullYear() === year && now.getMonth() + 1 === month;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const daysLeft = isCurrentMonth ? Math.max(daysInMonth - now.getDate() + 1, 1) : daysInMonth;
+  return {
+    plan,
+    planSource: budget ? 'budget' : monthlyIncome ? 'income' : 'none',
+    spent: stats.expense,
+    income: stats.income,
+    remaining,
+    daysLeft,
+    daily: plan > 0 ? Math.floor(remaining / daysLeft) : 0,
+    over: plan > 0 && remaining < 0,
+    percent: plan > 0 ? Math.min((stats.expense / plan) * 100, 100) : 0,
+    end,
+  };
+}
+
+function findingPlan(data, year, month) {
+  const overall = findOverallBudget(data, year, month);
+  return overall ? Number(overall.amount_minor) || 0 : 0;
+}
+
+/** Category spending for a date range, largest first. */
+export function spendingByCategory(data, start, end) {
+  const categories = categoryMap(data);
+  const expenses = transactionsBetween(data.transactions, start, end).filter((tx) => tx.type === 'expense');
+  const map = new Map();
+  for (const tx of expenses) {
+    const entry = map.get(tx.category_id) || { categoryId: tx.category_id, value: 0 };
+    entry.value += Number(tx.amount_minor) || 0;
+    map.set(tx.category_id, entry);
+  }
+  return [...map.values()]
+    .map((entry) => ({
+      ...entry,
+      category: categories.get(entry.categoryId) || { name: 'Uncategorised', color_hex: '#7b857f', icon_key: 'tag' },
+    }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** The last `count` months, oldest first, with income and expense totals. */
+export function monthlySeries(transactions, count, now = new Date()) {
+  const out = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const { start, end } = monthBounds(year, month);
+    const stats = totals(transactionsBetween(transactions, start, end));
+    out.push({ year, month, label: date.toLocaleString('en', { month: 'short' }), ...stats });
+  }
+  return out;
+}

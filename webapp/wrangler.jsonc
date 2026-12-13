@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pocketledger",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Static PWA shell. The Worker gets every /api/* request first; everything
+  // else is served from Cloudflare's asset layer (SPA fallback to index.html).
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Replace database_id with the value printed by `wrangler d1 create pocketledger-db`.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pocketledger-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Receipt images and export backups.
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "pocketledger-storage"
+    }
+  ]
+}

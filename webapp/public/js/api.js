@@ -1,0 +1,199 @@
+/**
+ * REST client and offline sync engine.
+ *
+ * - Every UI write goes to IndexedDB first (see db-offline.js).
+ * - syncNow() pushes the outbox to /api/sync, then pulls changes since the
+ *   stored server cursor. It runs on start, on reconnect, on tab focus and
+ *   every 60 seconds.
+ */
+
+import {
+  TABLES,
+  getOutbox,
+  removeOutbox,
+  getMeta,
+  setMeta,
+  mergeServerRow,
+  getLocalFile,
+  deleteLocalFile,
+  outboxCount,
+} from './db-offline.js';
+
+const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions'];
+const SYNC_INTERVAL_MS = 60_000;
+
+export function isOnline() {
+  return navigator.onLine !== false;
+}
+
+export function apiBase() {
+  return (localStorage.getItem('pl_api_base') || '').replace(/\/+$/, '');
+}
+
+export async function request(path, { method = 'GET', body, form, blob, timeout = 15_000 } = {}) {
+  const headers = {};
+  const token = localStorage.getItem('pl_api_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let payload;
+  if (form) {
+    payload = form;
+  } else if (blob) {
+    payload = blob;
+    if (blob.type) headers['content-type'] = blob.type;
+  } else if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  let response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method, headers, body: payload, signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const data = await response.json();
+      message = data?.error?.message || message;
+    } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+  if (response.status === 204) return null;
+  const type = response.headers.get('content-type') || '';
+  return type.includes('application/json') ? response.json() : response;
+}
+
+function emitSync(detail) {
+  window.dispatchEvent(new CustomEvent('pl:sync', { detail }));
+}
+
+async function uploadPendingReceipts(changes) {
+  for (const change of changes) {
+    const data = change.data;
+    if (change.table !== 'transactions' || !data || !data.receipt_key) continue;
+    if (!data.receipt_key.startsWith('loc_')) continue;
+    const local = await getLocalFile(data.receipt_key);
+    if (!local) continue;
+    const result = await request('/api/files/upload', { blob: local.blob, method: 'POST' });
+    const key = result?.data?.key;
+    if (key) {
+      data.receipt_key = key;
+      await deleteLocalFile(local.id);
+    }
+  }
+}
+
+let syncing = null;
+
+export function syncNow({ force = false } = {}) {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    const pending = await outboxCount();
+    if (!isOnline()) {
+      emitSync({ state: 'offline', pending });
+      return { skipped: true, pending };
+    }
+    emitSync({ state: 'syncing', pending });
+    try {
+      const outbox = await getOutbox();
+      if (outbox.length) {
+        const ordered = outbox.slice().sort((a, b) => {
+          const ta = TABLE_ORDER.indexOf(a.table);
+          const tb = TABLE_ORDER.indexOf(b.table);
+          return ta === tb ? a.seq - b.seq : ta - tb;
+        });
+        try {
+          await uploadPendingReceipts(ordered);
+        } catch (error) {
+          console.warn('Receipt upload failed, will retry later:', error.message);
+        }
+        const response = await request('/api/sync', {
+          method: 'POST',
+          body: { changes: ordered.map(({ table, op, data }) => ({ table, op, data })) },
+          timeout: 25_000,
+        });
+        const applied = new Set((response?.data?.applied || []).map((a) => `${a.table}:${a.id}`));
+        const rejected = response?.data?.rejected || [];
+        const rejectedKeys = new Set(rejected.map((r) => `${r.table}:${r.id}`));
+        const seqs = ordered
+          .filter((item) => {
+            const id = item.data?.id || item.id;
+            // Rejected changes are dropped too: the server already said why,
+            // and retrying them forever would jam the queue.
+            return applied.has(`${item.table}:${id}`) || rejectedKeys.has(`${item.table}:${id}`);
+          })
+          .map((item) => item.seq);
+        await removeOutbox(seqs);
+        if (rejected.length) {
+          emitSync({ state: 'error', pending: Math.max(ordered.length - seqs.length, 0), message: rejected[0].error });
+        }
+      }
+
+      const cursor = (await getMeta('sync_cursor', 0)) || 0;
+      const pull = await request(`/api/sync?since=${encodeURIComponent(cursor)}`, { timeout: 25_000 });
+      const payload = pull?.data || {};
+      for (const table of TABLES) {
+        const rows = payload[table] || [];
+        for (const row of rows) await mergeServerRow(table, row);
+      }
+      if (payload.server_time) await setMeta('sync_cursor', payload.server_time);
+      await setMeta('last_sync', Date.now());
+
+      const remaining = await outboxCount();
+      emitSync({ state: remaining ? 'pending' : 'synced', pending: remaining });
+      return { ok: true, pending: remaining, pulled: Object.keys(payload).length };
+    } catch (error) {
+      const remaining = await outboxCount();
+      emitSync({ state: 'error', pending: remaining, message: error.message });
+      return { ok: false, error: error.message, pending: remaining };
+    } finally {
+      syncing = null;
+    }
+  })();
+  return syncing;
+}
+
+export async function uploadReceipt(blob) {
+  const result = await request('/api/files/upload', { method: 'POST', blob });
+  return result?.data?.key || null;
+}
+
+export async function deleteReceipt(key) {
+  if (!key || key.startsWith('loc_')) return;
+  try {
+    await request(`/api/files/${key}`, { method: 'DELETE' });
+  } catch (error) {
+    console.warn('Receipt delete failed:', error.message);
+  }
+}
+
+export function receiptUrl(key) {
+  if (!key) return null;
+  if (key.startsWith('loc_')) return null;
+  return `${apiBase()}/api/files/${key}`;
+}
+
+let started = false;
+
+export function startSyncLoop() {
+  if (started) return;
+  started = true;
+
+  const safeSync = () => {
+    if (document.visibilityState === 'visible') syncNow();
+  };
+  window.addEventListener('online', safeSync);
+  window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
+  document.addEventListener('visibilitychange', safeSync);
+  window.addEventListener('pl:changed', () => { syncNow(); });
+  setInterval(safeSync, SYNC_INTERVAL_MS);
+
+  outboxCount().then((pending) => emitSync({ state: isOnline() ? 'pending' : 'offline', pending }));
+  syncNow();
+}

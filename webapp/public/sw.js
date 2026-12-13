@@ -1,0 +1,124 @@
+/* PocketLedger service worker.
+   Static shell: cache first, refresh in the background.
+   API: network first, cached response when offline. */
+
+const VERSION = 'pocketledger-v3';
+const SHELL_CACHE = `${VERSION}-shell`;
+const DATA_CACHE = `${VERSION}-data`;
+
+const SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/css/theme.css',
+  '/css/app.css',
+  '/js/app.js',
+  '/js/router.js',
+  '/js/ui.js',
+  '/js/api.js',
+  '/js/db-offline.js',
+  '/js/views/onboarding.js',
+  '/js/views/dashboard.js',
+  '/js/views/transactions.js',
+  '/js/views/entry-sheet.js',
+  '/js/views/budgets.js',
+  '/js/views/analytics.js',
+  '/js/views/settings.js',
+  '/js/views/not-found.js',
+  '/fonts/manrope-latin.woff2',
+  '/fonts/manrope-latin-ext.woff2',
+  '/icons/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/maskable-512.png',
+  '/icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+function isStatic(request) {
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.startsWith('/api/')) return false;
+  return ['style', 'script', 'font', 'image', 'manifest'].includes(request.destination)
+    || url.pathname === '/' || url.pathname.endsWith('.html')
+    || url.pathname === '/manifest.webmanifest';
+}
+
+async function cacheFirst(request) {
+  const cached = await caches.match(request);
+  const network = fetch(request).then((response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+    }
+    return response;
+  }).catch(() => null);
+  return cached || (await network) || Response.error();
+}
+
+async function networkFirst(request) {
+  try {
+    const response = await fetch(request);
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(DATA_CACHE).then((cache) => cache.put(request, copy));
+    }
+    return response;
+  } catch {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+    return new Response(JSON.stringify({ ok: false, error: { code: 'offline', message: 'No connection' } }), {
+      status: 503,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+        }
+        return response;
+      } catch {
+        return (await caches.match('/index.html')) || (await caches.match('/')) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  if (isStatic(request)) event.respondWith(cacheFirst(request));
+});
