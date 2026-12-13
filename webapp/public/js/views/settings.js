@@ -666,25 +666,144 @@ async function exportJson() {
   toast('Backup downloaded.');
 }
 
-function exportCsv(data) {
+/** Pick a format, then download that report. */
+function openExportSheet(data) {
+  openSheet({
+    title: 'Export',
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">Export</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <p class="sheet-hint">Choose a format. The report uses the transactions saved on this device.</p>
+        <div class="export-list">
+          <button class="export-option" type="button" data-format="csv">
+            <span class="setting-icon setting-icon-mint">${icon('file', 20)}</span>
+            <span class="setting-main"><span class="setting-title">CSV</span><span class="setting-sub">Plain table for any spreadsheet</span></span>
+            <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+          </button>
+          <button class="export-option" type="button" data-format="xls">
+            <span class="setting-icon setting-icon-blue">${icon('file', 20)}</span>
+            <span class="setting-main"><span class="setting-title">Excel</span><span class="setting-sub">Opens in Excel and Numbers</span></span>
+            <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+          </button>
+          <button class="export-option" type="button" data-format="pdf">
+            <span class="setting-icon setting-icon-plum">${icon('download', 20)}</span>
+            <span class="setting-main"><span class="setting-title">PDF report</span><span class="setting-sub">Print or save as PDF</span></span>
+            <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+          </button>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">Cancel</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      sheet.querySelectorAll('[data-format]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const format = button.dataset.format;
+          closeSheet();
+          if (format === 'csv') exportCsv(data);
+          else if (format === 'xls') exportExcel(data);
+          else exportPdf(data);
+        });
+      });
+    },
+  });
+}
+
+/** Transaction rows as plain values, shared by every format. */
+function transactionRows(data) {
   const categories = new Map(data.categories.map((row) => [row.id, row.name]));
   const wallets = new Map(data.wallets.map((row) => [row.id, row.name]));
-  const header = ['date', 'type', 'category', 'wallet', 'amount_minor', 'amount', 'title'];
+  const symbol = currencyInfo(getSettings().currency).symbol;
+  return data.transactions
+    .slice()
+    .sort((a, b) => a.transaction_at - b.transaction_at)
+    .map((tx) => ({
+      date: new Date(tx.transaction_at).toISOString().slice(0, 10),
+      type: tx.type,
+      category: categories.get(tx.category_id) || '',
+      wallet: wallets.get(tx.wallet_id) || '',
+      amount: (tx.amount_minor / 100).toFixed(2),
+      symbol,
+      note: tx.note || '',
+    }));
+}
+
+function exportCsv(data) {
+  const rows = transactionRows(data);
+  const header = ['date', 'type', 'category', 'wallet', 'amount', 'note'];
   const lines = [header.join(',')];
-  for (const tx of data.transactions.slice().sort((a, b) => a.transaction_at - b.transaction_at)) {
-    const cells = [
-      new Date(tx.transaction_at).toISOString().slice(0, 10),
-      tx.type,
-      categories.get(tx.category_id) || '',
-      wallets.get(tx.wallet_id) || '',
-      tx.amount_minor,
-      (tx.amount_minor / 100).toFixed(2),
-      tx.note || '',
-    ];
+  for (const row of rows) {
+    const cells = [row.date, row.type, row.category, row.wallet, row.amount, row.note];
     lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
   }
-  download(`wallet-planner-${todayInputValue()}.csv`, lines.join('\n'), 'text/csv');
+  download(`wallet-planner-${todayInputValue()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   toast('CSV downloaded.');
+}
+
+/** Real .xls workbook (SpreadsheetML), so Excel opens it as a sheet. */
+function exportExcel(data) {
+  const rows = transactionRows(data);
+  const head = ['Date', 'Type', 'Category', 'Wallet', `Amount (${rows[0]?.symbol || ''})`, 'Note'];
+  const cells = (values, style) => values
+    .map((value) => `<Cell ss:StyleID="${style}"><Data ss:Type="${typeof value === 'number' ? 'Number' : 'String'}">${escapeHtml(String(value))}</Data></Cell>`)
+    .join('');
+  const body = rows
+    .map((row) => `<Row>${cells([row.date, row.type, row.category, row.wallet, row.amount, row.note], 'body')}</Row>`)
+    .join('');
+  const xml = `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="head"><Font ss:Bold="1"/><Interior ss:Color="#DCFCE7" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="body"/>
+ </Styles>
+ <Worksheet ss:Name="Transactions">
+  <Table>
+   <Row>${cells(head, 'head')}</Row>
+   ${body}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+  download(`wallet-planner-${todayInputValue()}.xls`, xml, 'application/vnd.ms-excel');
+  toast('Excel file downloaded.');
+}
+
+/** Open a print-ready report. The browser's print dialog saves it as PDF. */
+function exportPdf(data) {
+  const rows = transactionRows(data);
+  const symbol = currencyInfo(getSettings().currency).symbol;
+  const total = data.transactions.reduce((sum, tx) => sum + (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor), 0);
+  const money = (minor) => `${minor < 0 ? '-' : ''}${symbol}${Math.abs(minor / 100).toFixed(2)}`;
+  const report = window.open('', '_blank');
+  if (!report) {
+    toast('Allow pop-ups to save the PDF report.', 'error');
+    return;
+  }
+  report.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>WalletPlanner report ${todayInputValue()}</title>
+  <style>
+    body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #0f172a; padding: 28px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.meta { color: #475569; margin: 0 0 18px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #ecfdf5; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    tfoot td { font-weight: 700; border-top: 2px solid #cbd5e1; }
+    @media print { body { padding: 0; } }
+  </style></head><body>
+  <h1>WalletPlanner report</h1>
+  <p class="meta">${escapeHtml(getActiveAccount()?.name || '')} · ${rows.length} transactions · generated ${todayInputValue()}</p>
+  <table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Wallet</th><th class="num">Amount</th><th>Note</th></tr></thead>
+  <tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.type)}</td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.wallet)}</td><td class="num">${escapeHtml(row.symbol + row.amount)}</td><td>${escapeHtml(row.note)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td colspan="4">Net balance</td><td class="num">${money(total)}</td><td></td></tr></tfoot></table>
+  </body></html>`);
+  report.document.close();
+  report.focus();
+  setTimeout(() => report.print(), 350);
+  toast('Report ready. Choose Save as PDF.');
 }
 
 async function importJson(event, root) {

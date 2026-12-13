@@ -1361,6 +1361,34 @@ label.setting-row,
 .setting-icon-danger { background: var(--icon-danger-bg); color: var(--icon-danger-fg); }
 .setting-icon-photo { object-fit: cover; border-radius: var(--radius-pill); background: var(--surface-muted); }
 
+/* Export format picker inside a sheet. */
+.sheet-hint {
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.export-list {
+  display: grid;
+  gap: 8px;
+}
+
+.export-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .setting-main {
   flex: 1;
   min-width: 0;
