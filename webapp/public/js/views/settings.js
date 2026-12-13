@@ -221,9 +221,9 @@ export async function render(root) {
 
     <p class="settings-section-title">Data</p>
     <div class="list-card">
-      <button class="setting-row" type="button" data-export-json>
+      <button class="setting-row" type="button" data-export>
         <span class="setting-icon setting-icon-blue">${icon('download', 20)}</span>
-        <span class="setting-main"><span class="setting-title">Export backup</span><span class="setting-sub">All records as a JSON file</span></span>
+        <span class="setting-main"><span class="setting-title">Export</span><span class="setting-sub">CSV, Excel or PDF report</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
       <label class="setting-row setting-row-file">
@@ -232,9 +232,9 @@ export async function render(root) {
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         <input type="file" id="import-file" accept="application/json,.json" class="sr-only" />
       </label>
-      <button class="setting-row" type="button" data-export-csv>
+      <button class="setting-row" type="button" data-export-backup>
         <span class="setting-icon setting-icon-clay">${icon('file', 20)}</span>
-        <span class="setting-main"><span class="setting-title">Export CSV</span><span class="setting-sub">For a spreadsheet</span></span>
+        <span class="setting-main"><span class="setting-title">Export backup</span><span class="setting-sub">All records as a JSON file</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
       <button class="setting-row" type="button" data-clear>
@@ -330,8 +330,10 @@ export async function render(root) {
   root.querySelector('[data-add-recurring]').addEventListener('click', () => openRecurringSheet(null, data, root));
 
   /* Data */
-  root.querySelector('[data-export-json]').addEventListener('click', exportJson);
-  root.querySelector('[data-export-csv]').addEventListener('click', () => exportCsv(data));
+  root.querySelectorAll('[data-export]').forEach((button) => {
+    button.addEventListener('click', () => openExportSheet(data));
+  });
+  root.querySelector('[data-export-backup]').addEventListener('click', exportJson);
   root.querySelector('#import-file').addEventListener('change', (event) => importJson(event, root));
   root.querySelector('[data-clear]').addEventListener('click', () => clearData(root));
 }
