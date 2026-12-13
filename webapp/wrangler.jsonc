@@ -20,16 +20,13 @@
     }
   ],
 
-  // Receipt images and export backups (Worker reads env.BUCKET).
-  // R2 is off on this account, so the binding is parked. To turn receipts on:
-  //   1. Cloudflare dashboard -> R2 -> enable R2 for the account.
-  //   2. npx wrangler r2 bucket create pocketledger-storage
-  //   3. remove the comment markers below and run npx wrangler deploy again.
-  // The Worker already copes with a missing bucket: file routes answer 503.
-  // "r2_buckets": [
-  //   {
-  //     "binding": "BUCKET",
-  //     "bucket_name": "pocketledger-storage"
-  //   }
-  // ]
+  // Receipt images and export backups (the API reads env.BUCKET).
+  // Bucket created with `npx wrangler r2 bucket create pocketledger-storage`.
+  // If the binding is missing, file routes answer 503 with code "no_storage".
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "pocketledger-storage"
+    }
+  ]
 }

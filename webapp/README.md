@@ -53,9 +53,12 @@ cd webapp
 npx wrangler pages deploy          # builds functions/ and uploads public/
 ```
 
-R2 is off on this account, so the `r2_buckets` block in `wrangler.jsonc` is parked and
-receipt uploads answer 503. To turn receipts on: enable R2 in the dashboard, run
-`npx wrangler r2 bucket create pocketledger-storage`, uncomment the block, push.
+Receipts use R2. Bucket `pocketledger-storage` is bound as `BUCKET` in
+`wrangler.jsonc`, so a Pages build picks the binding up on its own. Objects are
+stored as `receipts/<date>/<uuid>-<name>` and are served from `/api/files/<key>`.
+If uploads answer 503 with code `no_storage`, the binding is missing on the Pages
+project: Settings → Bindings → add **R2 bucket**, variable name `BUCKET`, bucket
+`pocketledger-storage`.
 
 Leave Settings → Sync empty: the app calls `/api` on its own origin. Set an API URL
 there only if you later move the API to a separate Worker.
