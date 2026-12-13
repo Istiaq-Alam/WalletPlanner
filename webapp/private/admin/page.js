@@ -70,6 +70,30 @@ export function renderAdminPage({ user, path }) {
     }
     .stat-card .label { font-size: 12px; font-weight: 600; color: var(--text-secondary); letter-spacing: 0.02em; }
     .stat-card .value { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+    /* Page entrance and view switch: a short rise so screens do not snap. */
+    @keyframes adm-view-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .admin-head { animation: adm-view-in 380ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards; }
+    .admin-main > *:not(.admin-head) { animation: adm-view-in 420ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 60ms backwards; }
+    .stat-card { animation: adm-view-in 380ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards; }
+    .stat-grid .stat-card:nth-child(1) { animation-delay: 80ms; }
+    .stat-grid .stat-card:nth-child(2) { animation-delay: 130ms; }
+    .stat-grid .stat-card:nth-child(3) { animation-delay: 180ms; }
+    .stat-grid .stat-card:nth-child(4) { animation-delay: 230ms; }
+    .stat-card,
+    .btn,
+    .segmented button,
+    .nav-link { transition: transform 160ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow 160ms ease, background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
+    .stat-card:hover { transform: translateY(-2px); }
+    .btn:active,
+    .segmented button:active { transform: scale(0.975); }
+    @media (prefers-reduced-motion: reduce) {
+      .admin-head,
+      .admin-main > *,
+      .stat-card { animation: none !important; }
+      .stat-card:hover { transform: none; }
+      .btn:active, .segmented button:active { transform: none; }
+    }
     @media (max-width: 640px) {
       .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .stat-card { padding: 14px; min-width: 0; }
@@ -176,6 +200,32 @@ export function renderAdminPage({ user, path }) {
       transition: opacity 0.18s ease; pointer-events: none; z-index: 40;
     }
     .toast-line.show { opacity: 1; }
+
+    /* Sheet motion: the backdrop fades, the panel slides up, rows rise in turn. */
+    @keyframes adm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes adm-fade-out { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes adm-sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+    @keyframes adm-sheet-down { from { transform: none; opacity: 1; } to { transform: translateY(24px); opacity: 0; } }
+    @keyframes adm-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    #admin-sheet { animation: adm-fade-in 200ms ease both; }
+    #admin-sheet .sheet { animation: adm-sheet-up 380ms var(--ease-sheet, cubic-bezier(0.32, 0.72, 0, 1)) both; }
+    #admin-sheet .set-block,
+    #admin-sheet .sheet-actions { animation: adm-rise 340ms var(--ease-out) both; }
+    #admin-sheet .set-block:nth-child(1) { animation-delay: 90ms; }
+    #admin-sheet .set-block:nth-child(2) { animation-delay: 150ms; }
+    #admin-sheet .set-block:nth-child(3) { animation-delay: 210ms; }
+    #admin-sheet .sheet-actions { animation-delay: 250ms; }
+
+    #admin-sheet.closing { animation: adm-fade-out 200ms ease both; pointer-events: none; }
+    #admin-sheet.closing .sheet { animation: adm-sheet-down 260ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+    @media (prefers-reduced-motion: reduce) {
+      #admin-sheet,
+      #admin-sheet .sheet,
+      #admin-sheet .set-block,
+      #admin-sheet .sheet-actions { animation: none !important; }
+    }
   </style>
 </head>
 <body class="admin-body">
@@ -207,7 +257,16 @@ export function renderAdminPage({ user, path }) {
     const START = ${JSON.stringify(path)};
 
     const $ = (sel, root = document) => root.querySelector(sel);
-    const setHtml = (html) => { $('#admin').innerHTML = html; };
+    const setHtml = (html) => {
+      const main = $('#admin');
+      if (!main) return;
+      main.innerHTML = html;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      main.animate?.(
+        [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    };
 
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -472,9 +531,23 @@ export function renderAdminPage({ user, path }) {
         <div class="sheet-actions"><button class="btn" type="button" data-admin-close>Close</button></div>
       </div>\`;
       document.body.appendChild(backdrop);
-      const close = () => backdrop.remove();
+      const close = () => {
+        if (!backdrop.isConnected || backdrop.classList.contains('closing')) return;
+        backdrop.classList.add('closing');
+        const done = () => backdrop.remove();
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
+        const panel = backdrop.querySelector('.sheet');
+        let removed = false;
+        const finish = () => { if (!removed) { removed = true; done(); } };
+        panel?.addEventListener('animationend', finish, { once: true });
+        setTimeout(finish, 320);
+      };
       backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
       backdrop.querySelector('[data-admin-close]').addEventListener('click', close);
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); backdrop.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onKey); } };
+      document.addEventListener('keydown', onKey);
+      backdrop.querySelector('.sheet')?.setAttribute('tabindex', '-1');
+      backdrop.querySelector('.sheet')?.focus({ preventScroll: true });
 
       let mail = null;
       try { mail = await api('/api/admin/mail'); } catch (error) { if (error.message === 'unauthorized') return close(); }
