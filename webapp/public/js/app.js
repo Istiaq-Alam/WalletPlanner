@@ -5,7 +5,7 @@
 
 import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, updateDeviceAccount } from './db-offline.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
-import { startSyncLoop, isOnline, syncNow } from './api.js';
+import { startSyncLoop, isOnline, syncNow, refreshProfile } from './api.js';
 import { toast } from './ui.js';
 import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
@@ -20,6 +20,9 @@ async function boot() {
   fab?.addEventListener('click', () => openEntrySheet({ type: 'expense' }));
 
   paintAccount();
+  // Pick up a new name or Google photo saved on another device.
+  refreshProfile().then(() => paintAccount());
+  window.addEventListener('wp:profile-changed', () => paintAccount());
   document.getElementById('account-btn')?.addEventListener('click', () => openAccountSheet());
 
   // The Worker rejected the token: keep local rows, ask for the password.
