@@ -40,6 +40,12 @@ database `pocketledger-db`. Do this before the first build if the build log says
 the binding is missing.
 5. Deploy. The site is live at `https://<project>.pages.dev`.
 
+If the build log shows `Executing user deploy command: npx wrangler deploy` and then
+`Missing entry-point to Worker script or to assets directory`, the project is a
+**Worker** (Workers Builds), not a Pages project. A Worker has no pages.dev address.
+Delete that project and create a Pages project as above. A Pages build never runs
+`wrangler deploy`; it only copies the build output directory.
+
 ### From the CLI
 
 ```bash
