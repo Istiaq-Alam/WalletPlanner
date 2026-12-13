@@ -397,7 +397,16 @@
   letter-spacing: -0.02em;
 }
 
-.page-head { display: grid; gap: 3px; }
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.page-head-main { display: grid; gap: 3px; min-width: 0; flex: 1 1 148px; }
+.page-head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
 
 .page-title {
   font-size: 24px;
@@ -883,17 +892,24 @@
 
 .cat-card {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  gap: 9px;
+  padding: 13px 14px;
 }
 
 .cat-top {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 10px;
 }
 
-.cat-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.cat-top > .icon-badge,
+.cat-top > .cat-icon { flex: 0 0 auto; }
+
+.cat-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+
+.cat-top > .pill-mint,
+.cat-top > .pill-action,
+.cat-top > .split-pill { flex: 0 0 auto; margin-left: auto; }
 
 .cat-name {
   font-size: var(--fs-sm);
@@ -914,8 +930,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
+  flex-wrap: wrap;
 }
+
+.cat-foot > * { min-width: 0; }
 
 /* -------------------------------- Insights ------------------------------ */
 
@@ -925,7 +944,14 @@
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
+  scroll-padding-inline: 2px;
+  /* Room at the end so the last chip never sits on the view edge. */
+  padding-inline: 2px 18px;
+  scroll-snap-type: x proximity;
 }
+
+.chips > .chip,
+.chips > .seg { scroll-snap-align: start; flex: 0 0 auto; }
 
 .chips::-webkit-scrollbar { display: none; }
 
