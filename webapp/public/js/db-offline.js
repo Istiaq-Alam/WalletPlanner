@@ -229,6 +229,7 @@ export const DEFAULT_SETTINGS = {
   locale: 'en-US',
   theme: 'auto',
   accent: 'teal',
+  skin: 'classic',
   monthly_income_minor: 0,
   api_token: '',
   api_base: '',

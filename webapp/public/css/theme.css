@@ -1,6 +1,5 @@
 /* PocketLedger - design tokens, themes and base element styles.
-   Tokens follow the names required by Task.md phase 2. There is no DESIGN.md
-   in this repository, so this file is the source of truth for the palette. */
+   Palette and type scale follow DESIGN.md (mint-emerald fintech). */
 
 @font-face {
   font-family: 'Manrope';
@@ -26,69 +25,104 @@
 :root {
   color-scheme: light;
 
-  /* Task 2 required tokens */
-  --bg-primary: #f4f6f4;
-  --surface-card: #ffffff;
-  --surface-elevated: #ffffff;
-  --accent-primary: #0f6f5c;
-  --income-color: #186e3f;
-  --expense-color: #b3432b;
-  --warning-color: #8a5a00;
-  --text-primary: #161c19;
-  --text-secondary: #5c6761;
-  --border-subtle: #e3e8e4;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  /* Canvas and surfaces */
+  --bg-primary: #F6F8F7;
+  --bg-sunken: #EDF1EF;
+  --surface-card: #FFFFFF;
+  --surface-elevated: #FFFFFF;
+  --surface-muted: #F1F5F3;
 
-  /* Supporting tokens */
-  --bg-sunken: #e9eeea;
-  --surface-muted: #f0f4f1;
-  --text-tertiary: #7b857f;
-  --danger-color: #a42a2a;
-  --accent-contrast: #ffffff;
-  --accent-weak: #dceee8;
-  --income-weak: #e2f2e7;
-  --expense-weak: #fbe9e4;
-  --warning-weak: #fbf0d8;
-  --border-strong: #c9d3cc;
-  --overlay: rgba(18, 24, 21, 0.42);
-  --shadow-card: 0 1px 2px rgba(18, 24, 21, 0.05);
-  --shadow-raised: 0 12px 32px rgba(18, 24, 21, 0.12);
-  --shadow-fab: 0 10px 24px rgba(15, 111, 92, 0.32);
+  /* Accent */
+  --accent-primary: #078A6E;
+  --accent-strong: #056B55;
+  --accent-bright: #00C698;
+  --accent-gradient: linear-gradient(135deg, #00C698 0%, #059B7B 55%, #06735B 100%);
+  --accent-gradient-expense: linear-gradient(135deg, #FF8B7B 0%, #E53935 60%, #C42B27 100%);
+  --accent-weak: #E7F6F2;
+  --accent-contrast: #FFFFFF;
 
-  /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32 / 48) */
+  /* Semantic */
+  --income-color: #16A34A;
+  --income-bright: #6EE7B7;
+  --income-weak: #E8F8EE;
+  --expense-color: #E53935;
+  --expense-bright: #FCA5A5;
+  --expense-weak: #FDECEC;
+  --warning-color: #F59E0B;
+  --warning-weak: #FEF5E6;
+  --danger-color: #DC2626;
+
+  /* Text */
+  --text-primary: #1E2422;
+  --text-secondary: #64706B;
+  --text-tertiary: #949E9A;
+  --text-inactive: #A6AFAC;
+
+  /* Lines */
+  --border-subtle: #E8ECEA;
+  --border-strong: #D3DDD8;
+  --divider: #F1F4F3;
+  --overlay: rgba(17, 24, 21, 0.45);
+
+  /* Icon tile palette */
+  --tile-teal: #078A6E;
+  --tile-blue: #1971C2;
+  --tile-orange: #F76707;
+  --tile-coral: #FA5252;
+  --tile-amber: #F59E0B;
+  --tile-slate: #2B3445;
+  --pill-amber: #FFF4E5;
+
+  /* Elevation */
+  --shadow-card: 0 2px 10px rgba(17, 24, 21, 0.03);
+  --shadow-hero: 0 12px 28px rgba(6, 115, 91, 0.24);
+  --shadow-fab: 0 8px 22px rgba(7, 138, 110, 0.36);
+  --shadow-tabbar: 0 -4px 20px rgba(17, 24, 21, 0.04);
+  --shadow-sheet: 0 -12px 40px rgba(17, 24, 21, 0.16);
+  --shadow-raised: 0 16px 40px rgba(17, 24, 21, 0.12);
+
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
 
   /* Radii */
-  --radius-sm: 8px;
+  --radius-xs: 8px;
+  --radius-sm: 11px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-sheet: 24px;
   --radius-pill: 999px;
 
-  /* Type scale */
-  --font-sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --fs-xs: 12px;
-  --fs-sm: 14px;
+  /* Type */
+  --font-sans: 'Manrope', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-app-title: 22px;
+  --fs-hero: 36px;
+  --fs-ring: 28px;
+  --fs-section: 18px;
   --fs-md: 16px;
-  --fs-lg: 18px;
-  --fs-xl: 20px;
-  --fs-2xl: 24px;
-  --fs-3xl: 36px;
-  --lh-tight: 1.15;
+  --fs-sm: 14px;
+  --fs-xs: 13px;
+  --fs-2xs: 11px;
+  --lh-tight: 1.2;
   --lh-body: 1.5;
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 200ms;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 140ms;
   --dur-base: 300ms;
-  --dur-slow: 500ms;
+  --dur-slow: 550ms;
 
-  --header-h: 56px;
-  --tabbar-h: 64px;
+  /* Shell */
+  --header-h: 60px;
+  --tabbar-h: 68px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -98,39 +132,63 @@
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg-primary: #131614;
-  --surface-card: #1b1f1c;
-  --surface-elevated: #222724;
-  --surface-muted: #1f2421;
-  --bg-sunken: #0f1211;
-  --accent-primary: #4ec3a3;
-  --accent-contrast: #08140f;
-  --accent-weak: #1d3a32;
-  --income-color: #63d69b;
-  --income-weak: #1b3226;
-  --expense-color: #f08b74;
-  --expense-weak: #3a231e;
-  --warning-color: #e6b95c;
-  --warning-weak: #372e1b;
-  --danger-color: #f08b8b;
-  --text-primary: #eef2ef;
-  --text-secondary: #a5b1aa;
-  --text-tertiary: #85908a;
-  --border-subtle: #2c332f;
-  --border-strong: #3a433d;
+  --bg-primary: #0F1412;
+  --bg-sunken: #161D1A;
+  --surface-card: #19211E;
+  --surface-elevated: #202A26;
+  --surface-muted: #232E2A;
+
+  --accent-primary: #14B892;
+  --accent-strong: #0C8E71;
+  --accent-bright: #22D3A6;
+  --accent-gradient: linear-gradient(135deg, #0BB58C 0%, #067D63 58%, #045443 100%);
+  --accent-gradient-expense: linear-gradient(135deg, #F26B5A 0%, #C7352F 60%, #9B2621 100%);
+  --accent-weak: #16362E;
+  --accent-contrast: #FFFFFF;
+
+  --income-color: #34D399;
+  --income-bright: #6EE7B7;
+  --income-weak: #14301F;
+  --expense-color: #F87171;
+  --expense-bright: #FCA5A5;
+  --expense-weak: #3A1F1F;
+  --warning-color: #FBBF24;
+  --warning-weak: #382C15;
+  --danger-color: #F87171;
+
+  --text-primary: #F1F5F3;
+  --text-secondary: #9EABA5;
+  --text-tertiary: #6E7B75;
+  --text-inactive: #6E7B75;
+
+  --border-subtle: #26312D;
+  --border-strong: #34423D;
+  --divider: #202A26;
   --overlay: rgba(0, 0, 0, 0.62);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-raised: 0 14px 36px rgba(0, 0, 0, 0.5);
-  --shadow-fab: 0 10px 24px rgba(0, 0, 0, 0.5);
+
+  --tile-teal: #0F9C7C;
+  --tile-blue: #2A7FD0;
+  --tile-orange: #E0660F;
+  --tile-coral: #E25050;
+  --tile-amber: #E09A16;
+  --tile-slate: #43506A;
+  --pill-amber: #3A2C17;
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-hero: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow-fab: 0 8px 22px rgba(0, 0, 0, 0.5);
+  --shadow-tabbar: 0 -4px 20px rgba(0, 0, 0, 0.4);
+  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.55);
+  --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
-/* Accent variants (settings > appearance) */
-[data-accent='blue'] { --accent-primary: #1c5fa8; --accent-weak: #dde9f7; }
-[data-accent='clay'] { --accent-primary: #a1502f; --accent-weak: #f7e5dc; }
-[data-accent='plum'] { --accent-primary: #6d4a7c; --accent-weak: #ede3f1; }
-[data-theme='dark'][data-accent='blue'] { --accent-primary: #6aa7e8; --accent-weak: #1b2c3d; }
-[data-theme='dark'][data-accent='clay'] { --accent-primary: #e08a63; --accent-weak: #3a271e; }
-[data-theme='dark'][data-accent='plum'] { --accent-primary: #b993c9; --accent-weak: #302436; }
+/* Accent overrides chosen in Settings. Teal (default) uses the tokens above. */
+[data-accent='blue'] { --accent-primary: #1c5fa8; --accent-bright: #3B82D6; --accent-gradient: linear-gradient(135deg, #3B82D6 0%, #1C5FA8 60%, #154A86 100%); --accent-weak: #dde9f7; }
+[data-accent='clay'] { --accent-primary: #a1502f; --accent-bright: #D9774F; --accent-gradient: linear-gradient(135deg, #D9774F 0%, #A1502F 60%, #7E3C22 100%); --accent-weak: #f7e5dc; }
+[data-accent='plum'] { --accent-primary: #6d4a7c; --accent-bright: #A476B8; --accent-gradient: linear-gradient(135deg, #A476B8 0%, #6D4A7C 60%, #553A62 100%); --accent-weak: #ede3f1; }
+[data-theme='dark'][data-accent='blue'] { --accent-primary: #6aa7e8; --accent-bright: #8BBDF0; --accent-weak: #1b2c3d; }
+[data-theme='dark'][data-accent='clay'] { --accent-primary: #e08a63; --accent-bright: #EFA27F; --accent-weak: #3a271e; }
+[data-theme='dark'][data-accent='plum'] { --accent-primary: #b993c9; --accent-bright: #CDB0DA; --accent-weak: #302436; }
 
 *,
 *::before,
@@ -157,7 +215,7 @@ h1, h2, h3, h4 {
   margin: 0;
   line-height: var(--lh-tight);
   letter-spacing: -0.015em;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 p { margin: 0; }
@@ -184,10 +242,12 @@ img, svg { display: block; max-width: 100%; }
 :focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
 }
 
 ::selection { background: var(--accent-weak); color: var(--text-primary); }
+
+.tnum { font-variant-numeric: tabular-nums; }
 
 .sr-only {
   position: absolute;
@@ -205,10 +265,10 @@ img, svg { display: block; max-width: 100%; }
   top: -60px;
   z-index: 100;
   padding: 10px 16px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: var(--accent-primary);
   color: var(--accent-contrast);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   transition: transform var(--dur-base) var(--ease-out);
 }

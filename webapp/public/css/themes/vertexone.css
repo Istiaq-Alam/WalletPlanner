@@ -1,0 +1,151 @@
+/* ============================================================
+   VERTEX ONE — corporate + technical   (🌙/☀️ Both)
+   Cobalt + slate; blueprint-grid sidebar, technical "01" hero.
+   ============================================================ */
+
+:root[data-skin="vertexone"]:not([data-theme="dark"]) {
+  --brand: #2456e6; --brand-dark: #1d47c4; --brand-text: #1d47c4; --accent: #0f9d8f;
+  --bg: #f3f5f9; --surface: #ffffff; --surface-2: #e9edf5; --surface-3: #f7f9fc;
+  --brand-soft: #e5ecfc; --hover-row: #eff3fb;
+  --ink: #16233c; --ink-2: #4c5f7d; --muted: #6b7e9b;
+  --line: #dde4ef; --line-soft: #e8edf6; --card-border: rgba(36, 86, 230, .10);
+  --dz-border: #b3c2e0; --input-bg: #ffffff; --input-border: #c2cfe4;
+  --shadow-card: 0 6px 22px rgba(22, 52, 120, .10); --shadow-sm: rgba(22, 52, 120, .08);
+  --topbar-bg: rgba(255, 255, 255, .95); --glow-1: rgba(36, 86, 230, .10); --glow-2: rgba(15, 157, 143, .07);
+  --code-bg: #e5ecfc; --pre-bg: #f7f9fc;
+}
+:root[data-skin="vertexone"][data-theme="dark"] {
+  --brand: #5b82f0; --brand-dark: #3b62d9; --brand-text: #93b0f7; --accent: #2dd4bf;
+  --navy-1: #101a30; --navy-2: #080f1e;
+  --bg: #0a1224; --surface: #121e38; --surface-2: #182848; --surface-3: #0d1830;
+  --brand-soft: rgba(91, 130, 240, .12); --hover-row: rgba(91, 130, 240, .08);
+  --ink: #e2eaf9; --ink-2: #a3b4d4; --muted: #8496b8;
+  --line: #22345a; --line-soft: #1b2b4a; --card-border: rgba(91, 130, 240, .14);
+  --dz-border: #2f4a80; --input-bg: #0d1830; --input-border: #28406e;
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, .42); --shadow-sm: rgba(0, 0, 0, .34);
+  --topbar-bg: rgba(10, 18, 36, .92); --glow-1: rgba(91, 130, 240, .15); --glow-2: rgba(45, 212, 191, .08);
+  --code-bg: #182848; --pre-bg: #0d1830;
+}
+
+/* signature: blueprint grid on the sidebar */
+:root[data-skin="vertexone"] .admin-sidebar {
+  background:
+    linear-gradient(rgba(91, 130, 240, .06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(91, 130, 240, .06) 1px, transparent 1px),
+    linear-gradient(180deg, var(--navy-1), var(--navy-2));
+  background-size: 24px 24px, 24px 24px, auto;
+  border-right: 1px solid rgba(91, 130, 240, .20);
+}
+:root[data-skin="vertexone"] .admin-sidebar .nav-link { border-radius: var(--radius-control); border-left: 3px solid transparent; }
+:root[data-skin="vertexone"] .admin-sidebar .nav-link i { color: #5b82f0; }
+:root[data-skin="vertexone"] .admin-sidebar .nav-link:hover { transform: translateX(var(--nav-shift, 3px)); border-left-color: #5b82f0; background: rgba(91, 130, 240, .10); }
+:root[data-skin="vertexone"] .admin-sidebar .nav-link.active {
+  background: linear-gradient(135deg, #3b62d9, #1d47c4);
+  color: #fff; border-left-color: #93b0f7; box-shadow: 0 8px 20px rgba(29, 71, 196, .35);
+}
+:root[data-skin="vertexone"] .admin-sidebar .nav-link.active i { color: #fff; }
+:root[data-skin="vertexone"] .dash-hero {
+  background:
+    linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px),
+    radial-gradient(520px 280px at 92% -10%, rgba(91, 130, 240, .40), transparent 60%),
+    linear-gradient(135deg, #12224a, #0a1330);
+  background-size: 34px 34px, 34px 34px, auto, auto;
+}
+:root[data-skin="vertexone"] .dash-hero::after { content: "01"; font-size: 130px; -webkit-text-stroke-color: rgba(147, 176, 247, .38); }
+:root[data-skin="vertexone"] .admin-topbar::after { background: linear-gradient(90deg, #1d47c4, #5b82f0 55%, #0f9d8f); }
+body:not(.login-page) .btn-primary { background-color: #1d47c4; border-color: #1d47c4; color: #fff; box-shadow: 0 4px 12px rgba(29, 71, 196, .26); }
+body:not(.login-page) .btn-primary:hover, body:not(.login-page) .btn-primary:focus { background-color: #1a3db0; border-color: #1a3db0; color: #fff; }
+body:not(.login-page) .btn-primary:active, body:not(.login-page) .btn-primary.active { background-color: #16339a !important; border-color: #16339a !important; }
+body:not(.login-page) .btn-primary:focus { box-shadow: 0 0 0 .22rem rgba(29, 71, 196, .32); }
+body:not(.login-page) .btn-outline-primary { color: #1d47c4; border-color: #2456e6; }
+body:not(.login-page) .btn-outline-primary:hover, body:not(.login-page) .btn-outline-primary:focus,
+body:not(.login-page) .btn-outline-primary:active, body:not(.login-page) .btn-outline-primary.active { background-color: #1d47c4; border-color: #1d47c4; color: #fff; }
+body:not(.login-page) .form-check-input:checked { background-color: #1d47c4; border-color: #1d47c4; }
+body:not(.login-page) .page-item.active .page-link { background-color: #1d47c4; border-color: #1d47c4; }
+body:not(.login-page) .bg-primary { background-color: #1d47c4 !important; }
+/* ---------- Skin depth: geometry · type · texture · motion ---------- */
+:root[data-skin="vertexone"] {
+  --avatar-shape: 10px;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 8px;
+  --radius-check: 3px;
+  --border-width: 1px;
+  --font-ui: 'Nunito', 'Segoe UI', sans-serif;
+  --font-display: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --display-tracking: -.05em;
+  --label-tracking: .16em;
+  --label-transform: uppercase;
+  --selection-bg: rgba(91,130,240,.30);
+  --selection-ink: #fff;
+  --scrollbar-thumb: rgba(91,130,240,.55);
+  --row-accent: #5b82f0;
+  --modal-accent: linear-gradient(90deg,#1d47c4,#5b82f0,#0f9d8f);
+  --hover-lift: 2px;
+  --nav-shift: 0px;
+  --motion-fast: .16s;
+  --motion-ease: ease-out;
+  --sidebar-texture: repeating-linear-gradient(0deg, rgba(91,130,240,.12) 0 1px, transparent 1px 24px), repeating-linear-gradient(90deg, rgba(91,130,240,.12) 0 1px, transparent 1px 24px);
+}
+:root[data-skin="vertexone"] .avatar { background: linear-gradient(135deg, #5b82f0, #1d47c4); }
+:root[data-skin="vertexone"] .toast.text-bg-primary { background-image: linear-gradient(135deg, #5b82f0, #1d47c4) !important; }
+:root[data-skin="vertexone"] .stat-card.s-pending    { background: linear-gradient(135deg, #f59e0b, #b45309); }
+:root[data-skin="vertexone"] .stat-card.s-approved   { background: linear-gradient(135deg, #10b981, #047857); }
+:root[data-skin="vertexone"] .stat-card.s-events     { background: linear-gradient(135deg, #5b82f0, #1d47c4); }
+:root[data-skin="vertexone"] .stat-card.s-highlights { background: linear-gradient(135deg, #2dd4bf, #0f766e); }
+
+/* Theme-specific responsive page texture: vertexone. */
+:root[data-skin="vertexone"] {
+  --page-texture: radial-gradient(circle at 1px 1px, var(--pattern-brand) 1.2px, transparent 1.8px) 0 0 / 24px 24px, linear-gradient(90deg, transparent 0 95%, var(--pattern-accent) 95.5% 96%, transparent 96.5%) 0 0 / 120px 120px, linear-gradient(0deg, transparent 0 95%, var(--pattern-accent) 95.5% 96%, transparent 96.5%) 0 0 / 120px 120px;
+}
+
+:root[data-skin="vertexone"][data-theme="dark"] {
+  --page-texture: radial-gradient(ellipse at 50% 50%, transparent 0 22px, var(--pattern-brand) 23px 24px, transparent 25px 44px, var(--pattern-accent) 45px 46px, transparent 47px) 0 0 / 88px 88px;
+}
+
+/* Interactive motion signature: vertexone. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-skin="vertexone"] .admin-main .stat-card:hover .stat-ico,
+  :root[data-skin="vertexone"] .admin-main .stat-card:focus-within .stat-ico,
+  :root[data-skin="vertexone"] .admin-sidebar .nav-link:hover i,
+  :root[data-skin="vertexone"] .admin-sidebar .nav-link:focus-visible i {
+    animation: vertexoneInteract .66s cubic-bezier(.2,.8,.2,1) both;
+    transform-origin: center;
+  }
+  @keyframes vertexoneInteract { 0% { transform: rotateX(0) rotateZ(0); } 48% { transform: rotateX(180deg) rotateZ(35deg) scale(1.12); } 100% { transform: rotateX(360deg) rotateZ(0); } }
+}
+
+/* ---------- liquid-glass data tables ----------
+   --table-alpha: how much of the themed page shows through a table panel
+                  (0 = clear glass, 1 = solid surface)
+   --table-blur:  frosted backdrop behind that panel (0px = no blur)
+   Applies to the membership, committee, finances, check-in, admin-users and
+   any other panel that wraps a .table-responsive / .mem-scroll table. */
+:root[data-skin="vertexone"] {
+  --table-alpha: 0.64;
+  --table-blur: 14px;
+}
+
+/* ---------- page field: the club's Vertex One render ---------------------
+   assets/themes/background/vertexone.jpeg — a navy network of nodes. Kept
+   under an 88% wash in light mode (where the theme is white and must stay
+   crisp) and a 72% wash on the dark navy variant, so the network reads as
+   engineering paper rather than as a bright image behind small text. */
+:root[data-skin="vertexone"] {
+  --field-photo-scrim: rgba(243, 245, 249, .88);
+  --field-photo-url: url("/admin/assets/themes/background/vertexone-1600.jpg");
+  --field-photo:
+    linear-gradient(var(--field-photo-scrim), var(--field-photo-scrim)),
+    var(--field-photo-url);
+}
+
+:root[data-skin="vertexone"][data-theme="dark"] {
+  --field-photo-scrim: rgba(10, 18, 36, .72);
+}
+
+@media (max-width: 991.98px) {
+  :root[data-skin="vertexone"] {
+    --field-photo-url: url("/admin/assets/themes/background/vertexone-phone.jpg");
+  }
+}

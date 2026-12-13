@@ -1,0 +1,709 @@
+/* ============================================================
+   LIQUID GLASS — iOS 26 frosted glass   (🌙/☀️ Both)
+   Teal-to-deep-blue gradient (dark) or a bright sky glass field
+   (light) behind translucent, blurred panels; capsule controls, a
+   floating glass nav and glossy edge highlights.
+   Every rule below reads its fill / border / ink from a --glass-*
+   token, so the two modes share one component sheet.
+   Applied via <html data-skin="liquidglass"> (set by admin.js).
+   ============================================================ */
+
+/* ---------- shared: shape · type · texture · motion ---------- */
+:root[data-skin="liquidglass"] {
+  --brand: #22d3ee;
+  --brand-dark: #0891b2;
+  --accent: #b39dfb;
+
+  --avatar-shape: 30%;
+  --radius-card: 26px;
+  --radius-control: 999px;
+  --radius-pill: 999px;
+  --radius-check: 8px;
+  --border-width: 1px;
+
+  --font-ui: -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-display: -apple-system, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --display-tracking: -.4px;
+  --label-tracking: .10em;
+  --label-transform: uppercase;
+
+  --motion-fast: .28s;
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  --hover-lift: 3px;
+  --nav-shift: 2px;
+
+  --row-accent: #22d3ee;
+  --modal-accent: linear-gradient(90deg, #7ef0fc, #b39dfb);
+  --selection-ink: #032027;
+  --sidebar-texture: linear-gradient(115deg, rgba(255, 255, 255, .10) 0 18%, transparent 18% 42%, rgba(255, 255, 255, .05) 42% 58%, transparent 58%);
+
+  /* The field is the club's own liquid-glass render (themes/background/),
+     with a 1600 px desktop copy and a portrait phone crop, so the glass has
+     a real photographed surface to frost instead of a synthetic pattern. */
+  --field-photo: url("/admin/assets/themes/background/liquidglass-1600.jpg");
+  --page-texture: none;
+}
+
+/* ---------- dark: teal → midnight ---------- */
+:root[data-skin="liquidglass"][data-theme="dark"] {
+  --brand-text: #86e9f7;
+  --navy-1: #0b2d3d;
+  --navy-2: #061420;
+
+  --bg: #06131f;
+  --surface: rgba(255, 255, 255, .075);
+  --surface-2: rgba(255, 255, 255, .11);
+  --surface-3: rgba(255, 255, 255, .055);
+  --brand-soft: rgba(34, 211, 238, .15);
+  --hover-row: rgba(255, 255, 255, .07);
+
+  --ink: #eefaff;
+  --ink-2: #bedbe7;
+  --muted: #97b6c5;
+
+  --line: rgba(255, 255, 255, .17);
+  --line-soft: rgba(255, 255, 255, .10);
+  --card-border: rgba(255, 255, 255, .22);
+  --dz-border: rgba(255, 255, 255, .28);
+  --input-bg: rgba(255, 255, 255, .09);
+  --input-border: rgba(255, 255, 255, .26);
+
+  --glass-top: rgba(255, 255, 255, .11);
+  --glass-bottom: rgba(255, 255, 255, .03);
+  --glass-border: rgba(255, 255, 255, .20);
+  --glass-edge: rgba(255, 255, 255, .30);
+  --glass-edge-soft: rgba(255, 255, 255, .05);
+  --topbar-bg: rgba(7, 30, 43, .55);
+  --modal-bg: rgba(10, 38, 53, .86);
+  --stat-border: rgba(255, 255, 255, .28);
+  --stat-ink: #ffffff;
+
+  --hero-fill-1: rgba(255, 255, 255, .16);
+  --hero-fill-2: rgba(255, 255, 255, .04);
+  --hero-border: rgba(255, 255, 255, .26);
+  --hero-glow-1: rgba(126, 240, 252, .55);
+  --hero-glow-2: rgba(179, 157, 251, .45);
+  --hero-ink: #ffffff;
+  --hero-ink-soft: #e4f6fc;
+  --chip-bg: rgba(255, 255, 255, .16);
+  --chip-border: rgba(255, 255, 255, .28);
+
+  --side-ink: #cfe6ef;
+  /* the page gradient behind the sidebar is bright teal; this tint keeps
+     white nav type above 4.5:1 wherever the sidebar floats */
+  --side-tint: rgba(2, 16, 26, .52);
+  --side-ico: #86e9f7;
+  --side-muted: #9dc0cd;
+  --side-hover-bg: rgba(255, 255, 255, .10);
+  --side-hover-border: rgba(255, 255, 255, .20);
+  --side-hover-edge: rgba(255, 255, 255, .28);
+  --side-avatar-edge: rgba(34, 211, 238, .22);
+
+  --panel-shadow: 0 22px 50px rgba(0, 10, 20, .40), inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 var(--glass-edge-soft);
+  --hero-shadow: 0 26px 60px rgba(0, 10, 20, .40), inset 0 1px 0 rgba(255, 255, 255, .38);
+  --modal-shadow: 0 30px 80px rgba(0, 8, 16, .55), inset 0 1px 0 rgba(255, 255, 255, .28);
+  --topbar-shadow: 0 10px 30px rgba(0, 8, 16, .35), inset 0 -1px 0 rgba(255, 255, 255, .10);
+
+  --shadow-card: 0 20px 48px rgba(0, 10, 20, .42), inset 0 1px 0 rgba(255, 255, 255, .22);
+  --shadow-sm: rgba(0, 10, 20, .35);
+  --glow-1: rgba(34, 211, 238, .22);
+  --glow-2: rgba(139, 131, 255, .18);
+  --code-bg: rgba(255, 255, 255, .10);
+  --pre-bg: rgba(0, 8, 16, .35);
+
+  --selection-bg: rgba(34, 211, 238, .35);
+  --scrollbar-thumb: rgba(134, 233, 247, .55);
+}
+
+/* ---------- light: sky glass ---------- */
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) {
+  --brand-text: #0a7288;
+  --navy-1: #e8f5fa;
+  --navy-2: #dbeaf4;
+
+  --bg: #e9f4fa;
+  --surface: rgba(255, 255, 255, .58);
+  --surface-2: rgba(255, 255, 255, .80);
+  --surface-3: rgba(255, 255, 255, .42);
+  --brand-soft: rgba(34, 211, 238, .18);
+  --hover-row: rgba(255, 255, 255, .60);
+
+  --ink: #0a2836;
+  --ink-2: #1f4c5b;
+  --muted: #476b78;
+
+  --line: rgba(12, 58, 74, .14);
+  --line-soft: rgba(12, 58, 74, .09);
+  --card-border: rgba(255, 255, 255, .85);
+  --dz-border: rgba(12, 58, 74, .22);
+  --input-bg: rgba(255, 255, 255, .70);
+  --input-border: rgba(12, 58, 74, .18);
+
+  --glass-top: rgba(255, 255, 255, .82);
+  --glass-bottom: rgba(255, 255, 255, .46);
+  --glass-border: rgba(12, 58, 74, .11);
+  --glass-edge: rgba(255, 255, 255, .95);
+  --glass-edge-soft: rgba(255, 255, 255, .55);
+  --topbar-bg: rgba(255, 255, 255, .62);
+  --modal-bg: rgba(255, 255, 255, .94);
+  --stat-border: rgba(255, 255, 255, .55);
+  --stat-ink: #ffffff;
+
+  --hero-fill-1: rgba(255, 255, 255, .88);
+  --hero-fill-2: rgba(255, 255, 255, .46);
+  --hero-border: rgba(255, 255, 255, .95);
+  --hero-glow-1: rgba(126, 240, 252, .70);
+  --hero-glow-2: rgba(179, 157, 251, .52);
+  --hero-ink: #06222e;
+  --hero-ink-soft: #1d4a5a;
+  --chip-bg: rgba(255, 255, 255, .72);
+  --chip-border: rgba(12, 58, 74, .14);
+
+  --side-ink: #123f4e;
+  --side-ico: #0c7288;
+  --side-muted: #527684;
+  --side-hover-bg: rgba(255, 255, 255, .74);
+  --side-hover-border: rgba(255, 255, 255, .95);
+  --side-hover-edge: rgba(255, 255, 255, .90);
+  --side-avatar-edge: rgba(34, 211, 238, .35);
+
+  --panel-shadow: 0 18px 44px rgba(12, 58, 74, .15), inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 var(--glass-edge-soft);
+  --hero-shadow: 0 22px 52px rgba(12, 58, 74, .16), inset 0 1px 0 rgba(255, 255, 255, .95);
+  --modal-shadow: 0 30px 70px rgba(12, 58, 74, .22), inset 0 1px 0 rgba(255, 255, 255, .95);
+  --topbar-shadow: 0 8px 24px rgba(12, 58, 74, .10), inset 0 -1px 0 rgba(255, 255, 255, .85);
+
+  --shadow-card: 0 16px 40px rgba(12, 58, 74, .14), inset 0 1px 0 rgba(255, 255, 255, .90);
+  --shadow-sm: rgba(12, 58, 74, .16);
+  --glow-1: rgba(34, 211, 238, .16);
+  --glow-2: rgba(139, 131, 255, .12);
+  --code-bg: rgba(12, 58, 74, .07);
+  --pre-bg: rgba(255, 255, 255, .72);
+
+  --selection-bg: rgba(34, 211, 238, .30);
+  --scrollbar-thumb: rgba(12, 114, 136, .45);
+}
+
+/* ---------- the field itself ----------
+   The photo is the base layer; a tint gradient above it keeps body ink
+   legible wherever the render is busiest, and the two radial glows give the
+   frosted panels something bright to catch. Fixed attachment keeps the image
+   viewport-sized (one cheap raster) instead of stretching it over a long page. */
+:root[data-skin="liquidglass"][data-theme="dark"] body:not(.login-page) {
+  background:
+    linear-gradient(180deg, rgba(4, 20, 32, .46) 0%, rgba(3, 15, 25, .58) 45%, rgba(3, 11, 20, .74) 100%),
+    radial-gradient(1100px 620px at 88% -10%, rgba(52, 220, 240, .24), transparent 62%),
+    radial-gradient(900px 700px at 4% 108%, rgba(132, 116, 255, .22), transparent 60%),
+    var(--field-photo) center top / cover no-repeat,
+    #06131f;
+  background-attachment: fixed;
+}
+
+/* Light mode is the same photographed surface under a bright sky wash, so the
+   two modes read as one material rather than two different themes. */
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) body:not(.login-page) {
+  background:
+    linear-gradient(165deg, rgba(236, 250, 254, .74) 0%, rgba(222, 240, 250, .78) 34%, rgba(232, 234, 253, .80) 66%, rgba(247, 249, 254, .86) 100%),
+    radial-gradient(1100px 620px at 88% -10%, rgba(96, 222, 240, .45), transparent 62%),
+    radial-gradient(900px 700px at 4% 108%, rgba(168, 146, 255, .32), transparent 60%),
+    var(--field-photo) center top / cover no-repeat,
+    #e9f4fa;
+  background-attachment: fixed;
+}
+
+/* Phones and tablets: the portrait crop (76 KB instead of 100 KB, and cropped
+   for a tall viewport), still pinned to the viewport so the raster never grows
+   with page length. */
+@media (max-width: 991.98px) {
+  :root[data-skin="liquidglass"] {
+    --field-photo: url("/admin/assets/themes/background/liquidglass-phone.jpg");
+  }
+}
+
+/* ---------- glass nav: sidebar floats, topbar is a frosted pane ---------- */
+:root[data-skin="liquidglass"] .admin-sidebar {
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+  backdrop-filter: blur(22px) saturate(1.55);
+  background: linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
+  background-color: var(--side-tint, transparent);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+  color: var(--side-ink);
+}
+
+@media (min-width: 992px) {
+  :root[data-skin="liquidglass"] .admin-sidebar {
+    top: 12px;
+    margin: 12px 0 12px 12px;
+    height: calc(100vh - 24px);
+    border: 1px solid var(--glass-border);
+    border-right: 1px solid var(--glass-border);
+    border-radius: 28px;
+    padding: 14px 10px;
+  }
+}
+
+:root[data-skin="liquidglass"] .admin-topbar {
+  background: var(--topbar-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  backdrop-filter: blur(26px) saturate(1.6);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: var(--topbar-shadow);
+}
+
+:root[data-skin="liquidglass"] .admin-topbar::after {
+  height: 2px;
+  background: linear-gradient(90deg, rgba(34, 211, 238, .95), rgba(179, 157, 251, .85) 55%, transparent);
+}
+
+:root[data-skin="liquidglass"] .admin-topbar .brand {
+  color: var(--ink);
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--side-ink);
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link i {
+  color: var(--side-ico);
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link:hover {
+  background: var(--side-hover-bg);
+  border-color: var(--side-hover-border);
+  box-shadow: inset 0 1px 0 var(--side-hover-edge);
+  color: var(--ink);
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link.active {
+  background: linear-gradient(180deg, rgba(126, 240, 252, .95), rgba(34, 211, 238, .92) 55%, rgba(14, 155, 181, .95));
+  border: 1px solid rgba(255, 255, 255, .55);
+  color: #032027;
+  box-shadow: 0 10px 24px rgba(34, 211, 238, .35), inset 0 1px 0 rgba(255, 255, 255, .70);
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link.active i {
+  color: #032027;
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .nav-link.active:hover {
+  color: #032027;
+}
+
+:root[data-skin="liquidglass"] .admin-sidebar .side-section {
+  color: var(--side-muted);
+}
+
+/* ---------- hero: a pane of glass with a floating orb ---------- */
+:root[data-skin="liquidglass"] .dash-hero {
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  backdrop-filter: blur(26px) saturate(1.6);
+  background:
+    radial-gradient(420px 260px at 88% -20%, var(--hero-glow-1), transparent 62%),
+    radial-gradient(360px 240px at 6% 130%, var(--hero-glow-2), transparent 62%),
+    linear-gradient(155deg, var(--hero-fill-1), var(--hero-fill-2));
+  border: 1px solid var(--hero-border);
+  box-shadow: var(--hero-shadow);
+  color: var(--hero-ink);
+}
+
+:root[data-skin="liquidglass"] .dash-hero h4 {
+  color: var(--hero-ink);
+}
+
+:root[data-skin="liquidglass"] .dash-hero p {
+  color: var(--hero-ink-soft);
+}
+
+:root[data-skin="liquidglass"] .dash-hero::after {
+  content: "";
+  right: 26px;
+  width: 188px;
+  height: 188px;
+  font-size: 0;
+  transform: none;
+  top: 50%;
+  margin-top: -94px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .85), rgba(255, 255, 255, .18) 32%, transparent 46%),
+    radial-gradient(circle at 62% 72%, rgba(34, 211, 238, .75), transparent 58%),
+    radial-gradient(circle at 40% 40%, rgba(179, 157, 251, .65), rgba(9, 40, 56, .55) 72%);
+  box-shadow: inset 0 0 40px rgba(255, 255, 255, .28), 0 24px 60px rgba(0, 10, 20, .45);
+  opacity: .85;
+  -webkit-text-stroke-color: transparent;
+}
+
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) .dash-hero::after {
+  opacity: .55;
+  box-shadow: inset 0 0 40px rgba(255, 255, 255, .55), 0 20px 44px rgba(12, 58, 74, .22);
+}
+
+:root[data-skin="liquidglass"] .dash-hero .hero-chip,
+:root[data-skin="liquidglass"] .dash-hero .hero-date {
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  box-shadow: inset 0 1px 0 var(--glass-edge-soft);
+  border-radius: 999px;
+  color: var(--hero-ink);
+}
+
+:root[data-skin="liquidglass"] .topbar-avatar {
+  border-color: rgba(255, 255, 255, .55);
+  box-shadow: 0 0 0 3px var(--side-avatar-edge);
+}
+
+/* ---------- panels: frosted glass, glossy top edge ---------- */
+:root[data-skin="liquidglass"] .admin-main .card:not(.stat-card),
+:root[data-skin="liquidglass"] .fin-panel {
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+  backdrop-filter: blur(22px) saturate(1.55);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--panel-shadow) !important;
+}
+
+:root[data-skin="liquidglass"] .admin-main .card-header,
+:root[data-skin="liquidglass"] .admin-main .card-footer {
+  background: transparent !important;
+  border-color: var(--glass-border) !important;
+  border-radius: 26px 26px 0 0;
+}
+
+:root[data-skin="liquidglass"] .admin-main .card-header::before {
+  background: linear-gradient(180deg, #7ef0fc, #b39dfb);
+  border-radius: 999px;
+}
+
+body:not(.login-page) .modal-content {
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
+  background: var(--modal-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--modal-shadow);
+}
+
+body:not(.login-page) .modal-header {
+  border-bottom-color: var(--glass-border);
+}
+
+body:not(.login-page) .modal-footer {
+  border-top-color: var(--glass-border);
+}
+
+/* ---------- controls: capsules with a wet, glossy edge ---------- */
+body:not(.login-page) .btn-primary {
+  background-image: linear-gradient(180deg, #7ef0fc 0%, #22d3ee 46%, #0e9bb5 100%);
+  border: 1px solid rgba(255, 255, 255, .55);
+  color: #032027;
+  box-shadow: 0 8px 22px rgba(34, 211, 238, .32), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+
+body:not(.login-page) .btn-primary:hover,
+body:not(.login-page) .btn-primary:focus {
+  background-image: linear-gradient(180deg, #a6f6ff 0%, #38dcf4 46%, #12a9c4 100%);
+  border-color: rgba(255, 255, 255, .70);
+  color: #032027;
+}
+
+body:not(.login-page) .btn-primary:active,
+body:not(.login-page) .btn-primary.active {
+  background-image: linear-gradient(180deg, #0e9bb5 0%, #22d3ee 100%) !important;
+  border-color: rgba(255, 255, 255, .50) !important;
+  color: #032027 !important;
+}
+
+body:not(.login-page) .btn-primary:focus {
+  box-shadow: 0 0 0 .22rem rgba(34, 211, 238, .35), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+
+body:not(.login-page) .btn-outline-primary,
+body:not(.login-page) .btn-outline-secondary {
+  color: var(--brand-text);
+  border-color: color-mix(in srgb, var(--brand-text) 55%, transparent);
+  background: var(--surface-3);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+body:not(.login-page) .btn-outline-primary:hover,
+body:not(.login-page) .btn-outline-primary:focus,
+body:not(.login-page) .btn-outline-primary:active,
+body:not(.login-page) .btn-outline-primary.active,
+body:not(.login-page) .btn-outline-secondary:hover,
+body:not(.login-page) .btn-outline-secondary:focus {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--brand-text) 75%, transparent);
+  color: var(--ink);
+}
+
+body:not(.login-page) .form-control,
+body:not(.login-page) .form-select {
+  background-color: var(--input-bg);
+  color: var(--ink);
+  border: 1px solid var(--input-border);
+  box-shadow: inset 0 1px 0 var(--glass-edge-soft);
+}
+
+body:not(.login-page) .form-control::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+body:not(.login-page) .form-control:focus,
+body:not(.login-page) .form-select:focus {
+  border-color: rgba(126, 240, 252, .75);
+  box-shadow: 0 0 0 .2rem rgba(34, 211, 238, .25), inset 0 1px 0 var(--glass-edge-soft);
+}
+
+body:not(.login-page) .form-check-input:checked {
+  background-color: #22d3ee;
+  border-color: #7ef0fc;
+}
+
+body:not(.login-page) .btn,
+body:not(.login-page) .badge {
+  border-radius: 999px;
+}
+
+body:not(.login-page) .nav-tabs .nav-link,
+body:not(.login-page) .nav-pills .nav-link {
+  border-radius: 999px;
+}
+
+body:not(.login-page) .page-item.active .page-link {
+  background-image: linear-gradient(180deg, #7ef0fc, #22d3ee 60%, #0e9bb5);
+  border-color: rgba(255, 255, 255, .45);
+  color: #032027;
+}
+
+body:not(.login-page) .bg-primary {
+  background-color: #0891b2 !important;
+}
+
+body:not(.login-page) .text-primary {
+  color: var(--brand-text) !important;
+}
+
+body:not(.login-page) .page-link {
+  color: var(--brand-text);
+}
+
+/* ---------- avatars: soft-squircle, never a circle ---------- */
+:root[data-skin="liquidglass"] .avatar,
+:root[data-skin="liquidglass"] .topbar-avatar {
+  border-radius: 30%;
+}
+
+:root[data-skin="liquidglass"] .toast.text-bg-primary {
+  background-image: linear-gradient(135deg, #7ef0fc, #0e9bb5) !important;
+  color: #032027;
+}
+
+/* ---------- stat cards: glass tiles over their own colour ---------- */
+:root[data-skin="liquidglass"] .stat-card {
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--stat-border) !important;
+  color: var(--stat-ink);
+  box-shadow: 0 18px 40px rgba(12, 58, 74, .28), inset 0 1px 0 rgba(255, 255, 255, .40);
+}
+
+:root[data-skin="liquidglass"][data-theme="dark"] .stat-card.s-pending    { background: linear-gradient(150deg, rgba(180, 83, 9, .94), rgba(120, 53, 15, .94)); }
+:root[data-skin="liquidglass"][data-theme="dark"] .stat-card.s-approved   { background: linear-gradient(150deg, rgba(4, 120, 87, .94), rgba(6, 78, 59, .94)); }
+:root[data-skin="liquidglass"][data-theme="dark"] .stat-card.s-events     { background: linear-gradient(150deg, rgba(29, 78, 216, .94), rgba(30, 58, 138, .94)); }
+:root[data-skin="liquidglass"][data-theme="dark"] .stat-card.s-highlights { background: linear-gradient(150deg, rgba(109, 40, 217, .94), rgba(76, 29, 149, .94)); }
+
+/* light: solid, deep fills so white labels stay legible; the inset highlight
+   and the drop shadow keep the tile reading as a raised pane of glass */
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) .stat-card.s-pending    { background: #f59e0b; color: #3d2606; }
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) .stat-card.s-approved   { background: #036b4e; }
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) .stat-card.s-events     { background: #1d4ed8; }
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) .stat-card.s-highlights { background: #6d28d9; }
+
+/* ---------- liquid-glass data tables ----------
+   --table-alpha: how much of the themed page shows through a table panel
+                  (0 = clear glass, 1 = solid surface)
+   --table-blur:  frosted backdrop behind that panel (0px = no blur)
+   Applies to the membership, committee, finances, check-in, admin-users and
+   any other panel that wraps a .table-responsive / .mem-scroll table. */
+:root[data-skin="liquidglass"][data-theme="dark"] {
+  --table-alpha: 0.42;
+  --table-blur: 22px;
+}
+
+:root[data-skin="liquidglass"]:not([data-theme="dark"]) {
+  --table-alpha: 0.52;
+  --table-blur: 18px;
+}
+
+/* Interactive motion signature: liquidglass. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-skin="liquidglass"] .admin-main .stat-card:hover .stat-ico,
+  :root[data-skin="liquidglass"] .admin-main .stat-card:focus-within .stat-ico,
+  :root[data-skin="liquidglass"] .admin-sidebar .nav-link:hover i,
+  :root[data-skin="liquidglass"] .admin-sidebar .nav-link:focus-visible i {
+    animation: liquidglassInteract .7s cubic-bezier(.22, 1, .36, 1) both;
+    transform-origin: center;
+  }
+
+  @keyframes liquidglassInteract {
+    0%, 100% { transform: scale(1) translateY(0); filter: brightness(1); }
+    45% { transform: scale(1.14) translateY(-2px); filter: brightness(1.35) drop-shadow(0 0 7px rgba(126, 240, 252, .7)); }
+  }
+}
+
+/* ---------- fallback: no backdrop-filter (older Safari/FF, low-end devices).
+   The glass becomes a solid, slightly tinted surface — same silhouette,
+   same contrast, no frosted blur. */
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  :root[data-skin="liquidglass"][data-theme="dark"] {
+    --surface: #123243;
+    --surface-2: #1a3f52;
+    --surface-3: #0f2a38;
+    --topbar-bg: #0a2534;
+    --input-bg: #14384a;
+    --modal-bg: #123243;
+    --glass-border: rgba(255, 255, 255, .22);
+    --glass-top: #123243;
+    --glass-bottom: #0a2331;
+  }
+
+  :root[data-skin="liquidglass"]:not([data-theme="dark"]) {
+    --surface: #ffffff;
+    --surface-2: #f2f9fc;
+    --surface-3: #eaf5fa;
+    --topbar-bg: #f6fbfd;
+    --input-bg: #ffffff;
+    --modal-bg: #ffffff;
+    --glass-border: rgba(12, 58, 74, .16);
+    --glass-top: #ffffff;
+    --glass-bottom: #eaf5fa;
+  }
+
+  :root[data-skin="liquidglass"] .admin-main .card:not(.stat-card),
+  :root[data-skin="liquidglass"] .fin-panel,
+  :root[data-skin="liquidglass"] .dash-hero,
+  body:not(.login-page) .modal-content {
+    background-color: var(--surface);
+  }
+}
+
+/* ============================================================
+   Buttons for this skin: the shared anatomy in admin.css supplies shape,
+   press and focus; these rules give the secondary / outline / success /
+   danger variants the same material as the theme's own primary.
+   ============================================================ */
+
+/* ---------- buttons: glass capsules, tinted only by meaning ---------- */
+body:not(.login-page) .btn {
+  --btn-face: linear-gradient(180deg, rgba(255, 255, 255, .44), rgba(255, 255, 255, .06) 62%);
+}
+
+body:not(.login-page) .btn-secondary,
+body:not(.login-page) .btn-outline-secondary {
+  background-image: linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 10px 22px -16px var(--glow-1);
+}
+
+body:not(.login-page) .btn-secondary:hover,
+body:not(.login-page) .btn-secondary:focus,
+body:not(.login-page) .btn-outline-secondary:hover,
+body:not(.login-page) .btn-outline-secondary:focus {
+  border-color: color-mix(in srgb, #22d3ee 55%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 14px 28px -18px rgba(34, 211, 238, .75);
+}
+
+body:not(.login-page) .btn-success {
+  background-image: linear-gradient(180deg, rgba(52, 211, 153, .96), rgba(4, 120, 87, .96));
+  border: 1px solid rgba(209, 250, 229, .55);
+  color: #022c22;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 10px 22px -14px rgba(16, 185, 129, .8);
+}
+
+body:not(.login-page) .btn-danger {
+  background-image: linear-gradient(180deg, rgba(248, 113, 113, .96), rgba(159, 18, 57, .96));
+  border: 1px solid rgba(254, 202, 202, .5);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 10px 22px -14px rgba(190, 18, 60, .8);
+}
+
+/* Grain strength for this material (admin.css paints the shared layer). */
+:root[data-skin="liquidglass"] {
+  --grain-alpha: .05;
+}
+
+/* Outlined siblings stay quiet: a bare outline that only gains ink on hover,
+   so secondary (filled/material) and outline (line only) never look alike. */
+body:not(.login-page) .btn-outline-secondary {
+  background: transparent;
+  background-image: none;
+  border: 1px solid var(--glass-border);
+  color: var(--ink-2);
+  box-shadow: none;
+}
+
+body:not(.login-page) .btn-outline-secondary:hover,
+body:not(.login-page) .btn-outline-secondary:focus {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ============================================================
+   Phones & tablets (≤991.98px): keep the glass, drop the cost.
+   A backdrop-filtered panel re-samples everything behind it on every
+   scroll frame. On a 390 px viewport at 4x CPU throttle that measured
+   30 fps (median frame 33 ms). So on small screens we stop blurring
+   scrolling surfaces (their fills get denser so the glass still reads)
+   and keep a light blur only on the small pinned topbar. The field photo
+   stays pinned to the viewport, which keeps its raster phone-sized.
+   Desktop keeps the full frosted treatment.
+   ============================================================ */
+@media (max-width: 991.98px) {
+  :root[data-skin="liquidglass"] {
+    --table-blur: 0px;
+  }
+
+  /* denser fills stand in for the blur — same translucent material */
+  :root[data-skin="liquidglass"][data-theme="dark"] {
+    --surface: rgba(10, 36, 50, .74);
+    --surface-2: rgba(13, 43, 58, .80);
+    --surface-3: rgba(8, 28, 40, .66);
+    --table-alpha: .88;
+  }
+
+  :root[data-skin="liquidglass"]:not([data-theme="dark"]) {
+    --surface: rgba(255, 255, 255, .84);
+    --surface-2: rgba(255, 255, 255, .93);
+    --surface-3: rgba(255, 255, 255, .74);
+    --table-alpha: .90;
+  }
+
+  :root[data-skin="liquidglass"] .admin-main .card,
+  :root[data-skin="liquidglass"] .admin-main .card:not(.stat-card),
+  :root[data-skin="liquidglass"] .admin-main .fin-panel,
+  :root[data-skin="liquidglass"] .admin-main .stat-card,
+  :root[data-skin="liquidglass"] .admin-sidebar,
+  :root[data-skin="liquidglass"] .dash-hero,
+  :root[data-skin="liquidglass"] .modal-content,
+  :root[data-skin="liquidglass"] .toast,
+  :root[data-skin="liquidglass"] .avatar-popover,
+  body:not(.login-page) .btn,
+  body:not(.login-page) .admin-sidebar .nav-link {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* the one pane that stays frosted: small, pinned, and the theme's signature */
+  :root[data-skin="liquidglass"] .admin-topbar {
+    -webkit-backdrop-filter: blur(12px) saturate(1.4);
+    backdrop-filter: blur(12px) saturate(1.4);
+  }
+}

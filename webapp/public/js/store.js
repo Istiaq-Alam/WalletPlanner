@@ -13,13 +13,15 @@ export function live(rows) {
 }
 
 export async function loadAll() {
-  const [categories, wallets, transactions, budgets, budgetDetails, recurring] = await Promise.all([
+  const [categories, wallets, transactions, budgets, budgetDetails, recurring, goals, goalDetails] = await Promise.all([
     getAll('categories'),
     getAll('wallets'),
     getAll('transactions'),
     getAll('budgets'),
     getAll('budget_details'),
     getAll('recurring_transactions'),
+    getAll('goals'),
+    getAll('goal_details'),
   ]);
   return {
     categories: live(categories).sort((a, b) => a.name.localeCompare(b.name)),
@@ -28,8 +30,25 @@ export async function loadAll() {
     budgets: live(budgets),
     budgetDetails: live(budgetDetails),
     recurring: live(recurring),
+    goals: live(goals).sort((a, b) => a.name.localeCompare(b.name)),
+    goalDetails: live(goalDetails),
     settings: getSettings(),
   };
+}
+
+/** Saved amount per goal, from contributions minus withdrawals. */
+export function goalProgress(data) {
+  const saved = new Map();
+  for (const entry of data.goalDetails) {
+    const sign = entry.type === 'withdrawal' ? -1 : 1;
+    saved.set(entry.goal_id, (saved.get(entry.goal_id) || 0) + sign * (Number(entry.amount_minor) || 0));
+  }
+  return data.goals.map((goal) => {
+    const target = Number(goal.target_amount_minor) || 0;
+    const current = Math.max(0, saved.get(goal.id) || 0);
+    const ratio = target > 0 ? Math.min(1, current / target) : 0;
+    return { goal, saved: current, target, ratio, done: ratio >= 1 };
+  });
 }
 
 export function categoryMap(data) {

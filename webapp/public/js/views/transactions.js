@@ -37,7 +37,7 @@ export async function render(root) {
       <button class="btn primary" type="button" data-add>${icon('plus', 18)} Add</button>
     </div>
 
-    <div class="search-wrap" style="margin-bottom:12px">
+    <div class="search-wrap">
       ${icon('search', 18)}
       <input class="input" type="search" id="tx-search" placeholder="Search titles and notes"
         value="${escapeHtml(state.query)}" aria-label="Search transactions" autocomplete="off" />
@@ -51,7 +51,7 @@ export async function render(root) {
       </button>
     </div>
 
-    <div id="tx-results" style="margin-top:12px">
+    <div class="tx-results" id="tx-results">
       ${filtered.length ? groups : emptyState(data.transactions.length === 0)}
     </div>`;
 
@@ -137,11 +137,10 @@ export async function render(root) {
   function row(tx) {
     const category = categories.get(tx.category_id);
     const wallet = wallets.get(tx.wallet_id);
+    const color = category?.color_hex || '#7b857f';
     return `
-      <button class="tx-row" type="button" data-tx="${escapeHtml(tx.id)}">
-        <span class="avatar" style="background:${escapeHtml(category?.color_hex || '#7b857f')}22;color:${escapeHtml(category?.color_hex || '#7b857f')}">
-          ${icon(category?.icon_key || 'tag', 20)}
-        </span>
+      <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
+        <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
         <span class="tx-main">
           <span class="tx-title">${escapeHtml(tx.note || category?.name || 'Transaction')}</span>
           <span class="tx-meta">${escapeHtml(category?.name || 'Uncategorised')}${wallet ? ` · ${escapeHtml(wallet.name)}` : ''}${tx.receipt_key ? ` · ${icon('receipt', 12)}` : ''}</span>

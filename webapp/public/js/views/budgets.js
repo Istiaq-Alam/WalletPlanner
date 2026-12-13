@@ -4,103 +4,111 @@
 
 import { loadAll, budgetProgress } from '../store.js';
 import {
-  escapeHtml, fmtMoney, fmtMonth, icon, openSheet, closeSheet, toast, setBusy,
+  escapeHtml, fmtMoney, fmtMonth, icon, openSheet, closeSheet, toast, setBusy, progressRing,
   currentMonth, shiftMonth, parseAmountToMinor, currencySymbol, currencyInfo,
 } from '../ui.js';
-import { putRow, softDeleteRow } from '../db-offline.js';
+import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import { animateRings, animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 
 let month = currentMonth();
 
 export async function render(root) {
   const data = await loadAll();
   const progress = budgetProgress(data, month.year, month.month);
-  const existingOverall = progress.overall;
-  const overallRow = existingOverall?.row || null;
-  const usedCategories = new Set(progress.categories.map((row) => row.category.id));
-  const available = data.categories.filter((category) => category.type === 'expense' && !usedCategories.has(category.id));
+  const overall = progress.overall;
+  const overallRow = overall?.row || null;
+  const capByCategory = new Map(progress.categories.map((row) => [row.category.id, row]));
+  const expenseCategories = data.categories.filter((category) => category.type === 'expense');
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
+  const monthLabel = shortMonth(month);
+  const remaining = overall ? Math.max(overall.remaining, 0) : 0;
+  const ratio = overall ? Math.min(overall.percent, 100) / 100 : 0;
+  const ringColor = overall?.over ? '#E53935' : 'url(#ring-gradient)';
+  const availableCount = expenseCategories.filter((category) => !capByCategory.has(category.id)).length;
 
-  root.className = 'view';
+  root.className = 'view view-budgets';
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">Budgets</h1>
-        <p class="page-sub">${escapeHtml(fmtMonth(month.year, month.month))}${existingOverall?.repeats && !isCurrent ? ' · repeats monthly' : ''}</p>
-      </div>
-      <div class="segmented" role="group" aria-label="Change month">
-        <button type="button" data-month="-1" aria-label="Previous month">${icon('arrowLeft', 18)}</button>
-        <button type="button" data-month="1" aria-label="Next month" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 18)}</button>
-      </div>
-    </div>
+    <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="ring-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#00C698" />
+          <stop offset="100%" stop-color="#06735B" />
+        </linearGradient>
+      </defs>
+    </svg>
 
-    <section class="card">
-      <div class="budget-line">
-        <p class="card-title">Month total</p>
-        ${overallRow ? `<p class="budget-values">${fmtMoney(existingOverall.spent)} of ${fmtMoney(existingOverall.amount)}</p>` : ''}
+    <section class="card ring-card" aria-labelledby="ring-title">
+      <div class="ring-card-head">
+        <div class="month-pill month-pill-light" role="group" aria-label="Change month">
+          <button type="button" data-month="-1" aria-label="Previous month">${icon('arrowLeft', 14)}</button>
+          <span id="ring-title">${escapeHtml(monthLabel)}</span>
+          <button type="button" data-month="1" aria-label="Next month" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
+        </div>
+        <button class="icon-btn icon-btn-mint pressable" type="button" data-edit-overall aria-label="Edit month budget">${icon('edit', 16)}</button>
       </div>
+
+      <div class="ring-wrap">
+        ${progressRing(ratio, {
+          size: 210,
+          stroke: 22,
+          color: ringColor,
+          track: 'var(--ring-track)',
+          label: `
+            <span class="ring-icon">${icon('wallet', 26)}</span>
+            <span class="ring-amount tnum" ${overallRow ? `data-money-minor="${remaining}"` : ''}>${escapeHtml(overallRow ? fmtMoney(remaining) : fmtMoney(0))}</span>
+            <span class="ring-sub">${overallRow ? (overall.over ? 'Over budget' : 'Left to spend') : 'No budget set'}</span>`,
+        })}
+      </div>
+
+      <div class="ring-footer">
+        <div>
+          <p class="ring-foot-label">Spent</p>
+          <p class="ring-foot-value text-expense tnum">${escapeHtml(fmtMoney(overall?.spent || 0))}</p>
+        </div>
+        <div class="ring-foot-right">
+          <p class="ring-foot-label">Monthly</p>
+          <p class="ring-foot-value tnum">${escapeHtml(overallRow ? fmtMoney(overall.amount) : fmtMoney(0))}</p>
+        </div>
+      </div>
+
       ${overallRow ? `
-        <p class="safe-amount" style="margin-top:6px">${fmtMoney(Math.max(existingOverall.remaining, 0))} <span class="field-hint">left</span></p>
-        <div class="progress" style="margin-top:12px" role="img"
-          aria-label="${Math.round(existingOverall.percent)} percent of the month budget used">
-          <div class="progress-bar ${existingOverall.over ? 'bad' : existingOverall.percent > 85 ? 'warn' : ''}"
-            style="transform:scaleX(${Math.min(existingOverall.percent, 100) / 100})"></div>
-        </div>
-        <div class="budget-line" style="margin-top:8px">
-          <span class="budget-values">${Math.round(existingOverall.percent)}% used${existingOverall.repeats ? ' · repeats every month' : ''}</span>
-          <span class="budget-values">${existingOverall.over ? `<span class="over">Over by ${fmtMoney(-existingOverall.remaining)}</span>` : `${fmtMoney(existingOverall.remaining)} remaining`}</span>
-        </div>
-        ${existingOverall.over ? `<div class="notice" style="margin-top:12px">${icon('alert', 18)}<span>This month is over the cap. Lower a category cap or add income to rebalance.</span></div>` : ''}
-        <div style="display:flex;gap:8px;margin-top:16px">
-          <button class="btn" type="button" data-edit-overall>Edit cap</button>
-          <button class="btn danger" type="button" data-delete-overall>Remove</button>
-        </div>
+        <p class="ring-meta">${Math.round(overall.percent)}% used${overallRow.is_every_month ? ' · repeats every month' : ''}${overall.over ? ` · <span class="over">over by ${escapeHtml(fmtMoney(-overall.remaining))}</span>` : ''}</p>
+        <button class="btn ghost block" type="button" data-delete-overall>Remove month budget</button>
       ` : `
-        <p class="page-sub" style="margin-top:4px">No cap for this month. One number is enough to get a daily spending figure.</p>
-        <button class="btn primary" type="button" data-edit-overall style="margin-top:12px">${icon('plus', 18)} Set month budget</button>
+        <button class="btn mint block" type="button" data-edit-overall>${icon('plus', 16)} Set month budget</button>
       `}
     </section>
 
     <div class="section-head">
-      <h2 class="section-title">Category caps <span class="muted">${progress.categories.length}</span></h2>
-      <button class="btn sm" type="button" data-add-category ${available.length ? '' : 'disabled'}>${icon('plus', 16)} Add</button>
+      <h2 class="section-title">Categories</h2>
+      <button class="split-pill pressable" type="button" data-add-category ${availableCount ? '' : 'disabled'}>
+        <span class="split-plus">${icon('plus', 16)}</span>
+        <span class="split-label">Add New</span>
+      </button>
     </div>
 
-    ${progress.categories.length ? `
-      <div class="card">
-        ${progress.categories.map((row) => `
-          <div class="budget-row">
-            <div class="budget-line">
-              <p class="budget-name">
-                <span class="dot" style="background:${escapeHtml(row.category.color_hex)}"></span>
-                ${escapeHtml(row.category.name)}
-              </p>
-              <div style="display:flex;align-items:center;gap:4px">
-                <p class="budget-values">${fmtMoney(row.spent)} / ${fmtMoney(row.amount)}</p>
-                <button class="icon-btn" type="button" data-edit-category="${escapeHtml(row.detail.id)}"
-                  aria-label="Edit ${escapeHtml(row.category.name)} cap" style="width:36px;height:36px">${icon('edit', 16)}</button>
-              </div>
-            </div>
-            <div class="progress" role="img" aria-label="${escapeHtml(row.category.name)}: ${Math.round(row.percent)} percent used">
-              <div class="progress-bar ${row.over ? 'bad' : row.percent > 85 ? 'warn' : ''}"
-                style="transform:scaleX(${Math.min(row.percent, 100) / 100})"></div>
-            </div>
-            ${row.over
-              ? `<p class="budget-values"><span class="over">Over by ${fmtMoney(-row.remaining)}</span></p>`
-              : `<p class="budget-values">${fmtMoney(row.remaining)} left</p>`}
-          </div>`).join('')}
-      </div>` : `
-      <div class="empty">
-        <div class="empty-icon">${icon('budget', 24)}</div>
-        <h3>No category caps yet</h3>
-        <p>Cap the categories that tend to drift, like food or fun. The rest stay uncapped.</p>
-        <button class="btn primary" type="button" data-add-category ${available.length ? '' : 'disabled'}>Add a category cap</button>
-      </div>`}
+    <div class="category-list">
+      ${expenseCategories.length ? expenseCategories.map((category) => categoryCard(category, capByCategory.get(category.id))).join('') : `
+        <div class="empty">
+          <div class="empty-icon">${icon('budget', 24)}</div>
+          <h3>No expense categories yet</h3>
+          <p>Add a category in Settings, then cap it here.</p>
+        </div>`}
+    </div>
 
-    <div class="card" style="margin-top:24px">
-      <p class="card-title">How the daily figure works</p>
-      <p class="page-sub" style="margin-top:6px">Safe to spend takes the month cap (or your expected income when no cap is set), subtracts what you have spent, and divides the rest by the days left. It updates after every entry.</p>
-    </div>`;
+    <p class="card-foot-note">Safe to spend takes the month cap (or expected income when no cap is set), subtracts what you have spent, and divides the rest by the days left. It updates after every entry.</p>`;
+
+  staggerIn(root, '.category-list > *', 50);
+  animateRings(root);
+  animateMoneyIn(root, (value) => fmtMoney(value));
+  animateBars(root);
+  wire(root, { data, progress, capByCategory, expenseCategories, available: expenseCategories.filter((c) => !capByCategory.has(c.id)) });
+}
+
+function wire(root, ctx) {
+  const { progress, capByCategory, available } = ctx;
+  const overallRow = progress.overall?.row || null;
 
   root.querySelectorAll('[data-month]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -108,7 +116,6 @@ export async function render(root) {
       render(root);
     });
   });
-
   root.querySelectorAll('[data-edit-overall]').forEach((button) => {
     button.addEventListener('click', () => openOverallSheet(overallRow, root));
   });
@@ -122,17 +129,61 @@ export async function render(root) {
   root.querySelectorAll('[data-add-category]').forEach((button) => {
     button.addEventListener('click', () => openCategorySheet({ categories: available, root }));
   });
-  root.querySelectorAll('[data-edit-category]').forEach((button) => {
+  root.querySelectorAll('[data-set-category]').forEach((button) => {
     button.addEventListener('click', () => {
-      const row = progress.categories.find((item) => item.detail.id === button.dataset.editCategory);
-      if (row) openCategorySheet({ row, root });
+      const categoryId = button.dataset.setCategory;
+      const row = capByCategory.get(categoryId);
+      if (row) {
+        openCategorySheet({ row, root });
+      } else {
+        const category = available.find((c) => c.id === categoryId);
+        if (category) openCategorySheet({ categories: [category], root });
+      }
     });
   });
 }
 
+function categoryCard(category, row) {
+  const color = escapeHtml(category.color_hex || '#078A6E');
+  const spent = row ? row.spent : 0;
+  const percent = row ? Math.min(row.percent, 100) / 100 : 0;
+  const tone = row?.over ? 'bad' : row && row.percent > 85 ? 'warn' : '';
+  return `
+    <article class="card cat-card">
+      <div class="cat-top">
+        <span class="tile" style="background:${color}">${icon(category.icon_key || 'tag', 22)}</span>
+        <div class="cat-main">
+          <p class="cat-name">${escapeHtml(category.name)}</p>
+          <p class="budget-values tnum">${row ? `${escapeHtml(fmtMoney(row.amount))} cap` : 'No cap set'}</p>
+        </div>
+        <button class="pill-mint pressable" type="button" data-set-category="${escapeHtml(category.id)}"
+          aria-label="${row ? 'Edit' : 'Set'} budget for ${escapeHtml(category.name)}">
+          ${row ? 'Edit Budget' : 'Set Budget'}
+        </button>
+      </div>
+      <div class="cat-foot">
+        <span class="budget-values">Spent: <span class="text-expense tnum">${escapeHtml(fmtMoney(spent))}</span></span>
+        ${row ? `<span class="budget-values ${row.over ? 'over' : ''}">${row.over ? `Over by ${escapeHtml(fmtMoney(-row.remaining))}` : `${escapeHtml(fmtMoney(row.remaining))} left`}</span>` : ''}
+      </div>
+      ${row ? `
+        <div class="bar" role="img" aria-label="${escapeHtml(category.name)}: ${Math.round(row.percent)} percent used">
+          <div class="bar-fill ${tone}" data-fill="${percent}"></div>
+        </div>` : ''}
+    </article>`;
+}
+
+function shortMonth({ year, month }) {
+  const date = new Date(year, month - 1, 1);
+  try {
+    return new Intl.DateTimeFormat(getSettings().locale, { month: 'short' }).format(date);
+  } catch {
+    return fmtMonth(year, month);
+  }
+}
+
 function openOverallSheet(existing, root) {
   const settingsMinor = existing?.amount_minor ?? 0;
-  const decimals = 10 ** currencyInfo().decimals;
+  const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
   openSheet({
     title: 'Month budget',
     render: () => `
@@ -142,16 +193,15 @@ function openOverallSheet(existing, root) {
       <div class="sheet-body">
         <div class="field">
           <label class="label" for="b-amount">Cap for ${escapeHtml(fmtMonth(month.year, month.month))}</label>
-          <div class="amount-box" style="padding:12px">
+          <div class="amount-box amount-box-compact">
             <div class="amount-type"><span>${escapeHtml(currencySymbol())}</span><span>${escapeHtml(fmtMonth(month.year, month.month))}</span></div>
-            <input class="input" id="b-amount" inputmode="decimal" autocomplete="off"
-              style="border:0;background:transparent;padding:0;font-size:32px;font-weight:800;text-align:right;min-height:44px"
+            <input class="input amount-input" id="b-amount" inputmode="decimal" autocomplete="off"
               value="${settingsMinor ? (settingsMinor / decimals).toFixed(2) : ''}" placeholder="0.00" aria-describedby="b-amount-hint" />
           </div>
           <p class="field-hint" id="b-amount-hint">Spending above this cap shows as over budget.</p>
           <p class="field-error" id="b-error" hidden>Enter an amount greater than zero.</p>
         </div>
-        <label class="setting-row" style="border:0;padding:8px 0;gap:12px;min-height:44px">
+        <label class="setting-row setting-row-plain">
           <span class="setting-main">
             <span class="setting-title">Repeat every month</span>
             <span class="setting-sub">Applies to new months too.</span>
@@ -198,6 +248,7 @@ function openOverallSheet(existing, root) {
 
 function openCategorySheet({ row, categories = [], root }) {
   const isEdit = Boolean(row);
+  const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
   openSheet({
     title: isEdit ? 'Edit category cap' : 'Add category cap',
     render: () => `
@@ -207,7 +258,7 @@ function openCategorySheet({ row, categories = [], root }) {
       <div class="sheet-body">
         ${isEdit ? `
           <div class="field"><span class="label">Category</span>
-            <p class="budget-name" style="min-height:32px">${icon(row.category.icon_key, 18)} ${escapeHtml(row.category.name)}</p>
+            <p class="cat-name cat-name-row">${icon(row.category.icon_key, 18)} ${escapeHtml(row.category.name)}</p>
           </div>` : `
           <div class="field">
             <label class="label" for="c-category">Category</label>
@@ -218,7 +269,7 @@ function openCategorySheet({ row, categories = [], root }) {
         <div class="field">
           <label class="label" for="c-amount">Cap amount</label>
           <input class="input" id="c-amount" inputmode="decimal" autocomplete="off"
-            value="${row ? (row.detail.amount_minor / 10 ** currencyInfo().decimals).toFixed(2) : ''}" placeholder="0.00" />
+            value="${row ? (row.detail.amount_minor / decimals).toFixed(2) : ''}" placeholder="0.00" />
           <p class="field-error" id="c-error" hidden>Enter an amount greater than zero.</p>
         </div>
         <div class="sheet-actions">

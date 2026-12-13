@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'pocketledger-v8';
+const VERSION = 'pocketledger-v11';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -11,8 +11,11 @@ const SHELL = [
   '/index.html',
   '/manifest.webmanifest',
   '/css/theme.css',
+  '/css/animations.css',
   '/css/app.css',
+  '/css/skins.css',
   '/js/app.js',
+  '/js/animate.js',
   '/js/router.js',
   '/js/ui.js',
   '/js/api.js',
@@ -28,11 +31,15 @@ const SHELL = [
   '/js/views/not-found.js',
   '/fonts/manrope-latin.woff2',
   '/fonts/manrope-latin-ext.woff2',
-  '/icons/favicon.svg',
+  '/icons/favicon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/maskable-512.png',
   '/icons/apple-touch-icon.png',
+  '/icons/logo-128.png',
+  '/img/themes/brutalism-phone.jpg',
+  '/img/themes/liquidglass-phone.jpg',
+  '/img/themes/vertexone-phone.jpg',
 ];
 
 self.addEventListener('install', (event) => {

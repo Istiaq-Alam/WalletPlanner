@@ -41,6 +41,23 @@ export function fmtMoney(minor, { compact = false } = {}) {
   }
 }
 
+/** minor units (cents) -> short string with the symbol only, e.g. "৳451.60" */
+export function fmtMoneyShort(minor) {
+  const settings = getSettings();
+  const info = currencyInfo(settings.currency);
+  const value = (Number(minor) || 0) / 10 ** info.decimals;
+  let body;
+  try {
+    body = new Intl.NumberFormat(settings.locale || info.locale, {
+      minimumFractionDigits: info.decimals,
+      maximumFractionDigits: info.decimals,
+    }).format(value);
+  } catch {
+    body = value.toFixed(info.decimals);
+  }
+  return `${info.symbol}${body}`;
+}
+
 export function currencySymbol() {
   return currencyInfo(getSettings().currency).symbol;
 }
@@ -165,6 +182,28 @@ export function donutChart(segments, { centerLabel = 'Spent', centerValue = '' }
   </svg>`;
 }
 
+/**
+ * Progress ring markup. `ratio` is 0..1. animate.js animates the arc from
+ * data-ring-length to data-ring-fill.
+ */
+export function progressRing(ratio, { size = 210, stroke = 24, color = 'currentColor', track = 'var(--surface-muted)', label = '', extra = '' } = {}) {
+  const r = (100 - stroke / 2);
+  const circumference = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const filled = clamped * circumference;
+  return `<div class="ring" style="width:${size}px;height:${size}px">
+    <svg class="ring-svg" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="${r}" fill="none" stroke="${track}" stroke-width="${stroke}" />
+      <circle class="ring-progress" cx="100" cy="100" r="${r}" fill="none" stroke="${color}"
+        stroke-width="${stroke}" stroke-linecap="round"
+        stroke-dasharray="${circumference}" stroke-dashoffset="${circumference}"
+        data-ring-length="${circumference}" data-ring-fill="${clamped}"
+        transform="rotate(-90 100 100)" />
+    </svg>
+    <div class="ring-center">${label}${extra}</div>
+  </div>`;
+}
+
 export function fmtMonth(year, month) {
   const date = new Date(year, month - 1, 1);
   try {
@@ -213,6 +252,8 @@ const ICON_PATHS = {
   trash: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/>',
   edit: '<path d="M4 20h4L20 8l-4-4L4 16z"/>',
   arrowLeft: '<path d="M15 5 8 12l7 7"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.9"/><path d="M6.3 6.4C3.6 8.2 2 12 2 12s3.6 6 10 6c1.7 0 3.2-.4 4.5-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   arrowRight: '<path d="M9 5l7 7-7 7"/>',
   arrowDown: '<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>',
   arrowUp: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
@@ -253,6 +294,7 @@ const ICON_PATHS = {
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m5.2 5.2 1.4 1.4"/><path d="m17.4 17.4 1.4 1.4"/><path d="m18.8 5.2-1.4 1.4"/><path d="m6.6 17.4-1.4 1.4"/>',
   chevronLeft: '<path d="m15 5-7 7 7 7"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
 };
 
 export function icon(name, size = 20) {

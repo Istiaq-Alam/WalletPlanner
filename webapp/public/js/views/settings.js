@@ -23,6 +23,21 @@ const ACCENTS = [
   { id: 'plum', label: 'Plum', color: '#6d4a7c' },
 ];
 
+/* Theme styles. Each one is a full re-skin from css/skins.css. */
+const SKINS = [
+  { id: 'classic', label: 'Classic', sub: 'Mint cards', thumb: 'linear-gradient(135deg, #00C698 0%, #078A6E 60%, #056B55 100%)' },
+  { id: 'brutalist', label: 'Brutalism', sub: 'Concrete and ink', thumb: 'url(/img/themes/brutalism-phone.jpg)' },
+  { id: 'liquidglass', label: 'Glass', sub: 'Frosted panels', thumb: 'url(/img/themes/liquidglass-phone.jpg)' },
+  { id: 'vertexone', label: 'Vertex', sub: 'Blueprint grid', thumb: 'url(/img/themes/vertexone-phone.jpg)' },
+];
+
+const THEME_COLORS = {
+  classic: { light: '#F6F8F7', dark: '#0F1412' },
+  brutalist: { light: '#E9E9E4', dark: '#121210' },
+  liquidglass: { light: '#DFF0F7', dark: '#06131F' },
+  vertexone: { light: '#F3F5F9', dark: '#0A1224' },
+};
+
 const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles'];
 const COLORS = ['#0f6f5c', '#1c6fa8', '#1f7a5a', '#9a6a12', '#c2410c', '#a16207', '#b23a48', '#b35c44', '#7c5c2e', '#2f9e6e'];
 
@@ -32,8 +47,16 @@ export function applyTheme() {
     || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.accent = settings.accent || 'teal';
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#131614' : '#f4f6f4');
+  const skin = settings.skin || 'classic';
+  document.documentElement.dataset.skin = skin;
+  /* Two metas exist (light and dark media). Each one needs its own colour,
+     else the dark browser bar keeps the classic tint under a new skin. */
+  const colors = THEME_COLORS[skin] || THEME_COLORS.classic;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    const media = meta.getAttribute('media') || '';
+    const mode = media.includes('dark') ? 'dark' : media.includes('light') ? 'light' : (dark ? 'dark' : 'light');
+    meta.setAttribute('content', colors[mode]);
+  });
 }
 
 export async function render(root) {
@@ -45,33 +68,32 @@ export async function render(root) {
   const lastSync = await getMeta('last_sync', 0);
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
 
-  root.className = 'view';
+  root.className = 'view view-settings';
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">Settings</h1>
-        <p class="page-sub">Stored on this device. Sync is optional.</p>
-      </div>
-    </div>
+    <header class="settings-head">
+      <button class="settings-back" type="button" data-back aria-label="Back to home">${icon('arrowLeft', 20)}</button>
+      <h1 class="settings-head-title">Settings</h1>
+    </header>
+    <p class="settings-lede">Stored on this device. Sync is optional.</p>
 
     <p class="settings-section-title">Money</p>
     <div class="list-card">
       <button class="setting-row" type="button" data-income>
-        <span class="setting-icon">${icon('wallet', 18)}</span>
+        <span class="setting-icon setting-icon-mint">${icon('wallet', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">Monthly income</span>
           <span class="setting-sub">Used for safe to spend when no budget is set</span>
         </span>
         <span class="setting-value">${settings.monthly_income_minor ? fmtMoney(settings.monthly_income_minor) : 'Not set'}</span>
-        ${icon('chevronRight', 18)}
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
       <label class="setting-row">
-        <span class="setting-icon">${icon('coin', 18)}</span>
+        <span class="setting-icon setting-icon-blue">${icon('coin', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">Currency</span>
           <span class="setting-sub">Applies to every amount</span>
         </span>
-        <select class="select" id="currency" style="width:auto;min-height:44px;max-width:130px" aria-label="Currency">
+        <select class="select select-inline" id="currency" aria-label="Currency">
           ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${item.code} ${item.symbol}</option>`).join('')}
         </select>
       </label>
@@ -79,38 +101,55 @@ export async function render(root) {
 
     <p class="settings-section-title">Appearance</p>
     <div class="list-card">
-      <div class="setting-row stack">
-        <span class="setting-icon">${icon('sun', 18)}</span>
+      <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-clay">${icon('sun', 20)}</span>
         <span class="setting-main"><span class="setting-title">Theme</span><span class="setting-sub">Follows your system by default</span></span>
         <div class="segmented" role="group" aria-label="Theme">
           ${['auto', 'light', 'dark'].map((value) => `<button type="button" data-theme="${value}" aria-pressed="${settings.theme === value}">${value[0].toUpperCase()}${value.slice(1)}</button>`).join('')}
         </div>
       </div>
-      <div class="setting-row stack">
-        <span class="setting-icon">${icon('sparkles', 18)}</span>
+      <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-soft">${icon('grid', 20)}</span>
+        <span class="setting-main"><span class="setting-title">Theme style</span><span class="setting-sub">Whole-app look: shape, type and background</span></span>
+        <div class="skin-grid" role="group" aria-label="Theme style">
+          ${SKINS.map((skin) => `<button class="skin-option" type="button" data-set-skin="${skin.id}" aria-pressed="${(settings.skin || 'classic') === skin.id}">
+            <span class="skin-thumb" style="background-image:${skin.thumb}"></span>
+            <span class="skin-name">${skin.label}</span>
+            <span class="skin-sub">${skin.sub}</span>
+          </button>`).join('')}
+        </div>
+      </div>
+      ${(settings.skin || 'classic') === 'classic' ? `
+      <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
         <span class="setting-main"><span class="setting-title">Accent</span><span class="setting-sub">Buttons, links and highlights</span></span>
         <div class="swatches" role="group" aria-label="Accent colour">
           ${ACCENTS.map((accent) => `<button class="swatch" type="button" data-accent="${accent.id}"
             style="background:${accent.color}" aria-label="${accent.label}" aria-pressed="${settings.accent === accent.id}"></button>`).join('')}
         </div>
-      </div>
+      </div>` : `
+      <div class="setting-row">
+        <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
+        <span class="setting-main"><span class="setting-title">Accent</span><span class="setting-sub">Set by the theme style. Pick Classic to choose a colour.</span></span>
+      </div>`}
     </div>
 
     <p class="settings-section-title">Wallets</p>
     <div class="list-card">
       ${balances.map(({ wallet, balance }) => `
         <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
-          <span class="setting-icon" style="background:${escapeHtml(wallet.color_hex)}22;color:${escapeHtml(wallet.color_hex)}">${icon('wallet', 18)}</span>
+          <span class="setting-icon" style="background:${escapeHtml(wallet.color_hex)};color:#fff">${icon('wallet', 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(wallet.name)}</span>
             <span class="setting-sub">${escapeHtml(wallet.type)}${wallet.is_default ? ' · default' : ''}</span>
           </span>
           <span class="setting-value">${fmtMoney(balance)}</span>
-          ${icon('chevronRight', 18)}
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </button>`).join('')}
       <button class="setting-row" type="button" data-add-wallet>
-        <span class="setting-icon">${icon('plus', 18)}</span>
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">Add wallet</span><span class="setting-sub">Cash, bank, card or savings</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
 
@@ -118,7 +157,7 @@ export async function render(root) {
     <div class="list-card">
       ${data.categories.map((category) => `
         <button class="setting-row" type="button" data-category="${escapeHtml(category.id)}">
-          <span class="setting-icon" style="background:${escapeHtml(category.color_hex)}22;color:${escapeHtml(category.color_hex)}">${icon(category.icon_key, 18)}</span>
+          <span class="setting-icon" style="background:${escapeHtml(category.color_hex)};color:#fff">${icon(category.icon_key, 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(category.name)}</span>
             <span class="setting-sub">${category.type === 'income' ? 'Income' : 'Expense'}${category.is_default ? ' · built in' : ''}</span>
@@ -126,8 +165,9 @@ export async function render(root) {
           ${icon('chevronRight', 18)}
         </button>`).join('')}
       <button class="setting-row" type="button" data-add-category>
-        <span class="setting-icon">${icon('plus', 18)}</span>
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">Add category</span><span class="setting-sub">Name it, pick a colour and icon</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
 
@@ -135,58 +175,63 @@ export async function render(root) {
     <div class="list-card">
       ${recurring.length ? recurring.map((row) => `
         <button class="setting-row" type="button" data-recurring="${escapeHtml(row.id)}">
-          <span class="setting-icon">${icon('repeat', 18)}</span>
+          <span class="setting-icon setting-icon-soft">${icon('repeat', 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(row.note || 'Recurring entry')}</span>
             <span class="setting-sub">${escapeHtml(repeatLabel(row))}</span>
           </span>
-          <span class="setting-value">${row.type === 'income' ? '+' : '−'}${fmtMoney(row.amount_minor)}</span>
+          <span class="setting-value ${row.type === 'income' ? 'text-income' : 'text-expense'}">${row.type === 'income' ? '+' : '−'}${fmtMoney(row.amount_minor)}</span>
         </button>`).join('') : `
         <div class="setting-row"><span class="setting-main"><span class="setting-sub">No recurring entries yet. Add rent, a subscription or an allowance.</span></span></div>`}
       <button class="setting-row" type="button" data-add-recurring>
-        <span class="setting-icon">${icon('plus', 18)}</span>
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">Add recurring entry</span><span class="setting-sub">A bill or income that repeats</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
 
     <p class="settings-section-title">Data</p>
     <div class="list-card">
       <button class="setting-row" type="button" data-export-json>
-        <span class="setting-icon">${icon('download', 18)}</span>
+        <span class="setting-icon setting-icon-blue">${icon('download', 20)}</span>
         <span class="setting-main"><span class="setting-title">Export backup</span><span class="setting-sub">All records as a JSON file</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
-      <label class="setting-row" style="cursor:pointer">
-        <span class="setting-icon">${icon('upload', 18)}</span>
+      <label class="setting-row setting-row-file">
+        <span class="setting-icon setting-icon-blue">${icon('upload', 20)}</span>
         <span class="setting-main"><span class="setting-title">Import backup</span><span class="setting-sub">Merges records by id</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         <input type="file" id="import-file" accept="application/json,.json" class="sr-only" />
       </label>
       <button class="setting-row" type="button" data-export-csv>
-        <span class="setting-icon">${icon('file', 18)}</span>
+        <span class="setting-icon setting-icon-clay">${icon('file', 20)}</span>
         <span class="setting-main"><span class="setting-title">Export CSV</span><span class="setting-sub">For a spreadsheet</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
       <button class="setting-row" type="button" data-clear>
-        <span class="setting-icon" style="color:var(--danger-color)">${icon('trash', 18)}</span>
-        <span class="setting-main"><span class="setting-title" style="color:var(--danger-color)">Delete all data</span><span class="setting-sub">Removes records and settings from this device</span></span>
+        <span class="setting-icon setting-icon-danger">${icon('trash', 20)}</span>
+        <span class="setting-main"><span class="setting-title danger-text">Delete all data</span><span class="setting-sub">Removes records and settings from this device</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
 
     <p class="settings-section-title">Sync (optional)</p>
     <div class="list-card">
-      <div class="setting-row" style="flex-wrap:wrap">
-        <span class="setting-icon">${icon('cloud', 18)}</span>
+      <div class="setting-row setting-row-wrap">
+        <span class="setting-icon setting-icon-mint">${icon('cloud', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">Backup server</span>
           <span class="setting-sub">${pending ? `${pending} change${pending === 1 ? '' : 's'} waiting` : 'All changes saved locally'} · last sync ${lastSync ? escapeHtml(fmtDate(lastSync)) : 'never'}</span>
         </span>
         <button class="btn sm" type="button" data-sync-now>${icon('refresh', 14)} Sync now</button>
       </div>
-      <div class="setting-row" style="display:grid;gap:12px;align-items:stretch">
-        <div class="field" style="width:100%">
+      <div class="setting-row setting-row-form">
+        <div class="field">
           <label class="label" for="api-base">Server URL</label>
           <input class="input" id="api-base" type="url" inputmode="url" placeholder="https://pocketledger.example.workers.dev"
             value="${escapeHtml(settings.api_base)}" autocomplete="off" />
         </div>
-        <div class="field" style="width:100%">
+        <div class="field">
           <label class="label" for="api-token">Access token <span class="field-hint">only if the server sets API_TOKEN</span></label>
           <input class="input" id="api-token" type="password" placeholder="Optional bearer token"
             value="${escapeHtml(settings.api_token)}" autocomplete="off" />
@@ -198,16 +243,22 @@ export async function render(root) {
     <p class="settings-section-title">About</p>
     <div class="list-card">
       <div class="setting-row">
-        <span class="setting-icon">${icon('info', 18)}</span>
+        <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
         <span class="setting-main">
-          <span class="setting-title">PocketLedger 1.0</span>
+          <span class="setting-title">PocketLedger 1.0.5</span>
           <span class="setting-sub">Offline first. No account needed. Data stays in this browser until you sync or export it.</span>
         </span>
       </div>
       <div class="setting-row">
         <span class="setting-main"><span class="setting-sub">Built on the data model of the Budget Planner Android app. Money is kept in ${escapeHtml(currencyInfo(settings.currency).label.toLowerCase())} minor units.</span></span>
       </div>
-    </div>`;
+    </div>
+
+    <p class="settings-foot">PocketLedger · v1.0.5</p>`;
+
+  root.querySelector('[data-back]').addEventListener('click', () => {
+    import('../router.js').then(({ navigate }) => navigate('/'));
+  });
 
   /* Money */
   root.querySelector('[data-income]').addEventListener('click', () => openIncomeSheet(settings.monthly_income_minor, root));
@@ -229,6 +280,14 @@ export async function render(root) {
     button.addEventListener('click', () => {
       saveSettings({ accent: button.dataset.accent });
       applyTheme();
+      render(root);
+    });
+  });
+  root.querySelectorAll('[data-set-skin]').forEach((button) => {
+    button.addEventListener('click', () => {
+      saveSettings({ skin: button.dataset.setSkin });
+      applyTheme();
+      toast(`${SKINS.find((skin) => skin.id === button.dataset.setSkin).label} theme applied.`);
       render(root);
     });
   });

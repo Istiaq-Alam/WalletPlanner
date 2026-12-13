@@ -35,7 +35,7 @@ export async function render(root) {
     root.innerHTML = `
       <div class="onboard">
         <div class="onboard-top">
-          <span class="brand"><span class="brand-mark">${icon('ledger', 22)}</span> PocketLedger</span>
+          <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">PocketLedger</span></span>
           ${index < SLIDES.length - 1 ? '<button class="onboard-skip" type="button" data-skip>Skip</button>' : ''}
         </div>
 
@@ -46,7 +46,7 @@ export async function render(root) {
             <h1>${slide.title}</h1>
             <p>${slide.body}</p>
             ${index === SLIDES.length - 1 ? `
-              <div class="field" style="margin-top:20px;max-width:280px">
+              <div class="field onboard-currency">
                 <label class="label" for="ob-currency">Currency</label>
                 <select class="select" id="ob-currency">
                   ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${item.code} · ${item.label}</option>`).join('')}
@@ -59,10 +59,10 @@ export async function render(root) {
           <div class="dots">
             ${SLIDES.map((_, dot) => `<button class="dot-btn" type="button" data-dot="${dot}" aria-current="${dot === index}" aria-label="Slide ${dot + 1}"><span></span></button>`).join('')}
           </div>
-          <button class="btn primary lg" type="button" data-next style="width:100%">
+          <button class="btn primary lg block" type="button" data-next>
             ${index === SLIDES.length - 1 ? 'Start tracking' : 'Continue'} ${icon('arrowRight', 18)}
           </button>
-          ${index > 0 ? '<button class="btn ghost" type="button" data-back style="width:100%">Back</button>' : '<p class="field-hint" style="text-align:center">No account. No ads. Your data stays yours.</p>'}
+          ${index > 0 ? '<button class="btn ghost block" type="button" data-back>Back</button>' : '<p class="field-hint onboard-note">No account. No ads. Your data stays yours.</p>'}
         </div>
       </div>`;
 

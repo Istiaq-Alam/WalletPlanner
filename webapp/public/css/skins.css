@@ -1,0 +1,620 @@
+/* PocketLedger theme styles.
+   Loaded after theme.css and app.css. A style re-skins the whole shell:
+   surfaces, accent, shape, type, chrome and the photographed page field.
+   Switch it with <html data-skin="brutalist"> (Settings > Appearance).
+   Classic is the mint-emerald design in theme.css and needs no rules here.
+   Built from the reference sheets in css/themes/ and the renders in
+   img/themes/. */
+
+/* Keep tokens stable for every style: --skin-* is what the shell reads. */
+:root {
+  --skin-border-w: 1px;
+  --skin-photo: none;
+  --skin-scrim: transparent;
+  --skin-blur: 0px;
+  --skin-serif-tracking: -0.015em;
+}
+
+/* The photographed page field behind the app. Cards keep a solid or
+   frosted fill, so text never sits straight on the image. */
+:root body {
+  background-image:
+    linear-gradient(var(--skin-scrim), var(--skin-scrim)),
+    var(--skin-photo);
+  background-position: center top;
+  background-size: cover;
+  background-attachment: scroll;
+  background-repeat: no-repeat;
+}
+
+@media (min-width: 992px) {
+  :root body { background-attachment: fixed; }
+}
+
+/* ============================ BRUTALISM ================================
+   Concrete and ink. Off-white paper, pure black rules, no radius, hard
+   offset shadows, grotesque uppercase headings over monospace numbers. */
+
+:root[data-skin='brutalist'] {
+  --skin-border-w: 2px;
+  --skin-photo: url('/img/themes/brutalism-1600.jpg');
+  --skin-scrim: rgba(233, 233, 228, 0.82);
+
+  --bg-primary: #e9e9e4;
+  --bg-sunken: #e0e0d8;
+  --surface-card: #f7f7f2;
+  --surface-elevated: #ffffff;
+  --surface-muted: #e4e4dd;
+
+  --accent-primary: #0a0a0a;
+  --accent-strong: #000000;
+  --accent-bright: #ff2d00;
+  --accent-gradient: linear-gradient(135deg, #1a1a1a 0%, #0a0a0a 60%, #000000 100%);
+  --accent-gradient-expense: linear-gradient(135deg, #ff5a33 0%, #ff2d00 60%, #c22300 100%);
+  --accent-weak: #d8d8d0;
+  --accent-contrast: #ffffff;
+
+  --text-primary: #0a0a0a;
+  --text-secondary: #242424;
+  --text-tertiary: #454545;
+  --text-inactive: #6b6b6b;
+
+  --border-subtle: #0a0a0a;
+  --border-strong: #0a0a0a;
+  --divider: #c9c9c0;
+  --overlay: rgba(10, 10, 10, 0.55);
+
+  --tile-teal: #0a0a0a;
+  --tile-blue: #0a0a0a;
+  --tile-orange: #ff2d00;
+  --tile-coral: #ff2d00;
+  --tile-amber: #0a0a0a;
+  --tile-slate: #0a0a0a;
+  --pill-amber: #e4e4dd;
+
+  --shadow-card: 6px 6px 0 #0a0a0a;
+  --shadow-hero: 8px 8px 0 #0a0a0a;
+  --shadow-fab: 5px 5px 0 #0a0a0a;
+  --shadow-tabbar: 0 -3px 0 #0a0a0a;
+  --shadow-sheet: 0 -8px 0 #0a0a0a;
+  --shadow-raised: 10px 10px 0 #0a0a0a;
+
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-sheet: 0px;
+  --radius-pill: 0px;
+
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+
+  --ring-track: #d8d8d0;
+  --topbar-bg: #e9e9e4;
+  --tabbar-bg: #e9e9e4;
+  --tabbar-solid: #e9e9e4;
+}
+
+:root[data-skin='brutalist'][data-theme='dark'] {
+  --skin-scrim: rgba(18, 18, 16, 0.86);
+
+  --bg-primary: #121210;
+  --bg-sunken: #0b0b0a;
+  --surface-card: #1c1c19;
+  --surface-elevated: #232320;
+  --surface-muted: #242421;
+
+  --accent-primary: #f2f2ea;
+  --accent-strong: #ffffff;
+  --accent-bright: #ff5a33;
+  --accent-gradient: linear-gradient(135deg, #2a2a26 0%, #1a1a17 60%, #101010 100%);
+  --accent-weak: #2c2c28;
+  --accent-contrast: #0a0a0a;
+
+  --text-primary: #f2f2ea;
+  --text-secondary: #c9c9c0;
+  --text-tertiary: #9a9a92;
+  --text-inactive: #7b7b74;
+
+  --border-subtle: #f2f2ea;
+  --border-strong: #f2f2ea;
+  --divider: #3a3a35;
+
+  --pill-amber: #2c2c28;
+
+  --shadow-card: 6px 6px 0 rgba(0, 0, 0, 0.65);
+  --shadow-hero: 8px 8px 0 rgba(0, 0, 0, 0.7);
+  --shadow-fab: 5px 5px 0 rgba(0, 0, 0, 0.7);
+  --shadow-raised: 10px 10px 0 rgba(0, 0, 0, 0.7);
+  --shadow-tabbar: 0 -3px 0 #f2f2ea;
+
+  --ring-track: #2c2c28;
+  --topbar-bg: #121210;
+  --tabbar-bg: #121210;
+  --tabbar-solid: #1c1c19;
+}
+
+:root[data-skin='brutalist'] .hero::after,
+:root[data-skin='brutalist'] .hero-glow { display: none; }
+
+:root[data-skin='brutalist'] .hero {
+  background: #0a0a0a;
+  border: 2px solid #0a0a0a;
+}
+
+:root[data-skin='brutalist'][data-theme='dark'] .hero { border-color: #f2f2ea; }
+
+:root[data-skin='brutalist'] .hero-amount,
+:root[data-skin='brutalist'] .hero-sub-amount,
+:root[data-skin='brutalist'] .tnum,
+:root[data-skin='brutalist'] .month-pill span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: -0.02em;
+}
+
+:root[data-skin='brutalist'] .hero-amount { font-weight: 700; text-transform: uppercase; }
+
+:root[data-skin='brutalist'] .month-pill,
+:root[data-skin='brutalist'] .glass-btn,
+:root[data-skin='brutalist'] .glass-circle {
+  background: transparent;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  border-radius: 0;
+}
+
+:root[data-skin='brutalist'] .card,
+:root[data-skin='brutalist'] .list-card,
+:root[data-skin='brutalist'] .goal-card,
+:root[data-skin='brutalist'] .setting-row {
+  border-width: 2px;
+  border-color: var(--border-subtle);
+}
+
+:root[data-skin='brutalist'] .setting-row { border-bottom-width: 1px; }
+:root[data-skin='brutalist'] .list-card .setting-row:last-child { border-bottom: 0; }
+
+:root[data-skin='brutalist'] .btn,
+:root[data-skin='brutalist'] .pill-action,
+:root[data-skin='brutalist'] .chip,
+:root[data-skin='brutalist'] .pill-btn,
+:root[data-skin='brutalist'] .segmented,
+:root[data-skin='brutalist'] .segmented button,
+:root[data-skin='brutalist'] .select,
+:root[data-skin='brutalist'] .input {
+  border-radius: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 800;
+}
+
+:root[data-skin='brutalist'] .pill-btn,
+:root[data-skin='brutalist'] .chip,
+:root[data-skin='brutalist'] .btn.ghost,
+:root[data-skin='brutalist'] .segmented {
+  border: 1.5px solid var(--border-subtle);
+}
+
+:root[data-skin='brutalist'] .btn.primary,
+:root[data-skin='brutalist'] .fab {
+  border: 2px solid #0a0a0a;
+}
+
+:root[data-skin='brutalist'] .fab {
+  box-shadow: var(--shadow-fab);
+  border-radius: 0;
+}
+
+:root[data-skin='brutalist'] .segmented button[aria-pressed='true'] {
+  box-shadow: 2px 2px 0 #0a0a0a;
+  border: 1.5px solid #0a0a0a;
+}
+
+:root[data-skin='brutalist'][data-theme='dark'] .segmented button[aria-pressed='true'] {
+  box-shadow: 2px 2px 0 #f2f2ea;
+  border-color: #f2f2ea;
+}
+
+:root[data-skin='brutalist'][data-theme='dark'] .btn.primary,
+:root[data-skin='brutalist'][data-theme='dark'] .fab {
+  border-color: #f2f2ea;
+}
+
+:root[data-skin='brutalist'] .section-title,
+:root[data-skin='brutalist'] .settings-section-title,
+:root[data-skin='brutalist'] .settings-head-title,
+:root[data-skin='brutalist'] .card-title,
+:root[data-skin='brutalist'] .strip-title {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+}
+
+:root[data-skin='brutalist'] .settings-section-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.14em;
+}
+
+:root[data-skin='brutalist'] .tile,
+:root[data-skin='brutalist'] .setting-icon,
+:root[data-skin='brutalist'] .avatar,
+:root[data-skin='brutalist'] .skin-thumb,
+:root[data-skin='brutalist'] .coin,
+:root[data-skin='brutalist'] .error-icon {
+  border-radius: 0;
+}
+
+:root[data-skin='brutalist'] .tile { border: 1.5px solid #0a0a0a; }
+:root[data-skin='brutalist'] .tabbar { border-top: 2px solid var(--border-subtle); }
+:root[data-skin='brutalist'] .topbar { border-bottom: 2px solid var(--border-subtle); }
+:root[data-skin='brutalist'] .tab span { text-transform: uppercase; letter-spacing: 0.08em; font-size: 10px; }
+:root[data-skin='brutalist'] .tab.active { color: var(--text-primary); }
+:root[data-skin='brutalist'] .tab.active::after {
+  content: '';
+  width: 22px;
+  height: 3px;
+  background: #ff2d00;
+  margin-top: 2px;
+}
+
+/* ============================ LIQUID GLASS =============================
+   iOS-style frosted glass over a photographed teal render. Capsule
+   controls, floating nav, hairline glossy edges. Light and dark. */
+
+:root[data-skin='liquidglass'] {
+  --skin-photo: url('/img/themes/liquidglass-1600.jpg');
+  --skin-scrim: rgba(224, 244, 250, 0.72);
+
+  --bg-primary: #dff0f7;
+  --bg-sunken: #cfe7f1;
+  --surface-card: rgba(255, 255, 255, 0.66);
+  --surface-elevated: rgba(255, 255, 255, 0.82);
+  --surface-muted: rgba(255, 255, 255, 0.48);
+
+  --accent-primary: #0b8fa8;
+  --accent-strong: #086b7f;
+  --accent-bright: #22d3ee;
+  --accent-gradient: linear-gradient(135deg, #38e0f2 0%, #0f9dbd 52%, #0b6f92 100%);
+  --accent-weak: rgba(34, 211, 238, 0.18);
+  --accent-contrast: #04222b;
+
+  --text-primary: #082b36;
+  --text-secondary: #335a67;
+  --text-tertiary: #5c7f8c;
+  --text-inactive: #7b9aa6;
+
+  --border-subtle: rgba(255, 255, 255, 0.72);
+  --border-strong: rgba(11, 143, 168, 0.38);
+  --divider: rgba(255, 255, 255, 0.55);
+  --overlay: rgba(4, 34, 43, 0.42);
+
+  --tile-teal: #0b8fa8;
+  --tile-blue: #2b7fd0;
+  --tile-orange: #ef7d3a;
+  --tile-coral: #ef5a5a;
+  --tile-amber: #d99a1e;
+  --tile-slate: #2c4d5c;
+  --pill-amber: rgba(255, 255, 255, 0.6);
+
+  --shadow-card: 0 10px 26px rgba(6, 68, 89, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-hero: 0 18px 40px rgba(4, 62, 82, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --shadow-fab: 0 12px 26px rgba(4, 62, 82, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  --shadow-tabbar: 0 -6px 24px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --shadow-sheet: 0 -14px 40px rgba(4, 62, 82, 0.24);
+  --shadow-raised: 0 22px 50px rgba(4, 62, 82, 0.22);
+
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 26px;
+  --radius-sheet: 30px;
+  --radius-pill: 999px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Manrope', sans-serif;
+
+  --ring-track: rgba(255, 255, 255, 0.55);
+  --topbar-bg: rgba(223, 240, 247, 0.7);
+  --tabbar-bg: rgba(255, 255, 255, 0.62);
+  --tabbar-solid: #f2fbfe;
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] {
+  --skin-scrim: rgba(4, 24, 34, 0.66);
+
+  --bg-primary: #06131f;
+  --bg-sunken: #081a28;
+  --surface-card: rgba(255, 255, 255, 0.075);
+  --surface-elevated: rgba(255, 255, 255, 0.11);
+  --surface-muted: rgba(255, 255, 255, 0.055);
+
+  --accent-primary: #4ad9ea;
+  --accent-strong: #86e9f7;
+  --accent-bright: #7ef0fc;
+  --accent-gradient: linear-gradient(135deg, #0f3d4e 0%, #124a5c 46%, #2b2a63 100%);
+  --accent-weak: rgba(34, 211, 238, 0.15);
+  --accent-contrast: #e8f8ff;
+
+  --text-primary: #eefaff;
+  --text-secondary: #bedbe7;
+  --text-tertiary: #97b6c5;
+  --text-inactive: #7e9dac;
+
+  --border-subtle: rgba(255, 255, 255, 0.17);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --divider: rgba(255, 255, 255, 0.10);
+  --overlay: rgba(0, 8, 12, 0.6);
+
+  --tile-teal: #0f9dbd;
+  --tile-blue: #3b8ede;
+  --tile-orange: #e8823a;
+  --tile-coral: #e2646c;
+  --tile-amber: #cf9a2a;
+  --tile-slate: #365a6b;
+  --pill-amber: rgba(255, 255, 255, 0.09);
+
+  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow-hero: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --shadow-fab: 0 12px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-tabbar: 0 -6px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-sheet: 0 -14px 40px rgba(0, 0, 0, 0.55);
+  --shadow-raised: 0 22px 50px rgba(0, 0, 0, 0.5);
+
+  --ring-track: rgba(255, 255, 255, 0.14);
+  --topbar-bg: rgba(6, 19, 31, 0.72);
+  --tabbar-bg: rgba(255, 255, 255, 0.08);
+  --tabbar-solid: #0b1f2c;
+}
+
+/* Frosted panels. The blur is what makes the field read as glass. */
+:root[data-skin='liquidglass'] .card,
+:root[data-skin='liquidglass'] .list-card,
+:root[data-skin='liquidglass'] .goal-card,
+:root[data-skin='liquidglass'] .budget-strip,
+:root[data-skin='liquidglass'] .install-banner,
+:root[data-skin='liquidglass'] .sheet,
+:root[data-skin='liquidglass'] .toast,
+:root[data-skin='liquidglass'] .topbar,
+:root[data-skin='liquidglass'] .tabbar,
+:root[data-skin='liquidglass'] .chips .chip,
+:root[data-skin='liquidglass'] .segmented,
+:root[data-skin='liquidglass'] .pill-btn {
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+:root[data-skin='liquidglass'] .card,
+:root[data-skin='liquidglass'] .list-card,
+:root[data-skin='liquidglass'] .goal-card,
+:root[data-skin='liquidglass'] .budget-strip,
+:root[data-skin='liquidglass'] .install-banner {
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-skin='liquidglass'] .hero {
+  border-radius: 30px;
+  box-shadow: var(--shadow-hero);
+}
+
+:root[data-skin='liquidglass'] .hero::after {
+  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 62%);
+}
+
+:root[data-skin='liquidglass'] .month-pill,
+:root[data-skin='liquidglass'] .glass-btn,
+:root[data-skin='liquidglass'] .glass-circle {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+:root[data-skin='liquidglass'] .tabbar {
+  left: 12px;
+  right: 12px;
+  bottom: calc(10px + var(--safe-bottom));
+  padding-bottom: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 28px;
+  box-shadow: var(--shadow-tabbar);
+}
+
+:root[data-skin='liquidglass'] .tabbar-inner { height: 62px; }
+
+:root[data-skin='liquidglass'] .tabbar .tab-fab-slot .fab { margin-top: -22px; }
+
+:root[data-skin='liquidglass'] .view { padding-bottom: calc(var(--tabbar-h) + 44px); }
+
+:root[data-skin='liquidglass'] .topbar {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .topbar {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+/* ============================ VERTEX ONE ===============================
+   Corporate and technical: cobalt and slate, blueprint grid, monospace
+   figures, a numbered hero over a navy network render. */
+
+:root[data-skin='vertexone'] {
+  --skin-photo: url('/img/themes/vertexone-1600.jpg');
+  --skin-scrim: rgba(243, 245, 249, 0.9);
+
+  --bg-primary: #f3f5f9;
+  --bg-sunken: #e9edf5;
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #eef2f9;
+
+  --accent-primary: #1d47c4;
+  --accent-strong: #16339a;
+  --accent-bright: #3b82d6;
+  --accent-gradient: linear-gradient(135deg, #2456e6 0%, #1d47c4 55%, #0f9d8f 100%);
+  --accent-weak: #e5ecfc;
+  --accent-contrast: #ffffff;
+
+  --text-primary: #16233c;
+  --text-secondary: #4c5f7d;
+  --text-tertiary: #6b7e9b;
+  --text-inactive: #8598b3;
+
+  --border-subtle: #dde4ef;
+  --border-strong: #c2cfe4;
+  --divider: #e8edf6;
+  --overlay: rgba(13, 24, 48, 0.52);
+
+  --tile-teal: #0f9d8f;
+  --tile-blue: #2456e6;
+  --tile-orange: #e0660f;
+  --tile-coral: #d94a4a;
+  --tile-amber: #c98a12;
+  --tile-slate: #2b3c5c;
+  --pill-amber: #fdf3e3;
+
+  --shadow-card: 0 6px 22px rgba(22, 52, 120, 0.10);
+  --shadow-hero: 0 14px 34px rgba(16, 34, 74, 0.34);
+  --shadow-fab: 0 10px 24px rgba(29, 71, 196, 0.38);
+  --shadow-tabbar: 0 -4px 22px rgba(22, 52, 120, 0.10);
+  --shadow-sheet: 0 -12px 40px rgba(16, 34, 74, 0.18);
+  --shadow-raised: 0 18px 44px rgba(16, 34, 74, 0.16);
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-sheet: 10px;
+  --radius-pill: 8px;
+
+  --font-sans: 'Nunito', 'Manrope', 'Segoe UI', sans-serif;
+
+  --ring-track: #e2e8f5;
+  --topbar-bg: rgba(255, 255, 255, 0.95);
+  --tabbar-bg: rgba(255, 255, 255, 0.96);
+  --tabbar-solid: #ffffff;
+}
+
+:root[data-skin='vertexone'][data-theme='dark'] {
+  --skin-scrim: rgba(10, 18, 36, 0.78);
+
+  --bg-primary: #0a1224;
+  --bg-sunken: #080f1e;
+  --surface-card: #121e38;
+  --surface-elevated: #182848;
+  --surface-muted: #182848;
+
+  --accent-primary: #5b82f0;
+  --accent-strong: #3b62d9;
+  --accent-bright: #93b0f7;
+  --accent-gradient: linear-gradient(135deg, #3b62d9 0%, #1d47c4 55%, #0f766e 100%);
+  --accent-weak: rgba(91, 130, 240, 0.14);
+
+  --text-primary: #e2eaf9;
+  --text-secondary: #a3b4d4;
+  --text-tertiary: #8496b8;
+  --text-inactive: #6f83a5;
+
+  --border-subtle: #22345a;
+  --border-strong: #2f4a80;
+  --divider: #1b2b4a;
+  --overlay: rgba(2, 6, 16, 0.66);
+
+  --tile-teal: #14a99a;
+  --tile-blue: #3b62d9;
+  --tile-orange: #d9741a;
+  --tile-coral: #cf5a5a;
+  --tile-amber: #b8860f;
+  --tile-slate: #33456b;
+  --pill-amber: #2a2314;
+
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.42);
+  --shadow-hero: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-fab: 0 10px 26px rgba(0, 0, 0, 0.52);
+  --shadow-tabbar: 0 -4px 22px rgba(0, 0, 0, 0.45);
+  --shadow-sheet: 0 -14px 44px rgba(0, 0, 0, 0.6);
+  --shadow-raised: 0 20px 50px rgba(0, 0, 0, 0.55);
+
+  --ring-track: #22345a;
+  --topbar-bg: rgba(10, 18, 36, 0.92);
+  --tabbar-bg: rgba(18, 30, 56, 0.95);
+  --tabbar-solid: #121e38;
+}
+
+/* Hero: navy blueprint, numbered like a spec sheet. */
+:root[data-skin='vertexone'] .hero {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 34px 34px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 34px 34px,
+    radial-gradient(520px 280px at 92% -10%, rgba(91, 130, 240, 0.42), transparent 60%),
+    linear-gradient(135deg, #12224a, #0a1330);
+  color: #eef3ff;
+}
+
+:root[data-skin='vertexone'] .hero::after {
+  content: '01';
+  display: block;
+  top: 56px;
+  right: 14px;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 96px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  color: transparent;
+  -webkit-text-stroke: 1.5px rgba(147, 176, 247, 0.3);
+  z-index: 0;
+  pointer-events: none;
+}
+
+:root[data-skin='vertexone'] .hero > * { position: relative; z-index: 1; }
+
+:root[data-skin='vertexone'] .hero-amount,
+:root[data-skin='vertexone'] .hero-sub-amount,
+:root[data-skin='vertexone'] .month-pill span,
+:root[data-skin='vertexone'] .strip-sub,
+:root[data-skin='vertexone'] .setting-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: -0.03em;
+}
+
+:root[data-skin='vertexone'] .section-title,
+:root[data-skin='vertexone'] .settings-section-title,
+:root[data-skin='vertexone'] .settings-head-title,
+:root[data-skin='vertexone'] .strip-title {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+:root[data-skin='vertexone'] .card,
+:root[data-skin='vertexone'] .list-card,
+:root[data-skin='vertexone'] .goal-card,
+:root[data-skin='vertexone'] .budget-strip,
+:root[data-skin='vertexone'] .install-banner {
+  border-color: var(--border-strong);
+}
+
+:root[data-skin='vertexone'] .topbar { border-bottom-color: var(--border-strong); }
+:root[data-skin='vertexone'] .topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, #1d47c4, #5b82f0 55%, #0f9d8f);
+}
+
+:root[data-skin='vertexone'] .tab { border-top: 2px solid transparent; padding-top: 4px; }
+:root[data-skin='vertexone'] .tab.active { border-top-color: var(--accent-primary); }
+:root[data-skin='vertexone'] .tile { border-radius: 10px; }
+:root[data-skin='vertexone'] .pill-btn { border-color: var(--border-strong); }
+:root[data-skin='vertexone'] .btn.primary,
+:root[data-skin='vertexone'] .fab {
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(29, 71, 196, 0.3);
+}

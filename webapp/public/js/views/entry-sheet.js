@@ -65,9 +65,9 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           </button>
         </div>
         <div class="sheet-body">
-          <div class="segmented" role="group" aria-label="Transaction type" style="width:100%">
-            <button type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}" style="flex:1">Expense</button>
-            <button type="button" data-type="income" aria-pressed="${selectedType === 'income'}" style="flex:1">Income</button>
+          <div class="segmented segmented-wide" role="group" aria-label="Transaction type">
+            <button class="seg" type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}">Expense</button>
+            <button class="seg" type="button" data-type="income" aria-pressed="${selectedType === 'income'}">Income</button>
           </div>
 
           <div class="amount-box">
@@ -333,7 +333,7 @@ export async function openTransactionDetail(transaction) {
       <div class="sheet-head">
         <div>
           <p class="field-hint">${escapeHtml(fmtDate(transaction.transaction_at, 'long'))}${wallet ? ` · ${escapeHtml(wallet.name)}` : ''}</p>
-          <h2 class="sheet-title" style="font-size:var(--fs-2xl)">${escapeHtml(category?.name || 'Transaction')}</h2>
+          <h2 class="sheet-title sheet-title-lg">${escapeHtml(category?.name || 'Transaction')}</h2>
         </div>
         <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
       </div>
