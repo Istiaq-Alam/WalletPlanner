@@ -2066,3 +2066,311 @@ body.is-onboarding .view {
     transition: none;
   }
 }
+
+/* ------------------------------- Auth view ------------------------------- */
+/* Sign-in screen and account sheet. Same tokens as the rest of the app, so
+   the screen follows every theme, accent and skin. */
+
+.is-auth .topbar,
+.is-auth .tabbar,
+.is-auth #fab {
+  display: none;
+}
+
+.view-auth {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 28px 18px calc(28px + var(--safe-bottom));
+}
+
+.auth-wrap {
+  width: min(430px, 100%);
+  display: grid;
+  gap: 18px;
+}
+
+.auth-brand {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.auth-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+  background: var(--accent-weak);
+  padding: 8px;
+  box-shadow: var(--shadow-card);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.auth-sub {
+  margin: 0;
+  max-width: 30ch;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.auth-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.auth-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+}
+
+.auth-tabs button {
+  min-height: 36px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-tabs button.active {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(17, 24, 21, 0.12);
+}
+
+.auth-card form {
+  display: grid;
+  gap: 14px;
+}
+
+.auth-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--expense-weak);
+  color: var(--expense-color);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--divider);
+}
+
+.auth-accounts {
+  display: grid;
+  gap: 10px;
+}
+
+.auth-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.auth-account:hover {
+  background: var(--surface-muted);
+}
+
+.auth-account-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+  font-weight: 800;
+  font-size: var(--fs-sm);
+}
+
+.auth-account-text {
+  display: grid;
+  min-width: 0;
+}
+
+.auth-account-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-account-mail {
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-account-go {
+  margin-left: auto;
+  color: var(--text-inactive);
+  display: grid;
+}
+
+.auth-foot {
+  margin: 0;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+}
+
+.auth-foot a {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+/* ------------------------------ Account sheet ---------------------------- */
+
+.avatar-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  font: inherit;
+  font-weight: 800;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  box-shadow: var(--shadow-fab);
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px 14px;
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+  font-weight: 800;
+  font-size: var(--fs-md);
+}
+
+.account-name {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.account-mail {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+}
+
+.sheet-label {
+  margin: 6px 0 8px;
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row-btn:hover {
+  border-color: var(--border-subtle);
+}
+
+.row-btn-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.row-btn-main strong {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+
+.row-btn-main small {
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+}
+
+.row-btn.danger .row-btn-main strong {
+  color: var(--danger-color);
+}
+
+.row-btn svg {
+  flex: 0 0 auto;
+  color: var(--text-inactive);
+}

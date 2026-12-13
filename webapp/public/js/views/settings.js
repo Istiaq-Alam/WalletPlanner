@@ -12,7 +12,7 @@ import {
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
-  getAll, outboxCount, getMeta,
+  getAll, outboxCount, getMeta, getActiveAccount,
 } from '../db-offline.js';
 import { syncNow } from '../api.js';
 
@@ -67,6 +67,7 @@ export async function render(root) {
   const pending = await outboxCount();
   const lastSync = await getMeta('last_sync', 0);
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
+  const account = getActiveAccount();
 
   root.className = 'view view-settings';
   root.innerHTML = `
@@ -190,6 +191,33 @@ export async function render(root) {
       </button>
     </div>
 
+    <p class="settings-section-title">Account</p>
+    <div class="list-card">
+      <div class="setting-row">
+        <span class="setting-icon setting-icon-mint">${escapeHtml(((account?.name || account?.email) || '?').trim().charAt(0).toUpperCase())}</span>
+        <span class="setting-main">
+          <span class="setting-title">${escapeHtml(account?.name || 'Signed in')}</span>
+          <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>
+        </span>
+      </div>
+      <a class="setting-row" href="/auth" data-full-reload>
+        <span class="setting-icon setting-icon-blue">${icon('repeat', 20)}</span>
+        <span class="setting-main"><span class="setting-title">Switch account</span><span class="setting-sub">Each account has its own ledger</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>
+      ${account?.role === 'admin' ? `
+      <a class="setting-row" href="/admin" data-full-reload>
+        <span class="setting-icon setting-icon-soft">${icon('grid', 20)}</span>
+        <span class="setting-main"><span class="setting-title">Admin console</span><span class="setting-sub">Users, roles and usage</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>` : ''}
+      <button class="setting-row" type="button" data-signout>
+        <span class="setting-icon setting-icon-danger">${icon('arrowLeft', 20)}</span>
+        <span class="setting-main"><span class="setting-title danger-text">Sign out</span><span class="setting-sub">Keeps this account's entries on this device</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+    </div>
+
     <p class="settings-section-title">Data</p>
     <div class="list-card">
       <button class="setting-row" type="button" data-export-json>
@@ -232,9 +260,8 @@ export async function render(root) {
             value="${escapeHtml(settings.api_base)}" autocomplete="off" />
         </div>
         <div class="field">
-          <label class="label" for="api-token">Access token <span class="field-hint">only if the server sets API_TOKEN</span></label>
-          <input class="input" id="api-token" type="password" placeholder="Optional bearer token"
-            value="${escapeHtml(settings.api_token)}" autocomplete="off" />
+          <span class="label">Session</span>
+          <p class="field-hint">Signed in as ${escapeHtml(account?.email || 'this device')}. Syncing uses your account token.</p>
         </div>
         <button class="btn" type="button" data-save-sync>Save connection</button>
       </div>
@@ -246,7 +273,7 @@ export async function render(root) {
         <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">WalletPlanner 1.0.5</span>
-          <span class="setting-sub">Offline first. No account needed. Data stays in this browser until you sync or export it.</span>
+          <span class="setting-sub">Offline first. Your entries stay in this browser until you sync or export them.</span>
         </span>
       </div>
       <div class="setting-row">
@@ -258,6 +285,12 @@ export async function render(root) {
 
   root.querySelector('[data-back]').addEventListener('click', () => {
     import('../router.js').then(({ navigate }) => navigate('/'));
+  });
+
+  root.querySelector('[data-signout]')?.addEventListener('click', async () => {
+    const { signOut } = await import('./auth.js');
+    await signOut();
+    window.location.replace('/auth');
   });
 
   /* Money */
@@ -329,7 +362,6 @@ export async function render(root) {
   root.querySelector('[data-save-sync]').addEventListener('click', () => {
     saveSettings({
       api_base: root.querySelector('#api-base').value.trim(),
-      api_token: root.querySelector('#api-token').value.trim(),
     });
     toast('Connection saved. Syncing now.');
     syncNow();

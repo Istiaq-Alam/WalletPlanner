@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v18';
+const VERSION = 'wallet-planner-v20';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -21,6 +21,7 @@ const SHELL = [
   '/js/api.js',
   '/js/db-offline.js',
   '/js/store.js',
+  '/js/views/auth.js',
   '/js/views/onboarding.js',
   '/js/views/dashboard.js',
   '/js/views/transactions.js',
@@ -62,10 +63,16 @@ self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
+function isPrivatePath(pathname) {
+  // Admin pages are gated documents, not part of the public shell.
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
 function isStatic(request) {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return false;
   if (url.pathname.startsWith('/api/')) return false;
+  if (isPrivatePath(url.pathname)) return false;
   return ['style', 'script', 'font', 'image', 'manifest'].includes(request.destination)
     || url.pathname === '/' || url.pathname.endsWith('.html')
     || url.pathname === '/manifest.webmanifest';
@@ -116,7 +123,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        if (response.ok) {
+        // Never overwrite the app shell with a private admin document.
+        if (response.ok && !isPrivatePath(url.pathname)) {
           const copy = response.clone();
           caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
         }

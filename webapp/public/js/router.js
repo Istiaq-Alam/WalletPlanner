@@ -4,8 +4,10 @@
  */
 
 import { closeSheet } from './ui.js';
+import { getActiveUserId } from './db-offline.js';
 
 const ROUTES = {
+  '/auth': { view: () => import('./views/auth.js'), title: 'Sign in · WalletPlanner' },
   '/': { view: () => import('./views/dashboard.js'), title: 'WalletPlanner · Home' },
   '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · WalletPlanner' },
   '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · WalletPlanner' },
@@ -39,6 +41,8 @@ export function startRouter() {
     if (!anchor) return;
     if (anchor.target && anchor.target !== '_self') return;
     if (anchor.hasAttribute('download')) return;
+    // Admin pages are real documents served only to admins: leave them alone.
+    if (anchor.closest('[data-full-reload]')) return;
     const href = anchor.getAttribute('href');
     if (!href || !href.startsWith('/') || href.startsWith('//')) return;
     const url = new URL(href, window.location.origin);
@@ -59,6 +63,12 @@ export async function refresh() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const route = ROUTES[path];
   if (!route) return;
+  if (!signedIn()) {
+    if (path === '/auth') return;
+    const { render } = await import('./views/auth.js');
+    await render(document.getElementById('view'));
+    return;
+  }
   if (!onboarded()) {
     const { render } = await import('./views/onboarding.js');
     await render(document.getElementById('view'));
@@ -77,6 +87,18 @@ async function renderRoute(path) {
   main.setAttribute('aria-busy', 'true');
   const token = ++renderToken;
   window.scrollTo({ top: 0 });
+
+  if (!signedIn()) {
+    document.body.classList.remove('is-onboarding');
+    if (path !== '/auth') history.replaceState({}, '', '/auth');
+    current = '/auth';
+    document.title = 'Sign in · WalletPlanner';
+    const { render } = await import('./views/auth.js');
+    if (token !== renderToken) return;
+    await render(main);
+    main.removeAttribute('aria-busy');
+    return;
+  }
 
   if (!onboarded()) {
     document.title = 'Welcome · WalletPlanner';
@@ -118,6 +140,19 @@ async function renderRoute(path) {
 
 function onboarded() {
   return localStorage.getItem('wp_onboarded') === '1';
+}
+
+function signedIn() {
+  return Boolean(getActiveUserId());
+}
+
+/** Redraw whatever route is showing after a session or account change. */
+export function reloadRoute() {
+  if (!signedIn() && window.location.pathname !== '/auth') {
+    window.location.replace('/auth');
+    return;
+  }
+  renderRoute(window.location.pathname.replace(/\/+$/, '') || '/');
 }
 
 function syncTabbar(path) {

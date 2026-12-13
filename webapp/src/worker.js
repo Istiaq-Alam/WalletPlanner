@@ -36,7 +36,18 @@ import {
   signJwt,
   sessionTtlMs,
   publicUser,
+  sessionCookie,
 } from './auth.js';
+
+/** Copy a response and attach the session cookie (clears it when token is ''). */
+function withSessionCookie(request, response, token, maxAgeSeconds) {
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', sessionCookie(token, {
+    maxAgeSeconds,
+    secure: new URL(request.url).protocol === 'https:',
+  }));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 const TABLES = {
   categories: {
@@ -490,7 +501,12 @@ async function handleSignup(request, env) {
 
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
   const session = await issueToken(env, user);
-  return json({ data: { user: publicUser(user), ...session } }, 201);
+  return withSessionCookie(
+    request,
+    json({ data: { user: publicUser(user), ...session } }, 201),
+    session.token,
+    Math.floor((session.expires_at - Date.now()) / 1000),
+  );
 }
 
 async function handleLogin(request, env) {
@@ -511,14 +527,19 @@ async function handleLogin(request, env) {
     return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
   }
   const session = await issueToken(env, user);
-  return json({ data: { user: publicUser(user), ...session } });
+  return withSessionCookie(
+    request,
+    json({ data: { user: publicUser(user), ...session } }),
+    session.token,
+    Math.floor((session.expires_at - Date.now()) / 1000),
+  );
 }
 
 async function handleLogout(request, env, auth) {
   if (auth?.sessionId) {
     await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.sessionId).run();
   }
-  return json({ data: { ok: true } });
+  return withSessionCookie(request, json({ data: { ok: true } }), '', 0);
 }
 
 /* --------------------------------- sync ---------------------------------- */

@@ -126,10 +126,30 @@ export function sessionTtlMs() {
   return SESSION_TTL_MS;
 }
 
+export const SESSION_COOKIE = 'wp_session';
+
 export function bearerToken(request) {
   const header = request.headers.get('authorization') || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
-  return match ? match[1].trim() : '';
+  if (match) return match[1].trim();
+  // The private admin page is a full page load, so it cannot send a header.
+  const cookies = request.headers.get('cookie') || '';
+  const cookie = cookies.match(/(?:^|;\s*)wp_session=([^;]+)/);
+  return cookie ? decodeURIComponent(cookie[1]) : '';
+}
+
+/** Set-Cookie value for the session, shared by the API and the admin page. */
+export function sessionCookie(token, { maxAgeSeconds, secure = true } = {}) {
+  const age = maxAgeSeconds === undefined ? Math.floor(SESSION_TTL_MS / 1000) : maxAgeSeconds;
+  const parts = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${age}`,
+  ];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
 }
 
 /**

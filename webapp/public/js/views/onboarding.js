@@ -11,7 +11,7 @@ import { getSettings, saveSettings as savePrefs } from '../db-offline.js';
 
 const SLIDES = [
   {
-    title: 'Every Rupee & Dollar Accounted For',
+    title: 'Every Taka & Dollar Accounted For',
     body: 'Log an expense in three taps. Amount, category, done. Your balance updates as you type.',
     art: artBalance,
   },
@@ -91,7 +91,7 @@ export async function render(root) {
     next.innerHTML = `${index === SLIDES.length - 1 ? 'Start tracking' : 'Continue'} ${icon('arrowRight', 18)}`;
     second.innerHTML = index > 0
       ? '<button class="btn ghost block" type="button" data-back>Back</button>'
-      : '<p class="field-hint onboard-note">No account. No ads. Your data stays yours.</p>';
+      : '<p class="field-hint onboard-note">No ads. Your data stays yours.</p>';
   };
 
   /** Swap the slide. delta > 0 goes forward (new card enters from the right). */

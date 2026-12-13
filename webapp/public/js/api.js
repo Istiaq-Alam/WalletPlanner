@@ -250,6 +250,10 @@ export function startSyncLoop() {
   });
   setInterval(safeSync, SYNC_INTERVAL_MS);
 
-  outboxCount().then((pending) => emitSync({ state: isOnline() ? 'pending' : 'offline', pending }));
+  // Signed out there is no database to open yet: wait for a sign-in.
+  if (!getActiveUserId()) return;
+  outboxCount()
+    .then((pending) => emitSync({ state: isOnline() ? 'pending' : 'offline', pending }))
+    .catch(() => {});
   syncNow();
 }

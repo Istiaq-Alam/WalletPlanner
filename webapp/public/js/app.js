@@ -3,12 +3,13 @@
  * background sync loop, and keep the topbar honest about offline state.
  */
 
-import { seedDefaults, getSettings, outboxCount, getMeta } from './db-offline.js';
-import { startRouter, refresh, navigate } from './router.js';
+import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, updateDeviceAccount } from './db-offline.js';
+import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow } from './api.js';
 import { toast } from './ui.js';
 import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
+import { openAccountSheet } from './views/auth.js';
 
 async function boot() {
   await seedDefaults();
@@ -17,6 +18,18 @@ async function boot() {
 
   const fab = document.getElementById('fab');
   fab?.addEventListener('click', () => openEntrySheet({ type: 'expense' }));
+
+  paintAccount();
+  document.getElementById('account-btn')?.addEventListener('click', () => openAccountSheet());
+
+  // The Worker rejected the token: keep local rows, ask for the password.
+  window.addEventListener('wp:auth-expired', () => {
+    const account = getActiveAccount();
+    if (account) updateDeviceAccount(account.id, { token: '' });
+    toast('Session expired. Sign in again.', 'error');
+    navigate('/auth');
+  });
+  window.addEventListener('wp:auth-changed', () => reloadRoute());
 
   const chip = document.getElementById('sync-chip');
   chip?.addEventListener('click', async () => {
@@ -69,6 +82,16 @@ async function boot() {
     if (choice.outcome === 'accepted') toast('WalletPlanner installed.');
     installEvent = null;
   });
+}
+
+function paintAccount() {
+  const initial = document.getElementById('account-initial');
+  const button = document.getElementById('account-btn');
+  const account = getActiveAccount();
+  const name = (account?.name || account?.email || '').trim();
+  if (initial) initial.textContent = name ? name.charAt(0).toUpperCase() : 'W';
+  if (button) button.setAttribute('aria-label', name ? `Account: ${name}` : 'Your account');
+  if (!getActiveUserId()) document.getElementById('account-btn')?.setAttribute('hidden', '');
 }
 
 async function paintSyncState() {
