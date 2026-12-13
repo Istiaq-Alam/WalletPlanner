@@ -107,6 +107,7 @@
 .split-pill,
 .tile,
 .month-pill button,
+.export-option,
 .tab {
   transition:
     transform 180ms var(--ease-out),
@@ -124,7 +125,8 @@
     box-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.28);
   }
   .row-btn:hover,
-  .setting-row:hover {
+  .setting-row:hover,
+  .export-option:hover {
     background-color: var(--surface-card);
     border-color: var(--border-subtle);
   }
