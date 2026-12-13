@@ -17,4 +17,4 @@ Task.md
 # Web app
 webapp/node_modules/
 webapp/.wrangler/
-wrangler.jsonc
+webapp/wrangler.jsonc
