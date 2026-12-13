@@ -243,7 +243,7 @@ Weekly entries use `repeat_week_days`, monthly entries `repeat_month_days`.
 
 ### First run
 
-`localStorage.pl_onboarded` gates the app. Until it is `1`, every route renders the
+`localStorage.wp_onboarded` gates the app. Until it is `1`, every route renders the
 three onboarding slides. Finishing sets the flag and the chosen currency.
 
 ---
@@ -1771,7 +1771,7 @@ img, svg { display: block; max-width: 100%; }
     // Apply the saved theme before first paint so there is no flash.
     (function () {
       try {
-        var raw = JSON.parse(localStorage.getItem('pl_settings') || '{}');
+        var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
         var theme = raw.theme || 'auto';
         var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -1882,12 +1882,12 @@ export function isOnline() {
 }
 
 export function apiBase() {
-  return (localStorage.getItem('pl_api_base') || '').replace(/\/+$/, '');
+  return (localStorage.getItem('wp_api_base') || '').replace(/\/+$/, '');
 }
 
 export async function request(path, { method = 'GET', body, form, blob, timeout = 15_000 } = {}) {
   const headers = {};
-  const token = localStorage.getItem('pl_api_token');
+  const token = localStorage.getItem('wp_api_token');
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
   if (form) {
@@ -1925,7 +1925,7 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
 }
 
 function emitSync(detail) {
-  window.dispatchEvent(new CustomEvent('pl:sync', { detail }));
+  window.dispatchEvent(new CustomEvent('wp:sync', { detail }));
 }
 
 async function uploadPendingReceipts(changes) {
@@ -2050,10 +2050,10 @@ export function startSyncLoop() {
   window.addEventListener('online', safeSync);
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
   document.addEventListener('visibilitychange', safeSync);
-  window.addEventListener('pl:changed', () => { syncNow(); });
+  window.addEventListener('wp:changed', () => { syncNow(); });
   // Queued changes that could not go up (offline, server down) retry sooner
   // than the regular interval.
-  window.addEventListener('pl:sync', (event) => {
+  window.addEventListener('wp:sync', (event) => {
     if (!event.detail?.pending || !isOnline()) return;
     clearTimeout(retryTimer);
     retryTimer = setTimeout(safeSync, RETRY_DELAY_MS);
@@ -2101,8 +2101,8 @@ async function boot() {
     else if (!result.skipped) toast(`Sync failed. ${result.error}`, 'error');
   });
 
-  window.addEventListener('pl:changed', () => refresh());
-  window.addEventListener('pl:sync', paintSyncState);
+  window.addEventListener('wp:changed', () => refresh());
+  window.addEventListener('wp:sync', paintSyncState);
 
   window.addEventListener('online', () => {
     paintSyncState();
@@ -2128,9 +2128,9 @@ async function boot() {
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     installEvent = event;
-    document.dispatchEvent(new CustomEvent('pl:installable', { detail: event }));
+    document.dispatchEvent(new CustomEvent('wp:installable', { detail: event }));
   });
-  document.addEventListener('pl:install-request', async () => {
+  document.addEventListener('wp:install-request', async () => {
     if (!installEvent) {
       toast('Use your browser menu to add WalletPlanner to the home screen.');
       return;
@@ -2428,7 +2428,7 @@ export const DEFAULT_SETTINGS = {
 
 export function getSettings() {
   try {
-    const raw = JSON.parse(localStorage.getItem('pl_settings') || '{}');
+    const raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
     return { ...DEFAULT_SETTINGS, ...raw };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -2437,9 +2437,9 @@ export function getSettings() {
 
 export function saveSettings(patch) {
   const next = { ...getSettings(), ...patch };
-  localStorage.setItem('pl_settings', JSON.stringify(next));
-  if ('api_token' in patch) localStorage.setItem('pl_api_token', patch.api_token || '');
-  if ('api_base' in patch) localStorage.setItem('pl_api_base', patch.api_base || '');
+  localStorage.setItem('wp_settings', JSON.stringify(next));
+  if ('api_token' in patch) localStorage.setItem('wp_api_token', patch.api_token || '');
+  if ('api_base' in patch) localStorage.setItem('wp_api_base', patch.api_base || '');
   return next;
 }
 
@@ -2576,7 +2576,7 @@ async function renderRoute(path) {
 }
 
 function onboarded() {
-  return localStorage.getItem('pl_onboarded') === '1';
+  return localStorage.getItem('wp_onboarded') === '1';
 }
 
 function syncTabbar(path) {
@@ -3519,7 +3519,7 @@ export async function render(root) {
   root.querySelector('[data-delete-overall]')?.addEventListener('click', async () => {
     if (!overallRow) return;
     await softDeleteRow('budgets', overallRow.id);
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     toast('Month budget removed.');
     render(root);
   });
@@ -3587,7 +3587,7 @@ function openOverallSheet(existing, root) {
             year: month.year,
             is_every_month: toggle.getAttribute('aria-checked') === 'true' ? 1 : 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Month budget saved.');
           render(root);
@@ -3649,7 +3649,7 @@ function openCategorySheet({ row, categories = [], root }) {
             month: month.month,
             year: month.year,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Category cap saved.');
           render(root);
@@ -3660,7 +3660,7 @@ function openCategorySheet({ row, categories = [], root }) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('budget_details', row.detail.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Category cap removed.');
         render(root);
@@ -3702,7 +3702,7 @@ export async function render(root) {
   const recent = monthTx.slice(0, 6);
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
-  const install = !localStorage.getItem('pl_install_dismissed') && window.__plInstallPrompt;
+  const install = !localStorage.getItem('wp_install_dismissed') && window.__wpInstallPrompt;
   const firstRun = data.transactions.length === 0;
 
   const safeTone = safe.plan === 0 ? '' : safe.over ? 'bad' : safe.percent > 85 ? 'warn' : '';
@@ -3881,15 +3881,15 @@ export async function render(root) {
     });
   });
   root.querySelector('[data-install]')?.addEventListener('click', async () => {
-    const prompt = window.__plInstallPrompt;
+    const prompt = window.__wpInstallPrompt;
     if (!prompt) return;
     prompt.prompt();
     await prompt.userChoice;
-    window.__plInstallPrompt = null;
+    window.__wpInstallPrompt = null;
     render(root);
   });
   root.querySelector('[data-install-dismiss]')?.addEventListener('click', () => {
-    localStorage.setItem('pl_install_dismissed', '1');
+    localStorage.setItem('wp_install_dismissed', '1');
     render(root);
   });
 }
@@ -4223,7 +4223,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
               is_pending: 0,
             };
             await putRow('transactions', row);
-            window.dispatchEvent(new Event('pl:changed'));
+            window.dispatchEvent(new Event('wp:changed'));
             close();
             toast(transaction ? 'Transaction updated.' : 'Transaction added.');
             resolve(row);
@@ -4245,7 +4245,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           if (!ok) return;
           await softDeleteRow('transactions', transaction.id);
           if (transaction.receipt_key) await deleteReceipt(transaction.receipt_key);
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Deleted. The totals are updated.');
           resolve(null);
@@ -4430,9 +4430,9 @@ export async function render(root) {
   const finish = async () => {
     const currency = root.querySelector('#ob-currency')?.value;
     if (currency) savePrefs({ currency, locale: currencyInfo(currency).locale });
-    localStorage.setItem('pl_onboarded', '1');
+    localStorage.setItem('wp_onboarded', '1');
     document.body.classList.remove('is-onboarding');
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     const { navigate } = await import('../router.js');
     navigate('/', { replace: true });
   };
@@ -4900,7 +4900,7 @@ function openWalletSheet(wallet, walletCount, root) {
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
             color_hex: wallet?.color_hex || '#0f6f5c',
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Wallet saved.');
           render(root);
@@ -4911,7 +4911,7 @@ function openWalletSheet(wallet, walletCount, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('wallets', wallet.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Wallet deleted. Its transactions stay in the ledger.');
         render(root);
@@ -4994,7 +4994,7 @@ function openCategorySheet(category, root) {
             icon_key: iconKey,
             is_default: category?.is_default || 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Category saved.');
           render(root);
@@ -5005,7 +5005,7 @@ function openCategorySheet(category, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('categories', category.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Category removed. Past entries keep their totals.');
         render(root);
@@ -5089,7 +5089,7 @@ function openRecurringSheet(existing, data, root) {
             repeat_interval: existing?.repeat_interval || 1,
             repeat_week_days: existing?.repeat_week_days || '',
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Recurring entry saved.');
           render(root);
@@ -5100,7 +5100,7 @@ function openRecurringSheet(existing, data, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('recurring_transactions', existing.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Recurring entry removed.');
         render(root);
@@ -5160,7 +5160,7 @@ async function importJson(event, root) {
       return;
     }
     await importAll(parsed);
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     toast('Backup merged. Your ledger is up to date.');
     render(root);
   } catch {
@@ -5185,10 +5185,10 @@ async function clearData(root) {
     request.onerror = resolve;
     request.onblocked = resolve;
   });
-  localStorage.removeItem('pl_settings');
-  localStorage.removeItem('pl_api_token');
-  localStorage.removeItem('pl_api_base');
-  localStorage.removeItem('pl_onboarded');
+  localStorage.removeItem('wp_settings');
+  localStorage.removeItem('wp_api_token');
+  localStorage.removeItem('wp_api_base');
+  localStorage.removeItem('wp_onboarded');
   toast('All local data deleted.');
   setTimeout(() => window.location.assign('/?reset=1'), 600);
 }

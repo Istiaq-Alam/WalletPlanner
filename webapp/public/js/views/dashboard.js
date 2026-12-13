@@ -16,7 +16,7 @@ import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 
 let month = currentMonth();
-const HIDE_KEY = 'pl_hide_balance';
+const HIDE_KEY = 'wp_hide_balance';
 
 export async function render(root) {
   const data = await loadAll();
@@ -32,7 +32,7 @@ export async function render(root) {
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
   const hidden = localStorage.getItem(HIDE_KEY) === '1';
-  const install = !localStorage.getItem('pl_install_dismissed') && window.__plInstallPrompt;
+  const install = !localStorage.getItem('wp_install_dismissed') && window.__wpInstallPrompt;
   const firstRun = data.transactions.length === 0;
   const total = totalBalance(data);
   const symbol = currencySymbol();
@@ -224,15 +224,15 @@ function wire(root, data) {
     });
   });
   root.querySelector('[data-install]')?.addEventListener('click', async () => {
-    const prompt = window.__plInstallPrompt;
+    const prompt = window.__wpInstallPrompt;
     if (!prompt) return;
     prompt.prompt();
     await prompt.userChoice;
-    window.__plInstallPrompt = null;
+    window.__wpInstallPrompt = null;
     render(root);
   });
   root.querySelector('[data-install-dismiss]')?.addEventListener('click', () => {
-    localStorage.setItem('pl_install_dismissed', '1');
+    localStorage.setItem('wp_install_dismissed', '1');
     render(root);
   });
 }
@@ -302,7 +302,7 @@ function openGoalSheet({ item, root }) {
             color_key: goal?.color_key || 'teal',
             is_completed: saved >= target ? 1 : 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Goal saved.');
           render(root);
@@ -313,7 +313,7 @@ function openGoalSheet({ item, root }) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('goals', goal.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Goal removed.');
         render(root);
@@ -368,7 +368,7 @@ function openFundSheet({ item, root }) {
             saved_amount_minor: nextSaved,
             is_completed: nextSaved >= target ? 1 : 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Funds added.');
           render(root);

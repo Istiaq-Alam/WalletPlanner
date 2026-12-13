@@ -30,8 +30,8 @@ async function boot() {
     else if (!result.skipped) toast(`Sync failed. ${result.error}`, 'error');
   });
 
-  window.addEventListener('pl:changed', () => refresh());
-  window.addEventListener('pl:sync', paintSyncState);
+  window.addEventListener('wp:changed', () => refresh());
+  window.addEventListener('wp:sync', paintSyncState);
 
   window.addEventListener('online', () => {
     paintSyncState();
@@ -57,9 +57,9 @@ async function boot() {
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     installEvent = event;
-    document.dispatchEvent(new CustomEvent('pl:installable', { detail: event }));
+    document.dispatchEvent(new CustomEvent('wp:installable', { detail: event }));
   });
-  document.addEventListener('pl:install-request', async () => {
+  document.addEventListener('wp:install-request', async () => {
     if (!installEvent) {
       toast('Use your browser menu to add WalletPlanner to the home screen.');
       return;

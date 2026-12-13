@@ -134,9 +134,9 @@ export async function render(root) {
   const finish = async () => {
     const currency = root.querySelector('#ob-currency')?.value;
     if (currency) savePrefs({ currency, locale: currencyInfo(currency).locale });
-    localStorage.setItem('pl_onboarded', '1');
+    localStorage.setItem('wp_onboarded', '1');
     document.body.classList.remove('is-onboarding');
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     const { navigate } = await import('../router.js');
     navigate('/', { replace: true });
   };

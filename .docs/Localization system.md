@@ -16,9 +16,9 @@ Create a clean, scalable localization architecture ready for future languages:
        { code: 'bn', name: 'Bengali', nativeName: 'বাংলা', dir: 'ltr', numberLocale: 'bn-BD' },
      ];
      ```
-   - Read and persist the active language in `pl_settings.lang` (`getSettings().lang || 'en'`).
+   - Read and persist the active language in `wp_settings.lang` (`getSettings().lang || 'en'`).
    - Implement `setLanguage(code)`:
-     - Validates `code` against `SUPPORTED_LANGUAGES`, saves `{ lang: code }` via `saveSettings()`, updates `document.documentElement.lang = code` and `document.documentElement.dir = langMeta.dir`, translates static shell elements via `applyTranslations(document)`, dispatches `window.dispatchEvent(new CustomEvent('pl:lang-changed', { detail: { lang: code } }))`, and refreshes the active route (`refresh()`).
+     - Validates `code` against `SUPPORTED_LANGUAGES`, saves `{ lang: code }` via `saveSettings()`, updates `document.documentElement.lang = code` and `document.documentElement.dir = langMeta.dir`, translates static shell elements via `applyTranslations(document)`, dispatches `window.dispatchEvent(new CustomEvent('wp:lang-changed', { detail: { lang: code } }))`, and refreshes the active route (`refresh()`).
    - Implement `t(key, params = {})`:
      - Resolves dot-separated keys (e.g., `t('dashboard.yourBalance')`, `t('budgets.leftToSpend')`) from the active language dictionary (`en` or `bn`), automatically falling back to `en` if a key is missing, and interpolating `{variable}` placeholders (converting numbers to localized digits when `lang === 'bn'`).
    - Implement `localizeDigits(value)` & `normalizeDigits(input)`:
@@ -56,9 +56,9 @@ Update `public/js/ui.js` so formatting respects the active language (`getSetting
 
 ### STEP 3: Typography & Zero-Flash Boot (`public/index.html` & `public/css/theme.css`)
 1. **Prevent Flash of Untranslated Text (`public/index.html`):**
-   - In the inline `<head>` boot script that reads `localStorage.pl_settings`, immediately set `document.documentElement.lang = raw.lang || 'en';`.
+   - In the inline `<head>` boot script that reads `localStorage.wp_settings`, immediately set `document.documentElement.lang = raw.lang || 'en';`.
    - Add `data-i18n`, `data-i18n-aria`, and `data-i18n-placeholder` attributes to static shell elements in `public/index.html` (topbar buttons, bottom navigation tab labels `Home`, `Budget`, `Insights`, `Activity`, FAB `aria-label`, skip link).
-   - Call `applyTranslations(document)` on startup in `public/js/app.js` and whenever `pl:lang-changed` fires.
+   - Call `applyTranslations(document)` on startup in `public/js/app.js` and whenever `wp:lang-changed` fires.
 2. **Crisp Bangla Typography (`public/css/theme.css`):**
    - Include `'Hind Siliguri'` (via Google Fonts `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap">`) alongside `'Manrope'` and system Bengali fallbacks (`'Noto Sans Bengali', 'SolaimanLipi', 'Kalpurush', sans-serif`) in `--font-sans`.
    - Add `[lang='bn']` typographic adjustments (`--lh-body: 1.58; --lh-tight: 1.25;`) so Bengali matras and vowel signs never clip inside buttons, pills, or headings.

@@ -446,7 +446,7 @@ function openWalletSheet(wallet, walletCount, root) {
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
             color_hex: wallet?.color_hex || '#0f6f5c',
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Wallet saved.');
           render(root);
@@ -457,7 +457,7 @@ function openWalletSheet(wallet, walletCount, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('wallets', wallet.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Wallet deleted. Its transactions stay in the ledger.');
         render(root);
@@ -540,7 +540,7 @@ function openCategorySheet(category, root) {
             icon_key: iconKey,
             is_default: category?.is_default || 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Category saved.');
           render(root);
@@ -551,7 +551,7 @@ function openCategorySheet(category, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('categories', category.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Category removed. Past entries keep their totals.');
         render(root);
@@ -635,7 +635,7 @@ function openRecurringSheet(existing, data, root) {
             repeat_interval: existing?.repeat_interval || 1,
             repeat_week_days: existing?.repeat_week_days || '',
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Recurring entry saved.');
           render(root);
@@ -646,7 +646,7 @@ function openRecurringSheet(existing, data, root) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('recurring_transactions', existing.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Recurring entry removed.');
         render(root);
@@ -706,7 +706,7 @@ async function importJson(event, root) {
       return;
     }
     await importAll(parsed);
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     toast('Backup merged. Your ledger is up to date.');
     render(root);
   } catch {
@@ -731,10 +731,10 @@ async function clearData(root) {
     request.onerror = resolve;
     request.onblocked = resolve;
   });
-  localStorage.removeItem('pl_settings');
-  localStorage.removeItem('pl_api_token');
-  localStorage.removeItem('pl_api_base');
-  localStorage.removeItem('pl_onboarded');
+  localStorage.removeItem('wp_settings');
+  localStorage.removeItem('wp_api_token');
+  localStorage.removeItem('wp_api_base');
+  localStorage.removeItem('wp_onboarded');
   toast('All local data deleted.');
   setTimeout(() => window.location.assign('/?reset=1'), 600);
 }

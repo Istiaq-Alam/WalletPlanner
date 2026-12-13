@@ -272,7 +272,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
               is_pending: 0,
             };
             await putRow('transactions', row);
-            window.dispatchEvent(new Event('pl:changed'));
+            window.dispatchEvent(new Event('wp:changed'));
             close();
             toast(transaction ? 'Transaction updated.' : 'Transaction added.');
             resolve(row);
@@ -294,7 +294,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           if (!ok) return;
           await softDeleteRow('transactions', transaction.id);
           if (transaction.receipt_key) await deleteReceipt(transaction.receipt_key);
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Deleted. The totals are updated.');
           resolve(null);

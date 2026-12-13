@@ -27,12 +27,12 @@ export function isOnline() {
 }
 
 export function apiBase() {
-  return (localStorage.getItem('pl_api_base') || '').replace(/\/+$/, '');
+  return (localStorage.getItem('wp_api_base') || '').replace(/\/+$/, '');
 }
 
 export async function request(path, { method = 'GET', body, form, blob, timeout = 15_000 } = {}) {
   const headers = {};
-  const token = localStorage.getItem('pl_api_token');
+  const token = localStorage.getItem('wp_api_token');
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
   if (form) {
@@ -70,7 +70,7 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
 }
 
 function emitSync(detail) {
-  window.dispatchEvent(new CustomEvent('pl:sync', { detail }));
+  window.dispatchEvent(new CustomEvent('wp:sync', { detail }));
 }
 
 async function uploadPendingReceipts(changes) {
@@ -195,10 +195,10 @@ export function startSyncLoop() {
   window.addEventListener('online', safeSync);
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
   document.addEventListener('visibilitychange', safeSync);
-  window.addEventListener('pl:changed', () => { syncNow(); });
+  window.addEventListener('wp:changed', () => { syncNow(); });
   // Queued changes that could not go up (offline, server down) retry sooner
   // than the regular interval.
-  window.addEventListener('pl:sync', (event) => {
+  window.addEventListener('wp:sync', (event) => {
     if (!event.detail?.pending || !isOnline()) return;
     clearTimeout(retryTimer);
     retryTimer = setTimeout(safeSync, RETRY_DELAY_MS);

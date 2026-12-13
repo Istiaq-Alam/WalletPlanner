@@ -29,7 +29,7 @@
     // Apply the saved theme before first paint so there is no flash.
     (function () {
       try {
-        var raw = JSON.parse(localStorage.getItem('pl_settings') || '{}');
+        var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
         var theme = raw.theme || 'auto';
         var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';

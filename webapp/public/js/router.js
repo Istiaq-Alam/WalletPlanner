@@ -117,7 +117,7 @@ async function renderRoute(path) {
 }
 
 function onboarded() {
-  return localStorage.getItem('pl_onboarded') === '1';
+  return localStorage.getItem('wp_onboarded') === '1';
 }
 
 function syncTabbar(path) {

@@ -237,7 +237,7 @@ export const DEFAULT_SETTINGS = {
 
 export function getSettings() {
   try {
-    const raw = JSON.parse(localStorage.getItem('pl_settings') || '{}');
+    const raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
     return { ...DEFAULT_SETTINGS, ...raw };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -246,9 +246,9 @@ export function getSettings() {
 
 export function saveSettings(patch) {
   const next = { ...getSettings(), ...patch };
-  localStorage.setItem('pl_settings', JSON.stringify(next));
-  if ('api_token' in patch) localStorage.setItem('pl_api_token', patch.api_token || '');
-  if ('api_base' in patch) localStorage.setItem('pl_api_base', patch.api_base || '');
+  localStorage.setItem('wp_settings', JSON.stringify(next));
+  if ('api_token' in patch) localStorage.setItem('wp_api_token', patch.api_token || '');
+  if ('api_base' in patch) localStorage.setItem('wp_api_base', patch.api_base || '');
   return next;
 }
 

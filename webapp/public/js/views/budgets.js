@@ -122,7 +122,7 @@ function wire(root, ctx) {
   root.querySelector('[data-delete-overall]')?.addEventListener('click', async () => {
     if (!overallRow) return;
     await softDeleteRow('budgets', overallRow.id);
-    window.dispatchEvent(new Event('pl:changed'));
+    window.dispatchEvent(new Event('wp:changed'));
     toast('Month budget removed.');
     render(root);
   });
@@ -233,7 +233,7 @@ function openOverallSheet(existing, root) {
             year: month.year,
             is_every_month: toggle.getAttribute('aria-checked') === 'true' ? 1 : 0,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Month budget saved.');
           render(root);
@@ -296,7 +296,7 @@ function openCategorySheet({ row, categories = [], root }) {
             month: month.month,
             year: month.year,
           });
-          window.dispatchEvent(new Event('pl:changed'));
+          window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast('Category cap saved.');
           render(root);
@@ -307,7 +307,7 @@ function openCategorySheet({ row, categories = [], root }) {
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('budget_details', row.detail.id);
-        window.dispatchEvent(new Event('pl:changed'));
+        window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
         toast('Category cap removed.');
         render(root);

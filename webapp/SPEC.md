@@ -154,7 +154,7 @@ Weekly entries use `repeat_week_days`, monthly entries `repeat_month_days`.
 
 ### First run
 
-`localStorage.pl_onboarded` gates the app. Until it is `1`, every route renders the
+`localStorage.wp_onboarded` gates the app. Until it is `1`, every route renders the
 three onboarding slides. Finishing sets the flag and the chosen currency.
 
 ---
