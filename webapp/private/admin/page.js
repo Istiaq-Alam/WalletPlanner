@@ -21,6 +21,7 @@ export function renderAdminPage({ user, path }) {
   <link rel="icon" href="/icons/favicon.png" type="image/png" />
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/app.css" />
+  <link rel="stylesheet" href="/css/skins.css" />
   <script>
     (function () {
       try {
@@ -29,6 +30,7 @@ export function renderAdminPage({ user, path }) {
         var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.dataset.accent = raw.accent || 'teal';
+        document.documentElement.dataset.skin = raw.skin || 'classic';
       } catch (e) { /* defaults are fine */ }
     })();
   </script>
@@ -45,6 +47,14 @@ export function renderAdminPage({ user, path }) {
       padding: 4px 9px; border-radius: 999px; background: var(--accent-weak); color: var(--accent-strong);
     }
     .admin-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .mail-tag {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
+      padding: 4px 9px; border-radius: 999px; background: var(--surface-muted); color: var(--text-secondary);
+    }
+    .mail-tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .mail-tag[data-state='ok'] { background: var(--income-weak); color: var(--income-color); }
+    .mail-tag[data-state='bad'] { background: var(--expense-weak); color: var(--expense-color); }
+    @media (max-width: 640px) { .mail-tag { display: none; } }
     .admin-who { font-size: 13px; color: var(--text-secondary); }
     @media (max-width: 640px) { .admin-who { display: none; } }
 
@@ -129,6 +139,18 @@ export function renderAdminPage({ user, path }) {
     @media (max-width: 560px) { .mail-fact { grid-template-columns: 1fr; gap: 2px; } }
     .mail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .mail-note { font-size: 12px; color: var(--text-tertiary); }
+    .sheet .mail-wrap { padding: 0; }
+    .set-block { display: grid; gap: 12px; }
+    .sheet .set-block { padding-bottom: 4px; border-bottom: 1px solid var(--border-subtle); }
+    .sheet .set-block:last-child { border-bottom: 0; }
+    .set-row .label { display: block; }
+    .sheet .segmented { display: flex; flex-wrap: wrap; }
+    .sheet .segmented button { flex: 1 1 auto; }
+    .set-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .set-head h3 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
+    .set-form { display: grid; gap: 12px; }
+    .set-row { display: grid; gap: 8px; }
+    .sheet-note { margin: 0; font-size: 13px; color: var(--text-secondary); }
     .mail-error {
       font-size: 12px; color: var(--expense-color); background: var(--expense-weak);
       border-radius: 10px; padding: 9px 11px; overflow-wrap: anywhere;
@@ -157,8 +179,12 @@ export function renderAdminPage({ user, path }) {
       <span class="brand-name">WalletPlanner</span>
     </a>
     <span class="admin-tag">Admin</span>
+    <span class="mail-tag" id="mail-tag" data-state="unknown" title="Gmail API connection">Gmail …</span>
     <div class="admin-nav">
       <span class="admin-who">${escapeHtml(user.email || '')}</span>
+      <button class="pill-btn pill-neutral pressable" type="button" id="admin-settings" aria-label="Admin settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+      </button>
       <a class="btn sm" href="/">Open app</a>
     </div>
   </header>
@@ -276,8 +302,29 @@ export function renderAdminPage({ user, path }) {
       </a>\`;
     }
 
-    function mailPanel(mail) {
-      if (!mail) return '';
+    // Small tag in the header: is Gmail sending ready right now?
+    function paintMailTag(mail) {
+      const tag = document.getElementById('mail-tag');
+      if (!tag) return;
+      if (!mail) {
+        tag.dataset.state = 'unknown';
+        tag.textContent = 'Gmail unknown';
+        tag.title = 'Could not read the mail status.';
+        return;
+      }
+      const healthy = mail.status === 'ok' && mail.has_token;
+      const state = !mail.has_token ? 'bad' : healthy ? 'ok' : 'bad';
+      const text = !mail.has_token ? 'Gmail not connected'
+        : healthy ? 'Gmail connected'
+        : 'Gmail token bad';
+      tag.dataset.state = state;
+      tag.textContent = text;
+      tag.title = (text + '. ' + (mail.account_email || mail.support_email || '')).trim()
+        + (mail.last_error ? ' Last error: ' + mail.last_error : '');
+    }
+
+    function mailSection(mail) {
+      if (!mail) return '<p class="sheet-note">Could not read the mail status.</p>';
       const healthy = mail.status === 'ok' && mail.has_token;
       const label = !mail.has_token ? 'no token'
         : mail.status === 'invalid' ? 'needs reconnect'
@@ -286,10 +333,10 @@ export function renderAdminPage({ user, path }) {
         : mail.source === 'secret' ? 'Deployment secret GMAIL_REFRESH_TOKEN'
         : 'Nothing connected yet';
 
-      return \`<section class="panel">
-        <div class="panel-head">
-          <h2>Mail sending</h2>
-          <span class="count"><span class="pill \${healthy ? 'pill-on' : 'pill-off'}">\${escapeHtml(label)}</span></span>
+      return \`<div class="set-block">
+        <div class="set-head">
+          <h3>Mail sending</h3>
+          <span class="pill \${healthy ? 'pill-on' : 'pill-off'}">\${escapeHtml(label)}</span>
         </div>
         <div class="mail-wrap">
           <p>Account codes and password resets go out through the Gmail API. If the token stops working, connect the Google account again here. No redeploy needed.</p>
@@ -306,8 +353,8 @@ export function renderAdminPage({ user, path }) {
           </div>
           <p class="mail-note">Add this redirect URI to the Google OAuth client before you connect:</p>
           <div class="code-line">\${escapeHtml(mail.redirect_uri || '')}</div>
-        </div>
-      </section>\`;
+                </div>
+      </div>\`;
     }
 
     function wireMailButtons(mail) {
@@ -337,12 +384,153 @@ export function renderAdminPage({ user, path }) {
       });
     }
 
+    const SKIN_CHOICES = [
+      { id: 'classic', label: 'Classic' },
+      { id: 'brutalist', label: 'Brutalism' },
+      { id: 'liquidglass', label: 'Glass' },
+      { id: 'vertexone', label: 'Vertex' },
+    ];
+    const ACCENT_CHOICES = [
+      { id: 'teal', label: 'Teal', color: '#0f6f5c' },
+      { id: 'blue', label: 'Blue', color: '#1c5fa8' },
+      { id: 'clay', label: 'Clay', color: '#a1502f' },
+      { id: 'plum', label: 'Plum', color: '#6d4a7c' },
+    ];
+
+    // Same keys and rules as the app (db-offline.js saveSettings, settings.js applyTheme).
+    function readSettings() {
+      try { return JSON.parse(localStorage.getItem('wp_settings') || '{}'); } catch { return {}; }
+    }
+    function saveLocalSettings(patch) {
+      const next = { ...readSettings(), ...patch };
+      localStorage.setItem('wp_settings', JSON.stringify(next));
+      applyLocalTheme(next);
+    }
+    function applyLocalTheme(settings) {
+      const dark = settings.theme === 'dark'
+        || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.documentElement.dataset.accent = settings.accent || 'teal';
+      document.documentElement.dataset.skin = settings.skin || 'classic';
+    }
+
+    function appearanceSection() {
+      const s = readSettings();
+      const skin = s.skin || 'classic';
+      return \`<div class="set-block" id="admin-appearance">
+        <div class="set-head"><h3>Appearance</h3></div>
+        <div class="set-row">
+          <span class="label">Theme mode</span>
+          <div class="segmented" role="group" aria-label="Theme mode">
+            \${['auto', 'light', 'dark'].map((v) => \`<button type="button" data-admin-theme="\${v}" aria-pressed="\${(s.theme || 'auto') === v}">\${v[0].toUpperCase()}\${v.slice(1)}</button>\`).join('')}
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="label">Theme style</span>
+          <div class="segmented" role="group" aria-label="Theme style">
+            \${SKIN_CHOICES.map((k) => \`<button type="button" data-admin-skin="\${k.id}" aria-pressed="\${skin === k.id}">\${k.label}</button>\`).join('')}
+          </div>
+        </div>
+        \${skin === 'classic' ? \`<div class="set-row">
+          <span class="label">Accent</span>
+          <div class="swatches" role="group" aria-label="Accent colour">
+            \${ACCENT_CHOICES.map((a) => \`<button class="swatch" type="button" data-admin-accent="\${a.id}" style="background:\${a.color}" aria-label="\${a.label}" aria-pressed="\${(s.accent || 'teal') === a.id}"></button>\`).join('')}
+          </div>
+        </div>\` : ''}
+      </div>\`;
+    }
+
+    function passwordSection() {
+      return \`<div class="set-block">
+        <div class="set-head"><h3>Admin password</h3></div>
+        <form class="set-form" id="admin-pass-form" autocomplete="off">
+          <label class="field"><span class="label">Current password</span>
+            <input class="input" name="current" type="password" autocomplete="current-password" required /></label>
+          <label class="field"><span class="label">New password</span>
+            <input class="input" name="next" type="password" autocomplete="new-password" minlength="8" required /></label>
+          <label class="field"><span class="label">Repeat new password</span>
+            <input class="input" name="repeat" type="password" autocomplete="new-password" minlength="8" required /></label>
+          <div class="mail-actions"><button class="btn primary sm" type="submit">Change password</button></div>
+        </form>
+      </div>\`;
+    }
+
+    async function openAdminSettings() {
+      if (document.getElementById('admin-sheet')) return;
+      const backdrop = document.createElement('div');
+      backdrop.className = 'sheet-backdrop';
+      backdrop.id = 'admin-sheet';
+      backdrop.innerHTML = \`<div class="sheet" role="dialog" aria-modal="true" aria-label="Admin settings">
+        <div class="sheet-head"><h2 class="sheet-title">Admin settings</h2></div>
+        <div class="sheet-body" id="admin-sheet-body"><div class="empty-state">Loading…</div></div>
+        <div class="sheet-actions"><button class="btn" type="button" data-admin-close>Close</button></div>
+      </div>\`;
+      document.body.appendChild(backdrop);
+      const close = () => backdrop.remove();
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+      backdrop.querySelector('[data-admin-close]').addEventListener('click', close);
+
+      let mail = null;
+      try { mail = await api('/api/admin/mail'); } catch (error) { if (error.message === 'unauthorized') return close(); }
+      paintMailTag(mail);
+
+      const body = document.getElementById('admin-sheet-body');
+      body.innerHTML = \`
+        <div class="set-block">\${mailSection(mail)}</div>
+        \${passwordSection()}
+        \${appearanceSection()}\`;
+      wireMailButtons(mail);
+      wireAppearance(body, close);
+      wirePasswordForm(close);
+    }
+
+    function wireAppearance(body, close) {
+      const repaint = () => {
+        const block = document.getElementById('admin-appearance');
+        if (block) block.outerHTML = appearanceSection();
+        wireAppearance(body, close);
+      };
+      body.querySelectorAll('[data-admin-theme]').forEach((b) => b.addEventListener('click', () => {
+        saveLocalSettings({ theme: b.dataset.adminTheme }); repaint();
+      }));
+      body.querySelectorAll('[data-admin-skin]').forEach((b) => b.addEventListener('click', () => {
+        saveLocalSettings({ skin: b.dataset.adminSkin }); repaint();
+      }));
+      body.querySelectorAll('[data-admin-accent]').forEach((b) => b.addEventListener('click', () => {
+        saveLocalSettings({ accent: b.dataset.adminAccent }); repaint();
+      }));
+    }
+
+    function wirePasswordForm(close) {
+      const form = document.getElementById('admin-pass-form');
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const next = String(fd.get('next') || '');
+        if (next !== String(fd.get('repeat') || '')) { toast('The new passwords do not match.'); return; }
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+          await api('/api/admin/password', {
+            method: 'POST',
+            body: JSON.stringify({ current_password: fd.get('current'), new_password: next }),
+          });
+          form.reset();
+          toast('Admin password changed.');
+        } catch (error) {
+          if (error.message !== 'unauthorized') toast(error.message);
+        }
+        button.disabled = false;
+      });
+    }
+
     async function renderOverview() {
       const [overview, users, mail] = await Promise.all([
         api('/api/admin/overview'),
         api('/api/admin/users'),
         api('/api/admin/mail').catch(() => null),
       ]);
+      paintMailTag(mail);
 
       setHtml(\`
         <div class="admin-head">
@@ -356,8 +544,6 @@ export function renderAdminPage({ user, path }) {
           \${statCard({ label: 'Tracked volume', value: money(overview.volume_minor), sub: 'income plus expense' })}
           \${statCard({ label: 'Recent sign-ups', value: String(overview.recent_signups.length), sub: 'last five accounts' })}
         </div>
-
-        \${mailPanel(mail)}
 
         <section class="panel">
           <div class="panel-head">
@@ -397,7 +583,6 @@ export function renderAdminPage({ user, path }) {
         </div>
       \`);
 
-      wireMailButtons(mail);
     }
 
     async function renderUser(id) {
@@ -501,6 +686,7 @@ export function renderAdminPage({ user, path }) {
 
     async function route() {
       const path = location.pathname.replace(/\\/+$/, '') || '/admin';
+      api('/api/admin/mail').then(paintMailTag).catch(() => paintMailTag(null));
       try {
         const match = path.match(/^\\/admin\\/users\\/([^/]+)$/);
         if (match) await renderUser(decodeURIComponent(match[1]));
@@ -523,6 +709,7 @@ export function renderAdminPage({ user, path }) {
     }
 
     window.addEventListener('popstate', route);
+    document.getElementById('admin-settings')?.addEventListener('click', openAdminSettings);
     mailReturnToast();
     route();
   </script>

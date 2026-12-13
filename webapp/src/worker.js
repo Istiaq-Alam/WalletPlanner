@@ -1099,6 +1099,28 @@ async function adminPatchUser(request, env, targetId, actingUser) {
 /* ------------------------------ mail sending ------------------------------ */
 
 /** GET /api/admin/mail — what the console shows on the mail panel. */
+async function adminChangePassword(request, env, auth) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+  const current = String(body?.current_password || '');
+  const next = String(body?.new_password || '');
+  if (next.length < MIN_PASSWORD) {
+    return fail(422, `Use at least ${MIN_PASSWORD} characters for the new password`, 'weak_password');
+  }
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(auth.user.id).first();
+  if (!user) return fail(404, 'User not found', 'not_found');
+  if (!(await verifyPassword(current, user.password_hash))) {
+    return fail(422, 'The current password is not correct', 'bad_password');
+  }
+  if (await verifyPassword(next, user.password_hash)) {
+    return fail(422, 'The new password is the same as the old one', 'same_password');
+  }
+  await env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+    .bind(await hashPassword(next), nowMs(), user.id).run();
+  return json({ data: { updated: true } });
+}
+
 async function adminMailStatus(request, env) {
   return json({ data: await mailStatus(env, redirectUriFor(request)) });
 }
@@ -1206,6 +1228,7 @@ async function handleAdmin(request, env, path, auth) {
   if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);
   if (path === '/api/admin/mail/test' && method === 'POST') return adminMailTest(request, env, auth);
+  if (path === '/api/admin/password' && method === 'POST') return adminChangePassword(request, env, auth);
 
   const ledgerMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ledger$/);
   if (ledgerMatch && method === 'GET') return adminLedger(env, decodeURIComponent(ledgerMatch[1]));
