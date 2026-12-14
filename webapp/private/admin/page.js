@@ -748,9 +748,9 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
                 <span class="u-avatar" style="background:\${escapeHtml(wallet.color_hex || 'var(--accent-weak)')}22;color:\${escapeHtml(wallet.color_hex || 'var(--accent-strong)')}">\${escapeHtml((wallet.name || '?').charAt(0).toUpperCase())}</span>
                 <span class="grow">
                   <div>\${escapeHtml(wallet.name || 'Wallet')} \${wallet.is_default ? '<span class="pill pill-user">default</span>' : ''}</div>
-                  <div class="muted">\${escapeHtml(wallet.type || 'cash')}</div>
+                  <div class="muted">\${escapeHtml(wallet.type || 'cash')} · opening \${escapeHtml(money(wallet.opening_balance_minor, currency))}</div>
                 </span>
-                <span class="amount">\${escapeHtml(money(wallet.opening_balance_minor, currency))}</span>
+                <span class="amount">\${escapeHtml(money(wallet.balance_minor, currency))}</span>
               </div>\`).join('') : '<div class="empty-state">No wallets yet.</div>'}
           </div>
         </section>

@@ -1117,6 +1117,8 @@ async function adminUsers(env) {
                WHERE t.user_id = u.id AND t.deleted_at IS NULL AND t.type = 'income') AS income_minor,
             (SELECT COALESCE(SUM(amount_minor), 0) FROM transactions t
                WHERE t.user_id = u.id AND t.deleted_at IS NULL AND t.type = 'expense') AS expense_minor,
+            (SELECT COALESCE(SUM(w.opening_balance_minor), 0) FROM wallets w
+               WHERE w.user_id = u.id AND w.deleted_at IS NULL) AS opening_minor,
             (SELECT MAX(updated_at) FROM transactions t
                WHERE t.user_id = u.id) AS last_activity_at
        FROM users u
@@ -1127,6 +1129,7 @@ async function adminUsers(env) {
   const rows = (results || []).map((row) => {
     const income = Number(row.income_minor || 0);
     const expense = Number(row.expense_minor || 0);
+    const opening = Number(row.opening_minor || 0);
     return {
       ...row,
       is_active: Number(row.is_active),
@@ -1137,7 +1140,9 @@ async function adminUsers(env) {
       transaction_count: Number(row.transaction_count || 0),
       income_minor: income,
       expense_minor: expense,
-      balance_minor: income - expense,
+      opening_minor: opening,
+      // Same rule as the app: every wallet opening balance, plus income, minus spending.
+      balance_minor: opening + income - expense,
       last_activity_at: row.last_activity_at ? Number(row.last_activity_at) : null,
     };
   });
@@ -1168,9 +1173,30 @@ async function adminLedger(env, userId) {
     read('transactions', 'ORDER BY transaction_at DESC'),
   ]);
 
-  const income = transactions.filter((t) => t.type === 'income').reduce((sum, t) => sum + Number(t.amount_minor || 0), 0);
-  const expense = transactions.filter((t) => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount_minor || 0), 0);
+  // Totals come from SQL, not from the capped list above, so a busy account
+  // still shows the real figures.
+  const totals = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_minor ELSE 0 END), 0) AS expense,
+            COUNT(*) AS entries
+       FROM transactions WHERE user_id = ? AND deleted_at IS NULL`
+  ).bind(userId).first();
+  const movements = await env.DB.prepare(
+    `SELECT wallet_id,
+            COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor ELSE -amount_minor END), 0) AS movement
+       FROM transactions WHERE user_id = ? AND deleted_at IS NULL GROUP BY wallet_id`
+  ).bind(userId).all();
+  const movementByWallet = new Map((movements.results || []).map((row) => [row.wallet_id, Number(row.movement || 0)]));
+
+  const income = Number(totals?.income || 0);
+  const expense = Number(totals?.expense || 0);
   const opening = wallets.reduce((sum, w) => sum + Number(w.opening_balance_minor || 0), 0);
+  // The app shows opening + movement for each wallet; mirror that here.
+  const walletRows = wallets.map((wallet) => ({
+    ...wallet,
+    movement_minor: movementByWallet.get(wallet.id) || 0,
+    balance_minor: Number(wallet.opening_balance_minor || 0) + (movementByWallet.get(wallet.id) || 0),
+  }));
 
   return json({
     data: {
@@ -1180,9 +1206,10 @@ async function adminLedger(env, userId) {
         expense_minor: expense,
         net_minor: income - expense,
         balance_minor: opening + income - expense,
-        transaction_count: transactions.length,
+        opening_balance_minor: opening,
+        transaction_count: Number(totals?.entries || 0),
       },
-      wallets,
+      wallets: walletRows,
       categories,
       budgets,
       budget_details: budgetDetails,
