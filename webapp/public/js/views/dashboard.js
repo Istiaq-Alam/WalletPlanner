@@ -132,7 +132,7 @@ export async function render(root) {
           ${goals.map((item) => goalCard(item)).join('')}
         </div>` : `
         <div class="card empty-goal">
-          <span class="empty-goal-icon">${icon('target', 46)}</span>
+          <span class="empty-goal-icon">${icon('targetArrow', 46)}</span>
           <h3 class="empty-goal-title">Add your first goal</h3>
           <p class="empty-goal-sub">Save for something meaningful</p>
           <button class="btn mint block" type="button" data-add-goal>${icon('plus', 16)} Add Goal</button>

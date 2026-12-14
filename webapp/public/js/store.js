@@ -150,7 +150,7 @@ export function budgetProgress(data, year, month) {
     repeats: Boolean(overallRow.is_every_month),
   } : null;
 
-  return { overall, categories: rows, spent, totalCaps: sumBy(rows, (d) => d.amount) };
+  return { overall, categories: rows, spent, spentByCategory: categorySpent, totalCaps: sumBy(rows, (d) => d.amount) };
 }
 
 /**
@@ -164,14 +164,16 @@ export function safeToSpend(data, year, month, now = new Date()) {
   const stats = totals(monthTx);
   const budget = findingPlan(data, year, month);
   const monthlyIncome = Number(data.settings.monthly_income_minor) || 0;
-  const plan = budget || monthlyIncome;
+  // Plan: month budget, else the income set in settings, else the real income
+  // that is already in this month.
+  const plan = budget || monthlyIncome || stats.income;
   const remaining = plan - stats.expense;
   const isCurrentMonth = now.getFullYear() === year && now.getMonth() + 1 === month;
   const daysInMonth = new Date(year, month, 0).getDate();
   const daysLeft = isCurrentMonth ? Math.max(daysInMonth - now.getDate() + 1, 1) : daysInMonth;
   return {
     plan,
-    planSource: budget ? 'budget' : monthlyIncome ? 'income' : 'none',
+    planSource: budget ? 'budget' : monthlyIncome ? 'income' : stats.income ? 'actual' : 'none',
     spent: stats.expense,
     income: stats.income,
     remaining,
