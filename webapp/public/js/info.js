@@ -570,10 +570,11 @@ function wire() {
     // No overflow means nothing to move: let the page keep the wheel.
     if (max <= 0) return;
     const current = railTarget === null ? rail.scrollLeft : railTarget;
-    const next = current + event.deltaY;
-    if ((next <= 0 && event.deltaY < 0) || (next >= max && event.deltaY > 0)) return;
+    const atStart = current <= 0.5 && event.deltaY < 0;
+    const atEnd = current >= max - 0.5 && event.deltaY > 0;
+    if (atStart || atEnd) return;
     event.preventDefault();
-    railTarget = Math.max(0, Math.min(max, next));
+    railTarget = Math.max(0, Math.min(max, current + event.deltaY));
     if (!railFrame) railFrame = requestAnimationFrame(glideRail);
   }, { passive: false });
 
@@ -677,10 +678,8 @@ function wire() {
     top?.classList.toggle('scrolled', window.scrollY > 8);
     scrollDepth = Math.min(1, window.scrollY / 900);
     if (dock && card) {
-      const rect = card.getBoundingClientRect();
-      const nearFooter = document.body.getBoundingClientRect().bottom - window.innerHeight < 620;
       // The bar follows the reader on every size once the store card is gone.
-      dock.hidden = !(rect.bottom < 40 && !nearFooter);
+      dock.hidden = !(card.getBoundingClientRect().bottom < 40);
     }
   };
   window.addEventListener('scroll', onScroll, { passive: true });
