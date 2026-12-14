@@ -20,10 +20,11 @@ export const TABLES = [
   'goals',
   'goal_details',
   'recurring_transactions',
+  'settings',
 ];
 
 const DB_PREFIX = 'wallet_planner_u_';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORES = [...TABLES, 'outbox', 'meta', 'files'];
 const ACTIVE_KEY = 'wp_active_user_id';
 const ACCOUNTS_KEY = 'wp_accounts';
@@ -195,8 +196,14 @@ export async function softDeleteRow(table, id, { queue = true } = {}) {
 /** Rows written by a sync pull must not be queued again. */
 export async function mergeServerRow(table, row) {
   const pending = await pendingIds(table);
-  if (pending.has(row.id)) return;
+  if (pending.has(row.id)) return false;
   await tx(table, 'readwrite', (store) => store.put(row));
+  return true;
+}
+
+/** Is this row still waiting in the outbox? */
+export async function hasPendingChange(table, id) {
+  return (await pendingIds(table)).has(id);
 }
 
 async function pendingIds(table) {
@@ -350,6 +357,11 @@ export async function exportAll() {
   return data;
 }
 
+/** A copy of every local row, used to give an account the data it never had. */
+export async function allLocalRows() {
+  return exportAll();
+}
+
 /* ---------------- Preferences (kept in localStorage for sync access) ------- */
 
 export const DEFAULT_SETTINGS = {
@@ -372,19 +384,69 @@ export function getSettings() {
   }
 }
 
-export function saveSettings(patch) {
+export function saveSettings(patch, { sync = true } = {}) {
   const next = { ...getSettings(), ...patch };
   localStorage.setItem('wp_settings', JSON.stringify(next));
   if ('api_token' in patch) localStorage.setItem('wp_api_token', patch.api_token || '');
   if ('api_base' in patch) localStorage.setItem('wp_api_base', patch.api_base || '');
+  // Monthly income and the other shared preferences travel with the account,
+  // so a phone and a laptop show the same numbers.
+  if (sync && SYNCED_SETTING_KEYS.some((key) => key in patch)) {
+    queueSettings().catch((error) => console.warn('Settings sync failed:', error.message));
+  }
   return next;
+}
+
+/** Preferences that follow the account. Theme stays a per-device choice. */
+export const SYNCED_SETTING_KEYS = ['currency', 'locale', 'accent', 'skin', 'monthly_income_minor'];
+
+export function settingsRowId(userId = activeUserId) {
+  return userId ? `set_${userId}` : null;
+}
+
+/** The local preferences shaped as a synced row. */
+export function settingsRowFromLocal(userId = activeUserId) {
+  const id = settingsRowId(userId);
+  if (!id) return null;
+  const settings = getSettings();
+  const now = Date.now();
+  const row = { id, user_id: userId, created_at: now, updated_at: now, deleted_at: null };
+  for (const key of SYNCED_SETTING_KEYS) row[key] = settings[key];
+  return row;
+}
+
+/** Queue the shared preferences after a change on this device. */
+export async function queueSettings() {
+  const row = settingsRowFromLocal();
+  if (!row) return null;
+  const existing = await getRow('settings', row.id);
+  if (existing?.created_at) row.created_at = existing.created_at;
+  await putRow('settings', row);
+  return row;
+}
+
+/** Copy a synced row into localStorage. Returns the keys that changed. */
+export function adoptSettingsRow(row) {
+  if (!row || row.deleted_at) return [];
+  const current = getSettings();
+  const patch = {};
+  for (const key of SYNCED_SETTING_KEYS) {
+    if (row[key] === undefined || row[key] === null) continue;
+    if (String(current[key]) !== String(row[key])) patch[key] = row[key];
+  }
+  if (!Object.keys(patch).length) return [];
+  saveSettings(patch, { sync: false });
+  return Object.keys(patch);
 }
 
 export async function importAll(data) {
   for (const table of TABLES) {
     if (!Array.isArray(data[table])) continue;
     for (const row of data[table]) {
-      if (row && row.id) await tx(table, 'readwrite', (store) => store.put(row));
+      if (!row || !row.id) continue;
+      // A restored backup is new data for this account: queue it like an edit.
+      if (row.user_id && activeUserId && row.user_id !== activeUserId && table !== 'categories') continue;
+      await putRow(table, row);
     }
   }
 }

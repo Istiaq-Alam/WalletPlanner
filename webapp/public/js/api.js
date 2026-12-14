@@ -20,10 +20,17 @@ import {
   getActiveUserId,
   getActiveAccount,
   updateDeviceAccount,
+  allLocalRows,
+  settingsRowFromLocal,
+  adoptSettingsRow,
 } from './db-offline.js';
 
-const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions'];
+const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
 const SYNC_INTERVAL_MS = 60_000;
+
+/** Set once this device has offered its local rows to the account. */
+const SNAPSHOT_FLAG = 'full_push_v1';
+const SNAPSHOT_BATCH = 200;
 
 export function isOnline() {
   return navigator.onLine !== false;
@@ -163,19 +170,36 @@ export function syncNow({ force = false } = {}) {
 
       // force=true (the sync button) reads the whole account again, so a
       // stale cursor on this device can never hide a row saved elsewhere.
-      const cursor = force ? 0 : ((await getMeta('sync_cursor', 0)) || 0);
+      // A device that has never offered its rows needs the whole account in
+      // memory first, so local-only rows can be told apart from shared ones.
+      const offered = Boolean(await getMeta(SNAPSHOT_FLAG, false));
+      const cursor = force || !offered ? 0 : ((await getMeta('sync_cursor', 0)) || 0);
       const pull = await request(`/api/sync?since=${encodeURIComponent(cursor)}`, { timeout: 25_000 });
       const payload = pull?.data || {};
       if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+      const seen = new Set();
       for (const table of TABLES) {
         const rows = payload[table] || [];
         for (const row of rows) {
           if (!stillActive()) return { skipped: true, reason: 'account-switched' };
-          await mergeServerRow(table, row);
+          seen.add(`${table}:${row.id}`);
+          const merged = await mergeServerRow(table, row);
+          // A queued local edit stays the newer copy; the server gets it next push.
+          if (merged && table === 'settings') adoptSettingsRow(row);
         }
       }
       if (payload.server_time) await setMeta('sync_cursor', payload.server_time);
       await setMeta('last_sync', Date.now());
+
+      // First sync on this device: hand the account every row it does not have
+      // yet, so data saved before sign-in (or restored from a backup) is shared.
+      if (!offered) {
+        try {
+          await pushLocalSnapshot(syncUserId, seen);
+        } catch (error) {
+          console.warn('Local data hand-over failed, will retry:', error.message);
+        }
+      }
 
       const remaining = await outboxCount();
       emitSync({ state: remaining ? 'pending' : 'synced', pending: remaining });
@@ -191,6 +215,41 @@ export function syncNow({ force = false } = {}) {
     }
   })();
   return syncing;
+}
+
+/**
+ * Offer this device's local rows to the account once.
+ * Rows the account already has (seen in the pull) are left alone, so an old
+ * copy on this device can never overwrite a newer edit from another device.
+ */
+async function pushLocalSnapshot(userId, seen) {
+  const snapshot = await allLocalRows();
+  if (!snapshot.settings?.length) {
+    const row = settingsRowFromLocal(userId);
+    if (row) snapshot.settings = [row];
+  }
+  const changes = [];
+  for (const table of TABLES) {
+    for (const row of snapshot[table] || []) {
+      if (!row || !row.id) continue;
+      // Shared read-only defaults are not the property of this account.
+      if (table === 'categories' && !row.user_id && Number(row.is_default)) continue;
+      if (row.user_id && row.user_id !== userId) continue;
+      if (seen.has(`${table}:${row.id}`)) continue;
+      changes.push({ table, op: 'upsert', data: { ...row, user_id: userId } });
+    }
+  }
+  for (let index = 0; index < changes.length; index += SNAPSHOT_BATCH) {
+    const response = await request('/api/sync', {
+      method: 'POST',
+      body: { changes: changes.slice(index, index + SNAPSHOT_BATCH) },
+      timeout: 30_000,
+    });
+    const rejected = response?.data?.rejected || [];
+    if (rejected.length) console.warn('Rows the server would not take:', rejected.slice(0, 5));
+  }
+  await setMeta(SNAPSHOT_FLAG, true);
+  return changes.length;
 }
 
 export async function uploadReceipt(blob) {
