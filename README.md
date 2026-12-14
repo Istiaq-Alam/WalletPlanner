@@ -1,6 +1,5 @@
-<p align="center">
-  <img src="https://walletplanner.pages.dev/icons/og.png" alt="WalletPlanner: a safe-to-spend card with the words Know what is safe to spend today, before you spend it." width="100%" />
-</p>
+<img width="1200" height="630" alt="og-info" src="https://github.com/user-attachments/assets/5821e8e0-d4b3-42a3-adc8-9689402f3fe2" />
+
 
 # WalletPlanner
 
