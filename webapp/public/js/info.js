@@ -429,17 +429,48 @@ function closeSheet(sheet) {
 
 /* ------------------------------- lightbox -------------------------------- */
 
-function openLightbox(figure) {
-  const box = $('#lightbox');
+let lbIndex = 0;
+
+/** Draw the frame at `lbIndex`, with its caption and the position in the set. */
+function paintLightbox() {
+  const list = $$('.shot');
+  const figure = list[lbIndex];
   const body = $('#lb-body');
-  if (!box || !body) return;
+  if (!figure || !body) return;
   const shot = $('img[data-slot]', figure);
-  const label = $('figcaption strong', figure)?.textContent || '';
   body.innerHTML = shot
     ? `<div class="shot-frame"><img src="${shot.src}" alt="${shot.alt}" /></div>`
     : '<p class="lb-caption">This screen has no capture yet.</p>';
   const caption = $('#lb-caption');
-  if (caption) caption.textContent = label;
+  if (caption) caption.textContent = $('figcaption strong', figure)?.textContent || '';
+  const count = $('#lb-count');
+  if (count) count.textContent = `${bn(lbIndex + 1)} / ${bn(list.length)}`;
+  const prev = $('[data-lb-prev]');
+  const next = $('[data-lb-next]');
+  if (prev) prev.hidden = list.length < 2;
+  if (next) next.hidden = list.length < 2;
+}
+
+/** Move one screenshot forward or back; wraps at both ends. */
+function stepLightbox(delta) {
+  const list = $$('.shot');
+  if (list.length < 2) return;
+  lbIndex = (lbIndex + delta + list.length) % list.length;
+  paintLightbox();
+  const body = $('#lb-body');
+  if (body && !reduced.matches) {
+    body.animate?.(
+      [{ opacity: 0, transform: `translateX(${delta > 0 ? 22 : -22}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+  }
+}
+
+function openLightbox(figure) {
+  const box = $('#lightbox');
+  if (!box) return;
+  lbIndex = Math.max(0, $$('.shot').indexOf(figure));
+  paintLightbox();
   box.hidden = false;
   document.body.style.overflow = 'hidden';
   $('.lb-close', box)?.focus({ preventScroll: true });
@@ -552,16 +583,41 @@ function wire() {
       if (event.target === backdrop) closeSheet(backdrop);
     });
   }
-  $('#lightbox')?.addEventListener('click', (event) => {
+  const lightbox = $('#lightbox');
+  lightbox?.addEventListener('click', (event) => {
     if (event.target.id === 'lightbox') {
       event.target.hidden = true;
       document.body.style.overflow = '';
     }
   });
+
+  $('[data-lb-prev]')?.addEventListener('click', () => stepLightbox(-1));
+  $('[data-lb-next]')?.addEventListener('click', () => stepLightbox(1));
+
+  // Swipe left or right on the full-screen view to move through the screens.
+  let swipeFrom = null;
+  lightbox?.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button')) return;
+    swipeFrom = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  });
+  lightbox?.addEventListener('pointerup', (event) => {
+    if (!swipeFrom) return;
+    const dx = event.clientX - swipeFrom.x;
+    const dy = event.clientY - swipeFrom.y;
+    swipeFrom = null;
+    if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy)) return;
+    stepLightbox(dx < 0 ? 1 : -1);
+  });
+  lightbox?.addEventListener('pointercancel', () => { swipeFrom = null; });
+
   document.addEventListener('keydown', (event) => {
+    const box = $('#lightbox');
+    if (box && !box.hidden) {
+      if (event.key === 'ArrowRight') { event.preventDefault(); stepLightbox(1); return; }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); stepLightbox(-1); return; }
+    }
     if (event.key !== 'Escape') return;
     for (const sheet of $$('.sheet-backdrop')) if (!sheet.hidden) closeSheet(sheet);
-    const box = $('#lightbox');
     if (box && !box.hidden) {
       box.hidden = true;
       document.body.style.overflow = '';

@@ -588,6 +588,21 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .lightbox .shot-frame { width: 100%; }
 .lightbox .lb-body .m-screen { padding: 18px 12px 14px; }
 .lb-caption { color: #eef5f2; font-size: var(--fs-sm); font-weight: 650; text-align: center; margin: 0; }
+.lb-count { color: rgba(238, 245, 242, 0.6); font-size: var(--fs-2xs); font-weight: 700; margin: 0; font-variant-numeric: tabular-nums; }
+.lb-nav {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 26px; line-height: 1;
+  cursor: pointer; display: grid; place-items: center; padding-bottom: 4px;
+}
+.lb-prev { left: max(10px, env(safe-area-inset-left)); }
+.lb-next { right: max(10px, env(safe-area-inset-right)); }
+.lb-nav:hover { background: rgba(255, 255, 255, 0.26); }
+.lb-nav[hidden] { display: none; }
+@media (max-width: 560px) {
+  /* On phones the swipe is the main control: keep the buttons small and clear. */
+  .lb-nav { width: 38px; height: 38px; font-size: 22px; opacity: 0.72; }
+}
 .lb-close {
   position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px;
   width: 42px; height: 42px; border-radius: 50%; border: 0;

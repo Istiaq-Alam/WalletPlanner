@@ -195,7 +195,7 @@
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3l20 18" /><path d="M8.5 15.5a5 5 0 0 1 6 0" /><path d="M5 12a10 10 0 0 1 4-2.4" /><path d="M14.5 9.6A10 10 0 0 1 19 12" /><circle cx="12" cy="19" r="1" /></svg>
           </span>
           <h3 data-bn="ইন্টারনেট ছাড়াই চলে">Offline-first engine</h3>
-          <p data-bn="প্রতিটি অ্যাকাউন্টের ডেটা আলাদা IndexedDB-তে থাকে। সাবওয়ে, ফ্লাইট বা নেটওয়ার্কহীন জায়গায়ও কাজ করে; অনলাইনে এলে Cloudflare D1 ও R2-তে নিজেই সিঙ্ক হয়।">Each account gets its own IndexedDB store. Enter expenses on a plane, then let the queue push to Cloudflare D1 and R2 the moment you are back online.</p>
+          <p data-bn="প্রতিটি অ্যাকাউন্টের ডেটা আলাদা IndexedDB-তে থাকে। সাবওয়ে, ফ্লাইট বা নেটওয়ার্কহীন জায়গায়ও কাজ করে; অনলাইনে এলে নিজেই সিঙ্ক হয়।">Each account gets its own IndexedDB store. Enter expenses on a plane, then let the queue push to Database the moment you are back online.</p>
           <ul class="bento-list">
             <li>Isolated per-user store (<code>pocketledger_u_*</code>)</li>
             <li>Queued writes, retried on reconnect</li>
@@ -366,8 +366,11 @@
   <!-- Screenshot lightbox -->
   <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
     <button class="lb-close" type="button" data-close aria-label="Close">×</button>
+    <button class="lb-nav lb-prev" type="button" data-lb-prev aria-label="Previous screenshot">‹</button>
     <div class="lb-body" id="lb-body"></div>
+    <button class="lb-nav lb-next" type="button" data-lb-next aria-label="Next screenshot">›</button>
     <p class="lb-caption" id="lb-caption"></p>
+    <p class="lb-count" id="lb-count" aria-live="polite"></p>
   </div>
 
   <script type="module" src="/js/info.js"></script>
