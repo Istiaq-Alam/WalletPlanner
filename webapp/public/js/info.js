@@ -548,12 +548,13 @@ function wire() {
     if (event.ctrlKey) return;
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     const max = rail.scrollWidth - rail.clientWidth;
+    // No overflow means nothing to move: let the chained scroll through.
     if (max <= 0) return;
-    const next = rail.scrollLeft + event.deltaY;
-    // At either end the page keeps scrolling, so the rail never traps the wheel.
-    if ((next <= 0 && event.deltaY < 0) || (next >= max && event.deltaY > 0)) return;
+    const atStart = rail.scrollLeft <= 0 && event.deltaY < 0;
+    const atEnd = rail.scrollLeft >= max - 1 && event.deltaY > 0;
+    if (atStart || atEnd) return;
     event.preventDefault();
-    rail.scrollLeft = next;
+    rail.scrollBy({ left: event.deltaY, behavior: 'auto' });
   }, { passive: false });
 
   for (const figure of $$('.shot')) {
@@ -595,13 +596,34 @@ function wire() {
   $('[data-lb-next]')?.addEventListener('click', () => stepLightbox(1));
 
   // Swipe left or right on the full-screen view to move through the screens.
+  // Touch uses touch events on purpose: Chrome cancels pointer events as soon
+  // as the finger moves, so a pointer-only swipe never sees the end position.
   let swipeFrom = null;
-  lightbox?.addEventListener('pointerdown', (event) => {
+
+  lightbox?.addEventListener('touchstart', (event) => {
     if (event.target.closest('button')) return;
-    swipeFrom = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    const touch = event.changedTouches[0];
+    swipeFrom = { x: touch.clientX, y: touch.clientY };
+  }, { passive: true });
+
+  lightbox?.addEventListener('touchend', (event) => {
+    if (!swipeFrom) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - swipeFrom.x;
+    const dy = touch.clientY - swipeFrom.y;
+    swipeFrom = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+    stepLightbox(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  lightbox?.addEventListener('touchcancel', () => { swipeFrom = null; }, { passive: true });
+
+  // Mouse and pen: same gesture with pointer events.
+  lightbox?.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch' || event.target.closest('button')) return;
+    swipeFrom = { x: event.clientX, y: event.clientY };
   });
   lightbox?.addEventListener('pointerup', (event) => {
-    if (!swipeFrom) return;
+    if (event.pointerType === 'touch' || !swipeFrom) return;
     const dx = event.clientX - swipeFrom.x;
     const dy = event.clientY - swipeFrom.y;
     swipeFrom = null;
@@ -637,7 +659,8 @@ function wire() {
     if (dock && card) {
       const rect = card.getBoundingClientRect();
       const nearFooter = document.body.getBoundingClientRect().bottom - window.innerHeight < 620;
-      dock.hidden = !(phoneWidth.matches && rect.bottom < 40 && !nearFooter);
+      // The bar follows the reader on every size once the store card is gone.
+      dock.hidden = !(rect.bottom < 40 && !nearFooter);
     }
   };
   window.addEventListener('scroll', onScroll, { passive: true });

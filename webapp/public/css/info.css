@@ -354,8 +354,9 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 
 /* The rail fades at both ends, so the first and last frame never look cut. */
 .shot-rail {
-  display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+  display: flex; gap: 14px; overflow-x: auto;   scroll-snap-type: x proximity;
   padding: 6px clamp(14px, 4vw, 22px) 18px; scrollbar-width: none;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
@@ -364,7 +365,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .shot-rail::-webkit-scrollbar { height: 8px; }
 .shot-rail::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }
 .shot {
-  flex: 0 0 clamp(148px, 38vw, 232px); margin: 0; scroll-snap-align: center; cursor: zoom-in;
+  flex: 0 0 clamp(148px, 22vw, 258px); margin: 0; scroll-snap-align: center; cursor: zoom-in;
   transition: transform 200ms ease;
 }
 .shot:hover { transform: translateY(-3px); }
@@ -522,6 +523,10 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .dock-copy strong { font-size: var(--fs-sm); }
 .dock-copy span { font-size: var(--fs-2xs); color: var(--text-tertiary); }
 @keyframes dock-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@media (min-width: 761px) {
+  /* Desktop: a small card in the corner, out of the reading line. */
+  .install-dock { left: auto; right: 22px; bottom: 22px; width: min(380px, 40vw); }
+}
 
 /*-------------------------------- sheets ---------------------------------*/
 .sheet-backdrop {
@@ -582,6 +587,8 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   position: fixed; inset: 0; z-index: 70; display: grid; place-items: center;
   gap: 14px; padding: 24px 16px; background: rgba(10, 15, 13, 0.86);
   backdrop-filter: blur(6px); animation: fade-in 180ms ease both;
+  /* A sideways drag is ours; a vertical drag still scrolls the screen. */
+  touch-action: pan-y pinch-zoom; overscroll-behavior: contain;
 }
 .lightbox[hidden] { display: none; }
 /* Fit the whole screen on any height: the frame shrinks, never spills. */
@@ -634,7 +641,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   .fc-amount { font-size: 18px; }
   .fc-ring { bottom: 104px; right: -6px; padding: 9px 11px; }
   .fc-sync { bottom: 26px; left: -4px; font-size: 10px; }
-  .shot { flex-basis: 44vw; gap: 0; }
+  .shot { flex-basis: 46vw; }
   .shot-rail { gap: 10px; padding-inline: 12px; }
   .shot figcaption span { display: none; }
   .section-head { text-align: left; }
