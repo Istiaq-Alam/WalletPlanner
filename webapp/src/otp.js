@@ -187,11 +187,16 @@ function escapeHtml(value) {
 
 function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
   const reset = purpose === 'password_reset';
-  const subject = reset ? 'Reset Your WalletPlanner Password' : 'Your WalletPlanner Account Activation Code';
+  const removal = purpose === 'admin_delete_user';
+  const subject = reset ? 'Reset Your WalletPlanner Password'
+    : removal ? 'Confirm a WalletPlanner Account Deletion'
+    : 'Your WalletPlanner Account Activation Code';
   const lead = reset
     ? 'Use this code to choose a new password. Old sessions sign out when you finish.'
-    : 'Use this code to activate your WalletPlanner account.';
-  const action = reset ? 'Reset password' : 'Activate account';
+    : removal
+      ? 'Someone asked to delete a user account from the WalletPlanner admin console. Use this code to confirm. The account and all of its records go away for good.'
+      : 'Use this code to activate your WalletPlanner account.';
+  const action = reset ? 'Reset password' : removal ? 'Delete account' : 'Activate account';
   const safeName = escapeHtml(toName || toEmail);
   const html = `<!doctype html>
 <html lang="en"><body style="margin:0;padding:0;background:#F6F8F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
@@ -209,7 +214,9 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
             <div style="display:inline-block;padding:16px 24px;border-radius:14px;background:#F1F5F3;border:1px solid #DDE5E1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#078A6E;">${escapeHtml(otpCode)}</div>
           </div>
           <p style="margin:0 0 6px;font-size:13px;color:#4B5651;">This code expires in 10 minutes. It works one time only.</p>
-          <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">If you did not ask for this code, ignore this email. Nobody can open your ledger without it.</p>
+          <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">${removal
+            ? 'If you did not ask for this code, ignore this email. No account is deleted without it.'
+            : 'If you did not ask for this code, ignore this email. Nobody can open your ledger without it.'}</p>
           <hr style="border:none;border-top:1px solid #E3E8E5;margin:0 0 16px;" />
           <p style="margin:0;font-size:12px;color:#6C7873;">Need help? Contact ${escapeHtml(support)}</p>
         </td></tr>

@@ -181,6 +181,14 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     .set-form { display: grid; gap: 12px; }
     .set-row { display: grid; gap: 8px; }
     .sheet-note { margin: 0; font-size: 13px; color: var(--text-secondary); }
+    .set-block[hidden] { display: none; }
+    .code-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px;
+      letter-spacing: 10px; text-indent: 10px; text-align: center;
+      min-height: 54px; font-variant-numeric: tabular-nums;
+    }
+    .danger-block { border: 1px solid var(--expense-weak); background: var(--expense-weak); border-radius: 14px; padding: 12px 14px; }
+    .danger-block p { color: var(--expense-color); }
     .mail-error {
       font-size: 12px; color: var(--expense-color); background: var(--expense-weak);
       border-radius: 10px; padding: 9px 11px; overflow-wrap: anywhere;
@@ -529,15 +537,15 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       </div>\`;
     }
 
-    async function openAdminSettings() {
-      if (document.getElementById('admin-sheet')) return;
+    // One sheet for the console: backdrop, focus, Escape and the close motion.
+    function mountSheet({ title, label, bodyHtml, closeLabel = 'Close' }) {
       const backdrop = document.createElement('div');
       backdrop.className = 'sheet-backdrop';
       backdrop.id = 'admin-sheet';
-      backdrop.innerHTML = \`<div class="sheet" role="dialog" aria-modal="true" aria-label="Admin settings">
-        <div class="sheet-head"><h2 class="sheet-title">Admin settings</h2></div>
-        <div class="sheet-body" id="admin-sheet-body"><div class="empty-state">Loading…</div></div>
-        <div class="sheet-actions"><button class="btn" type="button" data-admin-close>Close</button></div>
+      backdrop.innerHTML = \`<div class="sheet" role="dialog" aria-modal="true" aria-label="\${escapeHtml(label)}">
+        <div class="sheet-head"><h2 class="sheet-title">\${escapeHtml(title)}</h2></div>
+        <div class="sheet-body" id="admin-sheet-body">\${bodyHtml}</div>
+        <div class="sheet-actions"><button class="btn" type="button" data-admin-close>\${escapeHtml(closeLabel)}</button></div>
       </div>\`;
       document.body.appendChild(backdrop);
       const close = () => {
@@ -553,10 +561,25 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       };
       backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
       backdrop.querySelector('[data-admin-close]').addEventListener('click', close);
-      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); backdrop.removeEventListener('keydown', onKey); document.removeEventListener('keydown', onKey); } };
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        close();
+        document.removeEventListener('keydown', onKey);
+      };
       document.addEventListener('keydown', onKey);
       backdrop.querySelector('.sheet')?.setAttribute('tabindex', '-1');
       backdrop.querySelector('.sheet')?.focus({ preventScroll: true });
+      return { backdrop, close };
+    }
+
+    async function openAdminSettings() {
+      if (document.getElementById('admin-sheet')) return;
+      const { close } = mountSheet({
+        title: 'Admin settings',
+        label: 'Admin settings',
+        bodyHtml: '<div class="empty-state">Loading…</div>',
+      });
 
       let mail = null;
       try { mail = await api('/api/admin/mail'); } catch (error) { if (error.message === 'unauthorized') return close(); }
@@ -703,6 +726,9 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
               <button class="btn sm \${user.is_active ? '' : 'primary'}" type="button" data-active="\${user.is_active ? 0 : 1}">
                 \${user.is_active ? 'Pause account' : 'Reactivate'}
               </button>
+              <button class="btn sm danger" type="button" data-delete>
+                Delete account
+              </button>
             </div>
           </div>
         </section>
@@ -770,6 +796,116 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
           button.disabled = false;
         }
       });
+
+      $('[data-delete]')?.addEventListener('click', () => {
+        openDeleteSheet(user, summary, data.wallets.length);
+      });
+    }
+
+    // Two steps: mail a code to the admin, then remove the account on that code.
+    function openDeleteSheet(user, summary, walletCount) {
+      if (document.getElementById('admin-sheet')) return;
+      const who = user.email || user.name || 'this account';
+      const counts = \`\${summary.transaction_count} entries, \${walletCount} wallets\`;
+      const { close } = mountSheet({
+        title: 'Delete account',
+        label: 'Delete account',
+        closeLabel: 'Cancel',
+        bodyHtml: \`
+        <div class="set-block">
+          <div class="set-head">
+            <h3>\${escapeHtml(user.name || 'Unnamed')}</h3>
+            <span class="pill pill-off">permanent</span>
+          </div>
+          <p class="sheet-note">This removes \${escapeHtml(who)} and every row it owns: \${escapeHtml(counts)}, budgets, goals, settings and receipt files. It cannot be undone.</p>
+        </div>
+        <div class="set-block" id="delete-step-one">
+          <p class="sheet-note">Step 1 of 2. We mail a six-digit code to your admin address <strong>\${escapeHtml(SELF.email)}</strong>. You need it for the next step.</p>
+          <div class="mail-actions">
+            <button class="btn sm primary" type="button" id="delete-send">Send code</button>
+          </div>
+          <p class="mail-note" id="delete-send-note"></p>
+        </div>
+        <div class="set-block" id="delete-step-two" hidden>
+          <p class="sheet-note">Step 2 of 2. Type the code from the mail to delete the account.</p>
+          <label class="field"><span class="label">Code from the mail</span>
+            <input class="input code-input" id="delete-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Six-digit code" /></label>
+          <div class="mail-actions">
+            <button class="btn sm danger" type="button" id="delete-confirm">Delete permanently</button>
+            <button class="btn sm ghost" type="button" id="delete-resend">Send a new code</button>
+          </div>
+          <p class="mail-note" id="delete-note"></p>
+        </div>\`,
+      });
+
+      const sendButton = $('#delete-send');
+      const sendNote = $('#delete-send-note');
+      const resendButton = $('#delete-resend');
+      const confirmButton = $('#delete-confirm');
+      const codeInput = $('#delete-code');
+      const stepTwo = $('#delete-step-two');
+      const note = $('#delete-note');
+
+      const say = (text, bad = false) => {
+        note.textContent = text;
+        note.className = bad ? 'mail-error' : 'mail-note';
+      };
+
+      const askForCode = async () => {
+        for (const button of [sendButton, resendButton]) {
+          button.disabled = true;
+          button.textContent = 'Sending…';
+        }
+        sendNote.className = 'mail-note';
+        sendNote.textContent = 'Sending a code…';
+        try {
+          const data = await api(\`/api/admin/users/\${encodeURIComponent(user.id)}/delete-code\`, { method: 'POST', body: '{}' });
+          stepTwo.hidden = false;
+          sendNote.textContent = \`Code sent to \${data.to}. It expires in 10 minutes.\`;
+          codeInput.focus({ preventScroll: true });
+          toast(\`Code sent to \${data.to}.\`);
+        } catch (error) {
+          if (error.message !== 'unauthorized') {
+            sendNote.className = 'mail-error';
+            sendNote.textContent = error.message;
+          }
+        }
+        sendButton.textContent = 'Send code';
+        resendButton.textContent = 'Send a new code';
+        sendButton.disabled = false;
+        resendButton.disabled = false;
+      };
+
+      sendButton.addEventListener('click', askForCode);
+      resendButton.addEventListener('click', askForCode);
+      codeInput.addEventListener('input', () => {
+        codeInput.value = codeInput.value.replace(/[^0-9]/g, '').slice(0, 6);
+      });
+
+      const remove = async () => {
+        const code = codeInput.value.trim();
+        if (code.length !== 6) { say('Type the six digits from the mail.', true); return; }
+        confirmButton.disabled = true;
+        resendButton.disabled = true;
+        confirmButton.textContent = 'Deleting…';
+        try {
+          const data = await api(\`/api/admin/users/\${encodeURIComponent(user.id)}\`, {
+            method: 'DELETE',
+            body: JSON.stringify({ code }),
+          });
+          close();
+          toast(\`\${data.user.email || data.user.name} deleted.\`);
+          history.replaceState(null, '', '/admin');
+          route();
+        } catch (error) {
+          if (error.message !== 'unauthorized') say(error.message, true);
+          confirmButton.disabled = false;
+          resendButton.disabled = false;
+          confirmButton.textContent = 'Delete permanently';
+        }
+      };
+      confirmButton.addEventListener('click', remove);
+      codeInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') remove(); });
     }
 
     async function route() {

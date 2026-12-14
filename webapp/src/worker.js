@@ -25,8 +25,8 @@
  *
  * Admin routes (role = 'admin'):
  *   GET    /api/admin/overview
- *   GET    /api/admin/users              PATCH /api/admin/users/:id
- *   GET    /api/admin/users/:id/ledger
+ *   GET    /api/admin/users              PATCH/DELETE /api/admin/users/:id
+ *   GET    /api/admin/users/:id/ledger   POST /api/admin/users/:id/delete-code
  *
  * Storage: D1 binding DB, R2 binding BUCKET, optional ASSETS.
  * Deletes are soft (deleted_at) so that offline clients can pull tombstones.
@@ -1246,6 +1246,127 @@ async function adminPatchUser(request, env, targetId, actingUser) {
   return json({ data: { user: publicUser(user), sessions_cleared: sessionsCleared, acted_by: actingUser.id } });
 }
 
+/* --------------------------- delete a whole user -------------------------- */
+
+/** Every table that holds rows for one account, child rows first. */
+const USER_ROW_TABLES = [
+  'goal_details', 'goals',
+  'budget_details', 'budgets',
+  'transactions', 'recurring_transactions',
+  'wallets', 'categories', 'settings',
+];
+
+async function activeAdminCount(env, exceptId) {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1 AND deleted_at IS NULL AND id != ?"
+  ).bind(exceptId).first();
+  return Number(row?.total || 0);
+}
+
+/** Shared guard: an admin may not delete themselves or the last active admin. */
+async function deletionBlocker(env, target, actingUser) {
+  if (target.id === actingUser.id) {
+    return fail(409, 'You cannot delete your own account', 'self_delete');
+  }
+  if (target.role === 'admin' && (await activeAdminCount(env, target.id)) === 0) {
+    return fail(409, 'You cannot delete the last active administrator', 'last_admin');
+  }
+  return null;
+}
+
+/**
+ * POST /api/admin/users/:id/delete-code
+ * Step one of the two-step delete: mail a code to the admin's own address.
+ * Nothing is removed in this step.
+ */
+async function adminDeleteCode(env, targetId, actingUser) {
+  const target = await env.DB.prepare('SELECT id, name, email, role FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(targetId).first();
+  if (!target) return fail(404, 'User not found', 'not_found');
+  const blocked = await deletionBlocker(env, target, actingUser);
+  if (blocked) return blocked;
+
+  let issued;
+  try {
+    issued = await issueOtp(env, { user: actingUser, purpose: 'admin_delete_user' });
+  } catch (error) {
+    return fail(502, error.message || 'The code did not send', 'mail_failed');
+  }
+  if (!issued.ok) {
+    return fail(429, `Wait ${issued.retryAfter} seconds before you ask for another code`, 'rate_limited');
+  }
+  return json({
+    data: {
+      sent: true,
+      to: actingUser.email,
+      target: { id: target.id, email: target.email, name: target.name },
+      dev_fallback: Boolean(issued.devFallback),
+      expires_in: 600,
+      retry_after: issued.retryAfter,
+    },
+  });
+}
+
+/**
+ * DELETE /api/admin/users/:id  body { code }
+ * Step two: check the code, then remove the account with all of its rows,
+ * sessions, codes and receipt files. The row is gone, not soft deleted.
+ */
+async function adminDeleteUser(request, env, targetId, actingUser) {
+  const body = await readJson(request);
+  const code = String(body?.code || '').trim();
+  if (!/^\d{6}$/.test(code)) return fail(422, 'Enter the six-digit code from the mail', 'bad_code');
+
+  const target = await env.DB.prepare('SELECT id, name, email, role FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(targetId).first();
+  if (!target) return fail(404, 'User not found', 'not_found');
+  const blocked = await deletionBlocker(env, target, actingUser);
+  if (blocked) return blocked;
+
+  const checked = await consumeOtp(env, { email: actingUser.email, purpose: 'admin_delete_user', code });
+  if (!checked.ok) return fail(422, checked.message || 'That code is not correct', checked.reason || 'bad_code');
+
+  const email = String(target.email || '').toLowerCase();
+  // Receipt files live in R2, outside the database, so collect the keys first.
+  let receiptKeys = [];
+  try {
+    const { results } = await env.DB.prepare(
+      'SELECT receipt_key FROM transactions WHERE user_id = ? AND receipt_key IS NOT NULL AND receipt_key != \'\''
+    ).bind(target.id).all();
+    receiptKeys = (results || []).map((row) => row.receipt_key).filter(Boolean);
+  } catch { /* no receipts is fine */ }
+
+  const statements = USER_ROW_TABLES.map((table) =>
+    env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(target.id));
+  statements.push(env.DB.prepare('DELETE FROM otp_codes WHERE email = ? OR user_id = ?').bind(email, target.id));
+  statements.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id));
+  statements.push(env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email));
+  statements.push(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(target.id));
+
+  const results = await env.DB.batch(statements);
+  const removed = {};
+  USER_ROW_TABLES.forEach((table, index) => {
+    removed[table] = Number(results?.[index]?.meta?.changes || 0);
+  });
+
+  let receiptsRemoved = 0;
+  if (env.BUCKET && receiptKeys.length) {
+    try {
+      await env.BUCKET.delete(receiptKeys);
+      receiptsRemoved = receiptKeys.length;
+    } catch { /* the database rows are gone; a stray file is not fatal */ }
+  }
+
+  return json({
+    data: {
+      deleted: true,
+      user: { id: target.id, email: target.email, name: target.name },
+      removed: { ...removed, receipts: receiptsRemoved },
+      acted_by: actingUser.id,
+    },
+  });
+}
+
 /* ------------------------------ mail sending ------------------------------ */
 
 /** GET /api/admin/mail — what the console shows on the mail panel. */
@@ -1383,8 +1504,14 @@ async function handleAdmin(request, env, path, auth) {
   const ledgerMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ledger$/);
   if (ledgerMatch && method === 'GET') return adminLedger(env, decodeURIComponent(ledgerMatch[1]));
 
+  const deleteCodeMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/delete-code$/);
+  if (deleteCodeMatch && method === 'POST') {
+    return adminDeleteCode(env, decodeURIComponent(deleteCodeMatch[1]), auth.user);
+  }
+
   const userMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
   if (userMatch && method === 'PATCH') return adminPatchUser(request, env, decodeURIComponent(userMatch[1]), auth.user);
+  if (userMatch && method === 'DELETE') return adminDeleteUser(request, env, decodeURIComponent(userMatch[1]), auth.user);
 
   return fail(404, 'Not found', 'not_found');
 }
