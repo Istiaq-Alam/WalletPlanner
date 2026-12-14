@@ -17,6 +17,7 @@ import {
   getAll, getActiveAccount,
 } from '../db-offline.js';
 import { APP_VERSION } from '../version.js';
+import { request } from '../api.js';
 
 const ACCENTS = [
   { id: 'teal', label: 'Teal', color: '#0f6f5c' },
@@ -250,6 +251,11 @@ export async function render(root) {
         <span class="setting-main"><span class="setting-title danger-text">Delete all data</span><span class="setting-sub">Removes records and settings from this device</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
+      <button class="setting-row" type="button" data-delete-account>
+        <span class="setting-icon setting-icon-danger">${icon('close', 20)}</span>
+        <span class="setting-main"><span class="setting-title danger-text">Delete my account</span><span class="setting-sub">We mail a code, then remove every wallet and record</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
     </div>
 
     <p class="settings-section-title">About</p>
@@ -352,6 +358,7 @@ export async function render(root) {
   root.querySelector('[data-export-backup]').addEventListener('click', exportJson);
   root.querySelector('#import-file').addEventListener('change', (event) => importJson(event, root));
   root.querySelector('[data-clear]').addEventListener('click', () => clearData(root));
+  root.querySelector('[data-delete-account]').addEventListener('click', () => openDeleteAccountSheet(root));
 }
 
 /* --------------------------------- Sheets -------------------------------- */
@@ -853,6 +860,95 @@ async function importJson(event, root) {
   } finally {
     event.target.value = '';
   }
+}
+
+/* Two steps: mail a code, then remove the account and its rows on the server. */
+function openDeleteAccountSheet(root) {
+  openSheet({
+    title: 'Delete my account',
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">Delete my account</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <p class="sheet-note">This removes your account with every wallet, entry, budget, goal and receipt. It cannot be undone.</p>
+          <p class="sheet-note">Step 1 of 2. We mail a six-digit code to <strong data-to></strong>. You need it for step 2.</p>
+          <div class="sheet-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" type="button" data-act="send">Send code</button>
+          </div>
+          <p class="field-hint" data-send-note></p>
+        </div>
+        <div class="field" data-step-two hidden>
+          <label class="label" for="del-code">Code from the mail</label>
+          <input class="input" id="del-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" />
+          <p class="field-error" data-error hidden></p>
+          <div class="sheet-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn danger" type="button" data-act="delete">Delete permanently</button>
+            <button class="btn" type="button" data-act="close">Cancel</button>
+          </div>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      const stepTwo = sheet.querySelector('[data-step-two]');
+      const codeInput = sheet.querySelector('#del-code');
+      const errorNode = sheet.querySelector('[data-error]');
+      const sendNote = sheet.querySelector('[data-send-note]');
+      const sendButton = sheet.querySelector('[data-act="send"]');
+      const deleteButton = sheet.querySelector('[data-act="delete"]');
+      const account = getActiveAccount();
+      sheet.querySelector('[data-to]').textContent = account?.email || 'your email';
+
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      codeInput.addEventListener('input', () => {
+        codeInput.value = codeInput.value.replace(/[^0-9]/g, '').slice(0, 6);
+      });
+
+      sendButton.addEventListener('click', async () => {
+        sendButton.disabled = true;
+        sendButton.textContent = 'Sending…';
+        try {
+          const result = await request('/api/account/delete-code', { method: 'POST', body: {} });
+          const to = result?.to || account?.email || 'your email';
+          sheet.querySelector('[data-to]').textContent = to;
+          sendNote.textContent = `Code sent to ${to}. It expires in 10 minutes.`;
+          stepTwo.hidden = false;
+          codeInput.focus({ preventScroll: true });
+        } catch (error) {
+          sendNote.textContent = '';
+          errorNode.textContent = error.message;
+          errorNode.hidden = false;
+        }
+        sendButton.disabled = false;
+        sendButton.textContent = 'Send code';
+      });
+
+      deleteButton.addEventListener('click', async () => {
+        const code = codeInput.value.trim();
+        errorNode.hidden = true;
+        if (code.length !== 6) {
+          errorNode.textContent = 'Type the six digits from the mail.';
+          errorNode.hidden = false;
+          return;
+        }
+        deleteButton.disabled = true;
+        deleteButton.textContent = 'Deleting…';
+        try {
+          await request('/api/account/delete', { method: 'POST', body: { code } });
+          close();
+          const { signOut } = await import('./auth.js');
+          await signOut({ wipe: true });
+          toast('Your account and all its records are deleted.');
+          setTimeout(() => window.location.replace('/auth'), 900);
+        } catch (error) {
+          errorNode.textContent = error.message;
+          errorNode.hidden = false;
+          deleteButton.disabled = false;
+          deleteButton.textContent = 'Delete permanently';
+        }
+      });
+    },
+  });
 }
 
 async function clearData(root) {
