@@ -53,171 +53,24 @@ function applyTheme() {
 
 /* ------------------------------ previews --------------------------------- */
 
-const money = (minor = 0) => `Tk ${bn(new Intl.NumberFormat('en-US').format(Math.round(minor)))}`;
+/* ------------------------------ phone screen ------------------------------ */
 
-/** One product screen, drawn with divs and SVG so it stays sharp at any size. */
-function screenMarkup(kind) {
-  const head = (title, sub) => `
-    <div class="m-top">
-      <span class="m-hello">${t('Hello', 'হ্যালো')}${sub ? '' : ''}<strong>${title}</strong></span>
-      <span class="m-ava" aria-hidden="true">A</span>
-    </div>`;
-
-  if (kind === 'home') {
-    return `<div class="m-screen">
-      ${head('আয়ান')}
-      <div class="m-hero">
-        <span class="lbl">${t('Total balance', 'মোট ব্যালেন্স')}</span>
-        <span class="val">${money(15000)}</span>
-        <div class="row"><span>↓ ${t('Income', 'আয়')} ${money(15000)}</span><span>↑ ${t('Expense', 'খরচ')} ${money(0)}</span></div>
-      </div>
-      <div class="m-card">
-        <div class="m-row">
-          <span class="m-ico green" aria-hidden="true">◔</span>
-          <span class="grow"><span class="t">${t('Monthly budget', 'মাসিক বাজেট')}</span><span class="d">${t('Spent', 'খরচ')} ${money(0)} / ${money(6000)}</span></span>
-          <span class="m-amt in">${money(6000)}</span>
-        </div>
-        <div class="m-bar"><span style="width:14%"></span></div>
-      </div>
-      <div class="m-card">
-        <div class="m-row"><span class="m-ico orange" aria-hidden="true">✳</span>
-          <span class="grow"><span class="t">${t('Pocket money', 'পকেট মানি')}</span><span class="d">10 Dec 2026</span></span>
-          <span class="m-amt in">+${money(190)}</span></div>
-        <div class="m-row" style="margin-top:8px"><span class="m-ico coral" aria-hidden="true">⌂</span>
-          <span class="grow"><span class="t">${t('Food & drink', 'খাবার')}</span><span class="d">09 Dec 2026</span></span>
-          <span class="m-amt out">−${money(250)}</span></div>
-      </div>
-    </div>`;
-  }
-
-  if (kind === 'budgets') {
-    const pct = 25;
-    const dash = 2 * Math.PI * 54;
-    return `<div class="m-screen">
-      ${head(t('December', 'ডিসেম্বর'))}
-      <div class="m-card">
-        <div class="m-ring-wrap">
-          <div class="m-ring">
-            <svg viewBox="0 0 132 132" aria-hidden="true">
-              <circle class="bg" cx="66" cy="66" r="54" />
-              <circle class="fg" cx="66" cy="66" r="54" stroke-dasharray="${dash.toFixed(0)}" stroke-dashoffset="${(dash * (1 - pct / 100)).toFixed(0)}" />
-            </svg>
-            <span class="mid"><strong>${money(6000)}</strong><span>${t('Left to spend', 'খরচের বাকি')}</span></span>
-          </div>
-        </div>
-        <div class="m-split" style="margin-top:6px">
-          <div><span class="d">${t('Spent', 'খরচ')}</span><div class="m-amt out">${money(1500)}</div></div>
-          <span class="div"></span>
-          <div style="text-align:right"><span class="d">${t('Monthly', 'মাসিক')}</span><div class="m-amt">${money(6000)}</div></div>
-        </div>
-      </div>
-      <div class="m-card">
-        <div class="m-row"><span class="m-ico orange" aria-hidden="true">⌂</span>
-          <span class="grow"><span class="t">${t('Food & drink', 'খাবার')}</span><span class="d">${t('Spent', 'খরচ')} ${money(600)}</span></span>
-          <span class="m-amt">${money(2000)}</span></div>
-        <div class="m-bar"><span style="width:30%"></span></div>
-      </div>
-      <div class="m-card">
-        <div class="m-row"><span class="m-ico blue" aria-hidden="true">▤</span>
-          <span class="grow"><span class="t">${t('Transport', 'যাতায়াত')}</span><span class="d">${t('Spent', 'খরচ')} ${money(240)}</span></span>
-          <span class="m-amt">${money(1200)}</span></div>
-        <div class="m-bar"><span style="width:20%"></span></div>
-      </div>
-    </div>`;
-  }
-
-  if (kind === 'insights') {
-    return `<div class="m-screen">
-      ${head(t('Insights', 'ইনসাইট'), true)}
-      <div class="m-card" style="padding:8px 10px">
-        <div class="m-tabs" role="tablist"><span class="on">${t('Income', 'আয়')}</span><span>${t('Expense', 'খরচ')}</span></div>
-        <div class="m-chart" data-chart>
-          <svg viewBox="0 0 200 78" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="mini-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#00C698" stop-opacity="0.42" />
-              <stop offset="100%" stop-color="#00C698" stop-opacity="0" />
-            </linearGradient></defs>
-            <path d="M0 62 C18 58 26 34 40 34 S62 52 78 44 S104 16 120 22 S150 46 166 30 S188 12 200 18 L200 78 L0 78 Z" fill="url(#mini-fill)" />
-            <path d="M0 62 C18 58 26 34 40 34 S62 52 78 44 S104 16 120 22 S150 46 166 30 S188 12 200 18" fill="none" stroke="#078A6E" stroke-width="2" stroke-linecap="round" />
-            <circle data-dot cx="120" cy="22" r="3.4" fill="#078A6E" stroke="#fff" stroke-width="1.6" />
-          </svg>
-          <span class="tip" data-tip style="left:60%;top:22%">${money(1000)}</span>
-        </div>
-      </div>
-      <div class="m-card">
-        <div class="m-split">
-          <div><span class="d">${t('Total income', 'মোট আয়')}</span><div class="m-amt in">${money(15000)}</div></div>
-          <span class="div"></span>
-          <div style="text-align:right"><span class="d">${t('Total expense', 'মোট খরচ')}</span><div class="m-amt out">${money(1500)}</div></div>
-        </div>
-      </div>
-      <div class="m-card">
-        <div class="m-row"><span class="m-ico amber" aria-hidden="true">◍</span>
-          <span class="grow"><span class="t">${t('Category split', 'ক্যাটাগরি')}</span><span class="d">${t('Food 40% · Transport 16%', 'খাবার ৪০% · যাতায়াত ১৬%')}</span></span></div>
-        <div class="m-bar"><span style="width:40%"></span></div>
-      </div>
-    </div>`;
-  }
-
-  if (kind === 'entry') {
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    return `<div class="m-screen">
-      <div class="m-top"><span class="m-hello">${t('New expense', 'নতুন খরচ')}<strong>${t('Calculator', 'ক্যালকুলেটর')}</strong></span>
-        <span class="m-ava" aria-hidden="true">×</span></div>
-      <div class="m-card"><div class="m-amount-big">${bn('60+90+80')}</div>
-        <div class="m-row" style="justify-content:flex-end;gap:6px"><span class="d">${t('Total', 'মোট')}</span><span class="m-amt">${money(230)}</span></div></div>
-      <div class="m-chips"><span class="m-chip">${t('Food', 'খাবার')}</span><span class="m-chip">${t('Cash', 'ক্যাশ')}</span><span class="m-chip off">${t('Note', 'নোট')}</span><span class="m-chip off">${t('Receipt', 'রসিদ')}</span></div>
-      <div class="m-keypad">
-        ${keys.map((k) => `<span class="m-key">${bn(k)}</span>`).join('')}
-        <span class="m-key op">+</span><span class="m-key">${bn('0')}</span><span class="m-key go">${t('Save', 'সেভ')}</span>
-      </div>
-    </div>`;
-  }
-
-  if (kind === 'goals') {
-    return `<div class="m-screen">
-      ${head(t('My goals', 'আমার লক্ষ্য'))}
-      <div class="m-card m-goal">
-        <div class="head"><strong>${t('New phone', 'নতুন ফোন')}</strong><span>${money(18000)} / ${money(30000)}</span></div>
-        <div class="m-bar"><span style="width:60%"></span></div>
-        <span class="d">${t('Target', 'লক্ষ্য')} · Jun 2027</span>
-      </div>
-      <div class="m-card m-goal">
-        <div class="head"><strong>${t('Trip to Cox', 'কক্সবাজার')}</strong><span>${money(4000)} / ${money(10000)}</span></div>
-        <div class="m-bar"><span style="width:40%"></span></div>
-        <span class="d">${t('Target', 'লক্ষ্য')} · Mar 2027</span>
-      </div>
-      <div class="m-card" style="display:grid;place-items:center;padding:14px">
-        <span class="m-chip">+ ${t('Add funds', 'টাকা যোগ')}</span>
-      </div>
-    </div>`;
-  }
-
-  return `<div class="m-screen">
-    <div class="m-top"><img src="/icons/logo-128.png" width="26" height="26" alt="" style="border-radius:8px" />
-      <span class="m-badge">${t('Offline ready', 'অফলাইন রেডি')}</span></div>
-    <div class="m-card" style="display:grid;gap:8px">
-      <span class="m-google"><span aria-hidden="true">G</span> ${t('Continue with Google', 'গুগল দিয়ে চালিয়ে যান')}</span>
-      <span class="d" style="text-align:center">${t('or email + 6-digit code', 'অথবা ইমেইল + ৬ ডিজিট কোড')}</span>
-    </div>
-    <div class="m-card" style="display:grid;gap:6px">
-      <span class="d">${t('We sent a code to you@mail.com', 'আপনার মেইলে কোড পাঠানো হয়েছে')}</span>
-      <div class="m-otp">${['4', '9', '2', '7', '1', '6'].map((d) => `<span>${bn(d)}</span>`).join('')}</div>
-    </div>
-    <div class="m-card m-row"><span class="m-ico slate" aria-hidden="true">⇄</span>
-      <span class="grow"><span class="t">${t('Synced to cloud', 'ক্লাউডে সিঙ্ক')}</span><span class="d">${t('English · বাংলা', 'ইংরেজি · বাংলা')}</span></span>
-      <span class="m-amt in">✓</span></div>
-  </div>`;
-}
+// The 3D phone shows the real captures, so what people see is what they get.
+const PHONE_SHOTS = {
+  home: '/screenshots/home.png',
+  budgets: '/screenshots/budgets.png',
+  insights: '/screenshots/insights.png',
+  goals: '/screenshots/goals.png',
+};
+let phoneTab = 'home';
 
 function paintPhone() {
   const host = $('#phone-screen');
   if (!host) return;
-  host.innerHTML = screenMarkup(phoneTab);
-  bindChart(host);
+  const src = PHONE_SHOTS[phoneTab] || PHONE_SHOTS.home;
+  if (host.querySelector('img')?.getAttribute('src') === src) return;
+  host.innerHTML = `<img class="phone-shot" src="${src}" alt="WalletPlanner ${phoneTab} screen" decoding="async" />`;
 }
-
-let phoneTab = 'home';
 
 /* ---------------------------- gallery previews ---------------------------- */
 
@@ -264,38 +117,6 @@ function placeholder(body, number, label) {
   body.innerHTML = `<div class="shot-missing"><strong>${t('Screen', 'স্ক্রিন')} ${number}</strong>
     <span>${label}</span>
     <code>/screenshots/screen-${number}.png</code></div>`;
-}
-
-/* --------------------------- chart scrubbing ----------------------------- */
-
-function bindChart(root) {
-  const chart = $('[data-chart]', root);
-  if (!chart) return;
-  const dot = $('[data-dot]', chart);
-  const tip = $('[data-tip]', chart);
-  const values = [0, 120, 90, 250, 600, 420, 900, 1000, 640, 320, 780, 1500, 1100];
-  const cx = [0, 18, 34, 52, 68, 84, 100, 118, 136, 154, 172, 186, 200];
-  const cy = [62, 58, 46, 40, 46, 44, 30, 24, 34, 30, 22, 16, 18];
-
-  const scrub = (event) => {
-    const rect = chart.getBoundingClientRect();
-    const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
-    let best = 0;
-    for (let i = 1; i < cx.length; i += 1) {
-      if (Math.abs(cx[i] / 200 * rect.width - x) < Math.abs(cx[best] / 200 * rect.width - x)) best = i;
-    }
-    if (dot) {
-      dot.setAttribute('cx', String(cx[best]));
-      dot.setAttribute('cy', String(cy[best]));
-    }
-    if (tip) {
-      tip.textContent = money(values[best]);
-      tip.style.left = `${(cx[best] / 200) * 100}%`;
-      tip.style.top = `${(cy[best] / 78) * 100}%`;
-    }
-  };
-  chart.addEventListener('pointerdown', scrub);
-  chart.addEventListener('pointermove', (event) => { if (event.pointerType === 'mouse') scrub(event); });
 }
 
 /* ------------------------------ 3D stage --------------------------------- */
