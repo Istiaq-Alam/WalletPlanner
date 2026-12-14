@@ -182,13 +182,9 @@
   --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
-/* Accent overrides chosen in Settings. Teal (default) uses the tokens above. */
-[data-accent='blue'] { --accent-primary: #1c5fa8; --accent-bright: #3B82D6; --accent-gradient: linear-gradient(135deg, #3B82D6 0%, #1C5FA8 60%, #154A86 100%); --accent-weak: #dde9f7; }
-[data-accent='clay'] { --accent-primary: #a1502f; --accent-bright: #D9774F; --accent-gradient: linear-gradient(135deg, #D9774F 0%, #A1502F 60%, #7E3C22 100%); --accent-weak: #f7e5dc; }
-[data-accent='plum'] { --accent-primary: #6d4a7c; --accent-bright: #A476B8; --accent-gradient: linear-gradient(135deg, #A476B8 0%, #6D4A7C 60%, #553A62 100%); --accent-weak: #ede3f1; }
-[data-theme='dark'][data-accent='blue'] { --accent-primary: #6aa7e8; --accent-bright: #8BBDF0; --accent-weak: #1b2c3d; }
-[data-theme='dark'][data-accent='clay'] { --accent-primary: #e08a63; --accent-bright: #EFA27F; --accent-weak: #3a271e; }
-[data-theme='dark'][data-accent='plum'] { --accent-primary: #b993c9; --accent-bright: #CDB0DA; --accent-weak: #302436; }
+/* Accent overrides chosen in Settings. Teal (default) uses the tokens above.
+   These rules live at the end of skins.css so a chosen accent also wins over
+   the accent color that a skin sets for itself. */
 
 *,
 *::before,

@@ -9,4 +9,8 @@
     document.documentElement.dataset.accent = raw.accent || 'teal';
     document.documentElement.dataset.skin = raw.skin || 'classic';
   } catch (e) { /* defaults are already in the markup */ }
+  // The launch screen plays once per session; reloads skip it before paint.
+  try {
+    if (sessionStorage.getItem('wp_splash') === '1') document.documentElement.dataset.splash = 'skip';
+  } catch (e) { /* private mode: show the splash */ }
 })();

@@ -152,6 +152,23 @@
   transform: scale(0.985);
 }
 
+/* Route change: the content glides in and out while the top bar and the tab
+   bar stay still, the way a native tab switch looks. */
+#view { view-transition-name: app-view; }
+
+@keyframes vt-out {
+  to { opacity: 0; transform: translateY(-6px) scale(0.996); }
+}
+@keyframes vt-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.996); }
+}
+
+::view-transition-old(app-view) { animation: vt-out 140ms ease both; }
+::view-transition-new(app-view) { animation: vt-in 220ms var(--ease-out) both; }
+
+/* Press state set by motion.js on pointerdown, before the finger lifts. */
+.is-pressed { transform: scale(0.972); }
+
 /* Reduced motion: keep the final state, drop movement. */
 @media (prefers-reduced-motion: reduce) {
   .stagger-item,
@@ -183,4 +200,7 @@
   .cat-card:hover,
   .goal-card:hover,
   .tile:hover { transform: none; }
+  .is-pressed { transform: none; }
+  ::view-transition-old(app-view),
+  ::view-transition-new(app-view) { animation: none; }
 }

@@ -37,8 +37,8 @@ export async function render(root) {
     <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="ring-gradient" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#00C698" />
-          <stop offset="100%" stop-color="#06735B" />
+          <stop offset="0%" stop-color="var(--accent-bright)" />
+          <stop offset="100%" stop-color="var(--accent-primary)" />
         </linearGradient>
       </defs>
     </svg>
@@ -106,7 +106,7 @@ export async function render(root) {
         </div>`}
     </div>
 
-    <p class="card-foot-note">Safe to spend takes the month cap (or expected income when no cap is set), subtracts what you have spent, and divides the rest by the days left. It updates after every entry.</p>`;
+    <p class="card-foot-note">Safe to spend takes your wallet balance (or the month cap when that is lower), divides it by the days left in the month, and updates after every entry. Income you add raises the balance.</p>`;
 
   staggerIn(root, '.category-list > *', 50);
   animateRings(root);

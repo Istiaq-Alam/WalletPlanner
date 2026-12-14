@@ -1,0 +1,218 @@
+/**
+ * Finger gestures that make the web app feel installed:
+ * - swipe left or right to move between the four tabs
+ * - pull down at the top of a page to sync
+ * - press and hold a row for quick actions
+ *
+ * Every gesture is careful: it needs a clear movement, it ignores sheets,
+ * form fields and horizontal scrollers, and it does nothing on a mouse.
+ */
+
+import { haptic } from './motion.js';
+
+const TABS = ['/', '/budgets', '/analytics', '/transactions'];
+const SWIPE_MIN = 64;
+const PULL_MIN = 72;
+
+function sheetOpen() {
+  return Boolean(document.querySelector('.sheet-backdrop'));
+}
+
+function blockedTarget(node) {
+  return node instanceof Element && Boolean(node.closest(
+    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .scroll-x, .chips, .segmented, .keypad, .month-pill',
+  ));
+}
+
+export function startGestures({ onSync } = {}) {
+  swipeTabs();
+  pullToSync(onSync);
+  longPressRows();
+}
+
+/* ---------------------------------------------------------------- swipe --- */
+
+function swipeTabs() {
+  let start = null;
+
+  document.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target)) {
+      start = null;
+      return;
+    }
+    const touch = event.touches[0];
+    start = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+  }, { passive: true });
+
+  document.addEventListener('touchend', (event) => {
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const elapsed = Date.now() - start.at;
+    start = null;
+    if (elapsed > 700) return;
+    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    const index = TABS.indexOf(path);
+    if (index === -1) return;
+    const next = TABS[index + (dx < 0 ? 1 : -1)];
+    if (!next) return;
+
+    haptic(10);
+    import('./router.js').then(({ navigate }) => navigate(next));
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+}
+
+/* ------------------------------------------------------------- pull down --- */
+
+function pullToSync(onSync) {
+  const indicator = document.createElement('div');
+  indicator.className = 'pull-indicator';
+  indicator.setAttribute('aria-hidden', 'true');
+  indicator.innerHTML = '<span class="pull-spinner"></span><span class="pull-text">Pull to sync</span>';
+  document.body.append(indicator);
+
+  let startY = null;
+  let pulled = 0;
+  let busy = false;
+
+  const reset = () => {
+    pulled = 0;
+    indicator.classList.remove('is-visible', 'is-ready');
+    indicator.style.transform = '';
+  };
+
+  document.addEventListener('touchstart', (event) => {
+    if (busy || event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target) || window.scrollY > 0) {
+      startY = null;
+      return;
+    }
+    startY = event.touches[0].clientY;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (event) => {
+    if (startY === null) return;
+    const dy = event.touches[0].clientY - startY;
+    if (dy <= 0) { reset(); return; }
+    pulled = Math.min(dy * 0.5, 110);
+    if (pulled < 8) { reset(); return; }
+    indicator.classList.add('is-visible');
+    indicator.classList.toggle('is-ready', pulled >= PULL_MIN);
+    indicator.style.transform = `translate(-50%, ${pulled - 60}px)`;
+  }, { passive: true });
+
+  document.addEventListener('touchend', async () => {
+    const ready = pulled >= PULL_MIN;
+    startY = null;
+    if (!ready) { reset(); return; }
+    busy = true;
+    indicator.classList.add('is-busy');
+    indicator.style.transform = 'translate(-50%, 0)';
+    const text = indicator.querySelector('.pull-text');
+    if (text) text.textContent = 'Syncing…';
+    haptic(14);
+    try {
+      await onSync?.();
+    } finally {
+      busy = false;
+      indicator.classList.remove('is-busy', 'is-visible', 'is-ready');
+      if (text) text.textContent = 'Pull to sync';
+      reset();
+    }
+  }, { passive: true });
+}
+
+/* ------------------------------------------------------------ long press --- */
+
+function longPressRows() {
+  let timer = null;
+  let origin = null;
+  let row = null;
+
+  const cancel = () => {
+    window.clearTimeout(timer);
+    timer = null;
+    origin = null;
+    row = null;
+  };
+
+  document.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') return;
+    if (!(event.target instanceof Element)) return;
+    const target = event.target.closest('[data-tx]');
+    if (!target || sheetOpen()) return;
+    row = target;
+    origin = { x: event.clientX, y: event.clientY };
+    timer = window.setTimeout(() => {
+      const el = row;
+      cancel();
+      if (!el) return;
+      haptic(16);
+      el.classList.add('is-pressed');
+      window.setTimeout(() => el.classList.remove('is-pressed'), 180);
+      quickActions(el.dataset.tx);
+    }, 480);
+  }, { passive: true });
+
+  document.addEventListener('pointermove', (event) => {
+    if (!origin) return;
+    if (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10) cancel();
+  }, { passive: true });
+
+  document.addEventListener('pointerup', cancel, { passive: true });
+  document.addEventListener('pointercancel', cancel, { passive: true });
+}
+
+async function quickActions(id) {
+  if (!id) return;
+  const [{ getRow, softDeleteRow }, { openSheet, confirmSheet, toast, fmtMoney, fmtDate, escapeHtml }, api, entry] = await Promise.all([
+    import('./db-offline.js'),
+    import('./ui.js'),
+    import('./api.js'),
+    import('./views/entry-sheet.js'),
+  ]);
+  const tx = await getRow('transactions', id);
+  if (!tx || tx.deleted_at) return;
+
+  openSheet({
+    title: 'Quick actions',
+    render: (close) => `
+      <div class="sheet-head">
+        <div>
+          <p class="field-hint">${escapeHtml(fmtDate(tx.transaction_at, 'long'))}</p>
+          <h2 class="sheet-title">${fmtMoney(tx.amount_minor)}</h2>
+        </div>
+        <button class="icon-btn" type="button" data-act="close" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body sheet-body-tight">
+        <button class="btn" type="button" data-act="edit">Edit this entry</button>
+        <button class="btn danger" type="button" data-act="delete">Delete this entry</button>
+        <button class="btn ghost" type="button" data-act="close">Cancel</button>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelector('[data-act="edit"]').addEventListener('click', () => {
+        close();
+        entry.openEntrySheet({ transaction: tx });
+      });
+      sheet.querySelector('[data-act="delete"]').addEventListener('click', async () => {
+        close();
+        const ok = await confirmSheet({
+          title: 'Delete transaction?',
+          message: 'It disappears from your totals on every device. This cannot be undone.',
+          confirmLabel: 'Delete',
+          danger: true,
+        });
+        if (!ok) return;
+        await softDeleteRow('transactions', tx.id);
+        if (tx.receipt_key) await api.deleteReceipt(tx.receipt_key).catch(() => {});
+        toast('Entry deleted.');
+        window.dispatchEvent(new Event('wp:changed'));
+      });
+    },
+  });
+}

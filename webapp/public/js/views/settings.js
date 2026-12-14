@@ -23,6 +23,10 @@ const ACCENTS = [
   { id: 'blue', label: 'Blue', color: '#1c5fa8' },
   { id: 'clay', label: 'Clay', color: '#a1502f' },
   { id: 'plum', label: 'Plum', color: '#6d4a7c' },
+  { id: 'rose', label: 'Rose', color: '#b03a5b' },
+  { id: 'amber', label: 'Amber', color: '#9a6b0f' },
+  { id: 'forest', label: 'Forest', color: '#22734a' },
+  { id: 'midnight', label: 'Midnight', color: '#35397f' },
 ];
 
 /* Theme styles. Each one is a full re-skin from css/skins.css. */
@@ -84,7 +88,7 @@ export async function render(root) {
         <span class="setting-icon setting-icon-mint">${icon('wallet', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">Monthly income</span>
-          <span class="setting-sub">Used for safe to spend when no budget is set</span>
+          <span class="setting-sub">Fallback for safe to spend when no wallet holds money</span>
         </span>
         <span class="setting-value">${settings.monthly_income_minor ? fmtMoney(settings.monthly_income_minor) : 'Not set'}</span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -357,7 +361,7 @@ function openIncomeSheet(currentMinor, root) {
           <label class="label" for="i-amount">Expected income each month</label>
           <input class="input" id="i-amount" inputmode="decimal" autocomplete="off"
             value="${currentMinor ? (currentMinor / decimals).toFixed(2) : ''}" placeholder="0.00" />
-          <p class="field-hint">Safe to spend uses this when the month has no budget cap.</p>
+          <p class="field-hint">Safe to spend uses this only when no wallet holds money.</p>
           <p class="field-error" id="i-error" hidden>Enter a number, or 0 to clear it.</p>
         </div>
         <div class="sheet-actions">

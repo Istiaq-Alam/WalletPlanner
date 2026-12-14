@@ -7,6 +7,8 @@ import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getA
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile } from './api.js';
 import { toast } from './ui.js';
+import { startMotion } from './motion.js';
+import { startGestures } from './gestures.js';
 import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
 import { openAccountSheet } from './views/auth.js';
@@ -38,6 +40,13 @@ function lockBrowserGestures() {
   }, { passive: false });
 }
 
+/** Keep local data when the phone runs out of space. No prompt, no dialog. */
+function requestPersistentStorage() {
+  navigator.storage?.persisted?.()
+    .then((granted) => (granted ? true : navigator.storage.persist?.()))
+    .catch(() => {});
+}
+
 async function boot() {
   lockBrowserGestures();
   await seedDefaults();
@@ -62,8 +71,16 @@ async function boot() {
   });
   window.addEventListener('wp:auth-changed', () => reloadRoute());
 
+  // Ask the browser to keep this database when the device is low on space.
+  requestPersistentStorage();
+  startMotion();
+  // Swipe between tabs, pull down to sync, hold a row for quick actions.
+  startGestures({ onSync: runSync });
+
   // The topbar sync icon reports the state; tapping it reads the account again.
-  document.getElementById('sync-chip')?.addEventListener('click', async () => {
+  document.getElementById('sync-chip')?.addEventListener('click', runSync);
+
+  async function runSync() {
     const { pending, lastSync, online } = await syncFacts();
     if (!online) {
       toast(pending
@@ -86,7 +103,7 @@ async function boot() {
       return;
     }
     toast(lastSync ? 'Up to date. Everything is synced.' : 'Synced. Your data is backed up.');
-  });
+  }
 
   window.addEventListener('wp:changed', () => refresh());
   // A finished pull means other devices wrote rows: redraw what is on screen.

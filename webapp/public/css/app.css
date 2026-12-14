@@ -1127,7 +1127,8 @@
   border-radius: 50%;
 }
 
-.stat-icon-income { background: var(--income-weak); color: var(--income-color); }
+/* Income cards follow the accent, so a theme change shows here too. */
+.stat-icon-income { background: var(--accent-weak); color: var(--accent-primary); }
 .stat-icon-expense { background: var(--expense-weak); color: var(--expense-color); }
 
 .stat-label {
@@ -1143,7 +1144,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.stat-value.income { color: var(--income-color); }
+.stat-value.income { color: var(--accent-primary); }
 .stat-value.expense { color: var(--expense-color); }
 
 .chart-card { display: grid; gap: 12px; }
@@ -1859,6 +1860,24 @@ label.setting-row,
   padding: 10px 18px 6px;
 }
 
+/* Confirm dialogs stay small and tight: a title, one line of text, two keys. */
+.sheet.is-confirm {
+  max-width: 384px;
+  padding-bottom: calc(var(--safe-bottom) + 2px);
+}
+
+.sheet.is-confirm .sheet-head { padding: 16px 18px 2px; }
+
+.sheet-message {
+  margin: 0;
+  padding: 0 18px;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.sheet.is-confirm .sheet-actions { padding: 14px 18px 2px; }
+
 .amount-box {
   display: grid;
   gap: 4px;
@@ -2500,6 +2519,16 @@ body.is-onboarding .view {
   font-weight: 600;
 }
 
+.auth-note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken, rgba(16, 24, 20, 0.05));
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
 /* Google, one-time codes and password reset -------------------------------- */
 
 .auth-google-slot {
@@ -2510,9 +2539,10 @@ body.is-onboarding .view {
   margin-top: 4px;
 }
 
+/* Keep Google's own button at the size it draws, centred. Stretching the
+   iframe cuts the pill outline, so let it size itself. */
 .auth-google-slot > div,
 .auth-google-slot iframe {
-  width: 100% !important;
   max-width: 100%;
   border-radius: var(--radius-pill) !important;
   overflow: hidden;
@@ -2534,6 +2564,53 @@ body.is-onboarding .view {
   flex: 1;
   height: 1px;
   background: var(--divider);
+}
+
+/* Pull down from the top of a page to sync. */
+.pull-indicator {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -60px);
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.pull-indicator.is-visible { opacity: 1; }
+.pull-indicator.is-ready { color: var(--accent-primary); }
+
+.pull-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+}
+
+.pull-indicator.is-busy .pull-spinner { animation: pull-spin 700ms linear infinite; }
+
+@keyframes pull-spin {
+  to { transform: rotate(360deg); }
+}
+
+.auth-google-failed {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-align: center;
 }
 
 .auth-linked {

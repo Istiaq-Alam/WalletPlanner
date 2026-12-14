@@ -17,6 +17,20 @@ const ROUTES = {
 
 let current = null;
 let renderToken = 0;
+let lastPath = null;
+const SCROLL_MEMORY = new Map();
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Cross-fade between views, where the browser supports it. */
+function withTransition(paint) {
+  if (!document.startViewTransition || prefersReducedMotion()) return paint();
+  try {
+    return document.startViewTransition(paint).finished;
+  } catch (error) {
+    return paint();
+  }
+}
 
 export function navigate(path, { replace = false } = {}) {
   const url = new URL(path, window.location.origin);
@@ -79,7 +93,7 @@ export async function refresh() {
   await render(main);
 }
 
-async function renderRoute(path) {
+async function paintRoute(path) {
   const main = document.getElementById('view');
   if (!main) return;
   closeSheet();
@@ -148,6 +162,23 @@ function signedIn() {
 }
 
 /** Redraw whatever route is showing after a session or account change. */
+/**
+ * Each tab keeps its own scroll position, the way a set of native tabs does.
+ * The first render of the session starts at the top.
+ */
+async function renderRoute(path) {
+  if (lastPath && lastPath !== path) SCROLL_MEMORY.set(lastPath, window.scrollY);
+  const restore = lastPath && lastPath !== path ? SCROLL_MEMORY.get(path) : null;
+
+  await withTransition(() => paintRoute(path));
+
+  if (restore) {
+    requestAnimationFrame(() => window.scrollTo({ top: restore }));
+  }
+  if (!lastPath) window.dispatchEvent(new Event('wp:ready'));
+  lastPath = path;
+}
+
 export function reloadRoute() {
   if (!signedIn() && window.location.pathname !== '/auth') {
     window.location.replace('/auth');

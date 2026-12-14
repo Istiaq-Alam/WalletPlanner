@@ -403,8 +403,8 @@ function openFundSheet({ item, root }) {
 }
 
 function safeCopy(safe, isCurrent) {
-  if (safe.plan <= 0) return 'Add income or a budget to see a daily figure.';
-  if (safe.over) return `Over the plan by ${fmtMoney(-safe.remaining)}.`;
+  if (safe.over) return `Short by ${fmtMoney(-safe.remaining)}.`;
+  if (safe.remaining <= 0) return 'Add money to a wallet, or set a budget, to see a daily figure.';
   if (!isCurrent) return `${fmtMoney(safe.remaining)} was left at the end of the month.`;
   return `${fmtMoney(safe.remaining)} left for ${safe.daysLeft} ${safe.daysLeft === 1 ? 'day' : 'days'}.`;
 }

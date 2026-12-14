@@ -23,7 +23,8 @@ import { toast, openSheet, icon, escapeHtml } from '../ui.js';
 
 const ITERATIONS = 100000;
 const enc = new TextEncoder();
-const GIS_SRC = 'https://accounts.google.com/gsi/client';
+// hl=en keeps Google's own label in English, like the rest of the page.
+const GIS_SRC = 'https://accounts.google.com/gsi/client?hl=en';
 
 const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 const bytes = (text) => Uint8Array.from(text.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) || []);
@@ -138,7 +139,12 @@ function loadGoogleScript() {
 
 export async function render(root) {
   const accounts = getDeviceAccounts();
-  let mode = accounts.length ? 'unlock' : 'signin';
+  const activeId = getActiveUserId();
+  // A saved account with no token lost its server session. Start on the form,
+  // not on the card list, so one password brings it back.
+  const expired = accounts.find((account) => account.id === activeId && !account.token)
+    || accounts.find((account) => !account.token);
+  let mode = accounts.length && !(expired && navigator.onLine) ? 'unlock' : 'signin';
   let pending = { email: '', name: '', password: '', purpose: 'signup_verify' };
   let forgotEmail = '';
   let googleProfile = null;
@@ -161,6 +167,8 @@ export async function render(root) {
           <button class="segment" type="button" role="tab" data-mode="signin">Sign in</button>
           <button class="segment" type="button" role="tab" data-mode="signup">Create account</button>
         </div>
+
+        <p class="auth-note" data-auth-note hidden></p>
 
         <!-- Sign in / create account -->
         <section data-panel="form">
@@ -283,6 +291,13 @@ export async function render(root) {
 
   const hideErrors = () => {
     [error, otpError, $('#forgot-error'), $('#forgot-reset-error')].forEach((node) => { node.hidden = true; });
+  };
+
+  // A short line that explains why the form is open (for example an ended session).
+  const authNote = $('[data-auth-note]');
+  const setNote = (message) => {
+    authNote.textContent = message || '';
+    authNote.hidden = !message;
   };
 
   /* ------------------------------ code boxes ------------------------------ */
@@ -421,14 +436,25 @@ export async function render(root) {
   const paintGoogle = (config) => {
     const clientId = String(config.google_client_id || '');
     if (!clientId || googleProfile) return setGoogleVisible(false);
+    // A short deadline: a blocked or slow Google script must not leave a gap
+    // in the form. The message tells the user what to do instead.
     loadGoogleScript().then((ready) => {
-      if (!ready) return setGoogleVisible(false);
+      if (!ready) {
+        googleSlots.forEach((slot) => {
+          slot.innerHTML = '<p class="auth-google-failed">Google sign-in did not load. Use your email below, or reload the page.</p>';
+        });
+        setGoogleVisible(true);
+        return;
+      }
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: handleGoogleCredential,
         auto_select: false,
         cancel_on_tap_outside: true,
       });
+      // Show the slot first: a hidden element has no width, and Google draws
+      // its button to the width it is given.
+      setGoogleVisible(true);
       googleSlots.forEach((slot) => {
         slot.innerHTML = '';
         window.google.accounts.id.renderButton(slot, {
@@ -438,10 +464,11 @@ export async function render(root) {
           text: 'continue_with',
           shape: 'pill',
           logo_alignment: 'left',
-          width: Math.max(200, Math.min(400, Math.round(slot.getBoundingClientRect().width) || 320)),
+          // The page is in English, so keep Google's label in English too.
+          locale: 'en',
+          width: Math.max(200, Math.min(400, Math.round(slot.clientWidth) || 320)),
         });
       });
-      setGoogleVisible(true);
     });
   };
 
@@ -614,6 +641,7 @@ export async function render(root) {
     submit.disabled = true;
     submit.textContent = mode === 'signup' ? 'Creating account…' : 'Signing in…';
     error.hidden = true;
+    setNote('');
 
     try {
       const payload = mode === 'signup'
@@ -654,19 +682,32 @@ export async function render(root) {
   async function unlockSaved(id) {
     const account = getDeviceAccounts().find((entry) => entry.id === id);
     if (!account) return;
-    if (!account.token && !account.verifier) {
-      showError(error, 'Sign in with your password to open this account again.');
-      goTo('signin');
-      $('#auth-email').value = account.email || '';
-      $('#auth-password').focus();
+    if (account.token) {
+      await useAccount(id);
+      await afterSignIn(account);
       return;
     }
+    // No token: the server session ended, so the account needs a new one.
+    // A password prints a new token; a Google account signs in with Google.
     await useAccount(id);
-    await afterSignIn(account);
+    goTo('signin');
+    $('#auth-email').value = account.email || '';
+    $('#auth-password').value = '';
+    setNote(account.verifier
+      ? 'Your session ended. Enter your password to sign in again.'
+      : 'Your session ended. Use the Google button to sign in again.');
+    ($('#auth-password')).focus();
   }
 
   paintPanels();
   paintResend();
+
+  if (expired && navigator.onLine) {
+    $('#auth-email').value = expired.email || '';
+    setNote(expired.verifier
+      ? 'Your session ended. Enter your password to sign in again.'
+      : 'Your session ended. Use the Google button to sign in again.');
+  }
 
   // Config drives the Google button; the screens work without it.
   api('/api/auth/config', null, { method: 'GET' })

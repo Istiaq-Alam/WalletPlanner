@@ -637,3 +637,35 @@
   backdrop-filter: blur(14px) saturate(1.4);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
 }
+
+/* ========================= ACCENT OVERRIDES =============================
+   The color picked in Settings. These rules come last, so they also replace
+   the accent that a skin sets for itself: every button, link, bar and chart
+   follows the chosen color. Teal is the default and needs no rule.
+
+   Each color sets the same five tokens:
+     primary  solid fills and text     strong  text on a weak fill
+     bright   highlights               weak    soft fills
+     gradient fills of the hero and round buttons. */
+
+:root[data-accent='blue'] { --accent-primary: #1c5fa8; --accent-strong: #174c88; --accent-bright: #3B82D6; --accent-gradient: linear-gradient(135deg, #3B82D6 0%, #1C5FA8 60%, #154A86 100%); --accent-weak: #dde9f7; }
+:root[data-accent='clay'] { --accent-primary: #a1502f; --accent-strong: #833f25; --accent-bright: #D9774F; --accent-gradient: linear-gradient(135deg, #D9774F 0%, #A1502F 60%, #7E3C22 100%); --accent-weak: #f7e5dc; }
+:root[data-accent='plum'] { --accent-primary: #6d4a7c; --accent-strong: #5a3c67; --accent-bright: #A476B8; --accent-gradient: linear-gradient(135deg, #A476B8 0%, #6D4A7C 60%, #553A62 100%); --accent-weak: #ede3f1; }
+:root[data-accent='rose'] { --accent-primary: #b03a5b; --accent-strong: #8f2f4a; --accent-bright: #E0618B; --accent-gradient: linear-gradient(135deg, #E0618B 0%, #B03A5B 60%, #8C2B46 100%); --accent-weak: #fbe4ea; }
+:root[data-accent='amber'] { --accent-primary: #9a6b0f; --accent-strong: #7d560a; --accent-bright: #D99A2B; --accent-gradient: linear-gradient(135deg, #D99A2B 0%, #9A6B0F 60%, #7A5209 100%); --accent-weak: #fbf0d9; }
+:root[data-accent='forest'] { --accent-primary: #22734a; --accent-strong: #1a5c3b; --accent-bright: #3FA76E; --accent-gradient: linear-gradient(135deg, #3FA76E 0%, #22734A 60%, #175434 100%); --accent-weak: #dff3e6; }
+:root[data-accent='midnight'] { --accent-primary: #35397f; --accent-strong: #2a2d66; --accent-bright: #5C63C4; --accent-gradient: linear-gradient(135deg, #5C63C4 0%, #35397F 60%, #262A61 100%); --accent-weak: #e5e6f7; }
+
+/* Dark mode uses lighter text colors, so the gradient also gets deeper: the
+   white hero text stays readable. */
+:root[data-theme='dark'][data-accent='blue'] { --accent-primary: #6aa7e8; --accent-strong: #8BBDF0; --accent-bright: #8BBDF0; --accent-gradient: linear-gradient(135deg, #5E9BD9 0%, #4A83BC 60%, #35618C 100%); --accent-weak: #1b2c3d; }
+:root[data-theme='dark'][data-accent='clay'] { --accent-primary: #e08a63; --accent-strong: #EFA27F; --accent-bright: #EFA27F; --accent-gradient: linear-gradient(135deg, #C97A55 0%, #B26240 60%, #8C4A2F 100%); --accent-weak: #3a271e; }
+:root[data-theme='dark'][data-accent='plum'] { --accent-primary: #b993c9; --accent-strong: #CDB0DA; --accent-bright: #CDB0DA; --accent-gradient: linear-gradient(135deg, #A87BB9 0%, #8E6099 60%, #6E4A78 100%); --accent-weak: #302436; }
+:root[data-theme='dark'][data-accent='rose'] { --accent-primary: #ef8fa9; --accent-strong: #F5AEC1; --accent-bright: #F5AEC1; --accent-gradient: linear-gradient(135deg, #D2748F 0%, #B25A76 60%, #8C4259 100%); --accent-weak: #3a2029; }
+:root[data-theme='dark'][data-accent='amber'] { --accent-primary: #e6b45c; --accent-strong: #F0C880; --accent-bright: #F0C880; --accent-gradient: linear-gradient(135deg, #C79A4E 0%, #A87C2E 60%, #85601F 100%); --accent-weak: #3a2f1a; }
+:root[data-theme='dark'][data-accent='forest'] { --accent-primary: #6fc79a; --accent-strong: #93D8B4; --accent-bright: #93D8B4; --accent-gradient: linear-gradient(135deg, #55A87C 0%, #3A855F 60%, #2A6849 100%); --accent-weak: #1b3226; }
+:root[data-theme='dark'][data-accent='midnight'] { --accent-primary: #9aa0ea; --accent-strong: #B4B9F2; --accent-bright: #B4B9F2; --accent-gradient: linear-gradient(135deg, #6F75C4 0%, #555AA6 60%, #3E4282 100%); --accent-weak: #232544; }
+
+/* The classic skin has no colour of its own, so its structural tiles follow
+   the accent too. The other skins keep their own look. */
+:root[data-skin='classic'] .tile-teal { background: var(--accent-primary); }

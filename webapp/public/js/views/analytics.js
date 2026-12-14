@@ -162,7 +162,11 @@ function paintChart(root) {
   ]);
   const line = smoothPath(points);
   const area = `${line} L${CHART_W},${CHART_H} L0,${CHART_H} Z`;
-  const tone = series === 'income' ? { stroke: '#078A6E', fill: '#00C698', tip: '#078A6E' } : { stroke: '#E53935', fill: '#E53935', tip: '#E53935' };
+  // Income follows the accent color, spending stays red, so a theme change
+  // also shows in the chart.
+  const tone = series === 'income'
+    ? { stroke: 'var(--accent-primary)', fill: 'var(--accent-bright)', tip: 'var(--accent-primary)' }
+    : { stroke: '#E53935', fill: '#E53935', tip: '#E53935' };
   const ticks = [max, max / 2, 0];
   const labelEvery = Math.max(1, Math.ceil(points.length / 5));
 

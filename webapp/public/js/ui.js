@@ -381,13 +381,13 @@ export function closeSheet() {
  * Open a bottom sheet. Returns a promise that resolves when it closes.
  * `render(close)` returns the sheet HTML; `mount(sheetEl, close)` wires events.
  */
-export function openSheet({ title, render, mount, dismissible = true }) {
+export function openSheet({ title, render, mount, dismissible = true, className = '' }) {
   closeSheet();
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'sheet-backdrop';
     const sheet = document.createElement('div');
-    sheet.className = 'sheet';
+    sheet.className = `sheet ${className}`.trim();
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
     sheet.setAttribute('aria-label', title);
@@ -434,9 +434,69 @@ export function openSheet({ title, render, mount, dismissible = true }) {
 
     sheet.innerHTML = render(close);
     mount?.(sheet, close);
+    if (dismissible) sheetDrag(sheet, backdrop, close);
     const firstField = sheet.querySelector('input:not([type="file"]):not([type="hidden"]), select, textarea');
     (firstField || sheet.querySelector('button'))?.focus({ preventScroll: true });
   });
+}
+
+/**
+ * Pull the sheet down with a finger to close it, the way a phone app works.
+ * A short pull snaps back. A long pull fades the sheet out and closes it.
+ */
+function sheetDrag(sheet, backdrop, close) {
+  let startY = 0;
+  let startX = 0;
+  let distance = 0;
+  let dragging = false;
+  let active = false;
+
+  const reset = () => {
+    active = false;
+    dragging = false;
+    distance = 0;
+    sheet.classList.remove('is-dragging');
+    sheet.style.transform = '';
+    backdrop.style.opacity = '';
+  };
+
+  sheet.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') return;
+    if (sheet.scrollTop > 0) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, .keypad, canvas')) return;
+    active = true;
+    startY = event.clientY;
+    startX = event.clientX;
+  }, { passive: true });
+
+  sheet.addEventListener('pointermove', (event) => {
+    if (!active) return;
+    const dy = event.clientY - startY;
+    const dx = Math.abs(event.clientX - startX);
+    if (dy <= 4 || dy < dx) return;
+    dragging = true;
+    distance = dy;
+    sheet.classList.add('is-dragging');
+    sheet.style.transform = `translateY(${dy}px)`;
+    backdrop.style.opacity = String(Math.max(0.3, 1 - dy / 460));
+  }, { passive: true });
+
+  const finish = () => {
+    if (!active) return;
+    if (!dragging) { reset(); return; }
+    if (distance > 96) {
+      sheet.style.transform = 'translateY(110%)';
+      backdrop.style.opacity = '0';
+      window.setTimeout(close, 190);
+      active = false;
+      dragging = false;
+      return;
+    }
+    reset();
+  };
+
+  sheet.addEventListener('pointerup', finish, { passive: true });
+  sheet.addEventListener('pointercancel', finish, { passive: true });
 }
 
 export function confirmSheet({ title, message, confirmLabel = 'Confirm', danger = false }) {
@@ -449,9 +509,10 @@ export function confirmSheet({ title, message, confirmLabel = 'Confirm', danger 
     };
     openSheet({
       title,
+      className: 'is-confirm',
       render: () => `
         <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(title)}</h2></div>
-        <p class="muted-text">${escapeHtml(message)}</p>
+        <p class="sheet-message">${escapeHtml(message)}</p>
         <div class="sheet-actions">
           <button class="btn" data-act="cancel" type="button">Cancel</button>
           <button class="btn ${danger ? 'danger' : 'primary'}" data-act="ok" type="button">${escapeHtml(confirmLabel)}</button>

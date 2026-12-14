@@ -18,6 +18,13 @@
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "launch_handler": { "client_mode": "navigate-existing" },
+  "screenshots": [
+    { "src": "/screenshots/home.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Balance, safe to spend and recent activity" },
+    { "src": "/screenshots/activity.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Activity grouped by day" },
+    { "src": "/screenshots/budgets.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Monthly budgets and what is left" },
+    { "src": "/screenshots/home-wide.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Home on a wide screen" }
+  ],
   "shortcuts": [
     { "name": "Add expense", "short_name": "Add", "url": "/transactions?new=1", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Budgets", "short_name": "Budgets", "url": "/budgets" }

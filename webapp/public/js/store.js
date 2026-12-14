@@ -154,9 +154,10 @@ export function budgetProgress(data, year, month) {
 }
 
 /**
- * Safe to spend: the plan for this month minus what is already spent, spread
- * over the days that are left. The plan is the overall budget for the month,
- * or the expected monthly income when no budget is set.
+ * Safe to spend: the money that is really left, spread over the days that are
+ * left. The base is the wallet balance, because that is the money that can
+ * leave the wallet. A month budget acts as a cap, and the expected income in
+ * settings is the fallback when no wallet holds money yet.
  */
 export function safeToSpend(data, year, month, now = new Date()) {
   const { start, end } = monthBounds(year, month);
@@ -164,22 +165,40 @@ export function safeToSpend(data, year, month, now = new Date()) {
   const stats = totals(monthTx);
   const budget = findingPlan(data, year, month);
   const monthlyIncome = Number(data.settings.monthly_income_minor) || 0;
-  // Plan: month budget, else the income set in settings, else the real income
-  // that is already in this month.
-  const plan = budget || monthlyIncome || stats.income;
-  const remaining = plan - stats.expense;
+  const balance = totalBalance(data);
+
+  // Real money first. Income only counts when no wallet holds money.
+  let money = balance;
+  let planSource = 'balance';
+  if (money <= 0) {
+    money = monthlyIncome || stats.income;
+    planSource = monthlyIncome ? 'income' : stats.income ? 'actual' : 'none';
+  }
+  // A month budget is a promise to spend at most that much, so it caps the figure.
+  if (budget > 0) {
+    const capLeft = budget - stats.expense;
+    if (capLeft < money) {
+      money = capLeft;
+      planSource = 'budget';
+    }
+  }
+
+  const remaining = money;
   const isCurrentMonth = now.getFullYear() === year && now.getMonth() + 1 === month;
   const daysInMonth = new Date(year, month, 0).getDate();
   const daysLeft = isCurrentMonth ? Math.max(daysInMonth - now.getDate() + 1, 1) : daysInMonth;
+  // The bar shows how much of the available money this month already used.
+  const plan = stats.expense + Math.max(remaining, 0);
   return {
     plan,
-    planSource: budget ? 'budget' : monthlyIncome ? 'income' : stats.income ? 'actual' : 'none',
+    planSource,
+    balance,
     spent: stats.expense,
     income: stats.income,
     remaining,
     daysLeft,
-    daily: plan > 0 ? Math.floor(remaining / daysLeft) : 0,
-    over: plan > 0 && remaining < 0,
+    daily: remaining > 0 ? Math.floor(remaining / daysLeft) : 0,
+    over: remaining < 0,
     percent: plan > 0 ? Math.min((stats.expense / plan) * 100, 100) : 0,
     end,
   };
