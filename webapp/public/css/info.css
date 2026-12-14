@@ -584,8 +584,10 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   backdrop-filter: blur(6px); animation: fade-in 180ms ease both;
 }
 .lightbox[hidden] { display: none; }
-.lightbox .lb-body { width: min(320px, 80vw); }
-.lightbox .shot-frame { width: 100%; }
+/* Fit the whole screen on any height: the frame shrinks, never spills. */
+.lightbox .lb-body { width: auto; max-width: min(92vw, 420px); display: grid; justify-items: center; }
+.lightbox .shot-frame { width: auto; max-height: 80vh; display: inline-block; }
+.lightbox .shot-frame img { max-height: 78vh; max-width: 100%; width: auto; height: auto; }
 .lightbox .lb-body .m-screen { padding: 18px 12px 14px; }
 .lb-caption { color: #eef5f2; font-size: var(--fs-sm); font-weight: 650; text-align: center; margin: 0; }
 .lb-count { color: rgba(238, 245, 242, 0.6); font-size: var(--fs-2xs); font-weight: 700; margin: 0; font-variant-numeric: tabular-nums; }
