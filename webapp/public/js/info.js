@@ -82,7 +82,6 @@ const GALLERY = {
   insights: { file: 'insights', label: 'Insights' },
   entry: { file: 'entry', label: 'Fast entry' },
   goals: { file: 'goals', label: 'Savings goals' },
-  auth: { file: 'settings', label: 'Account and sync' },
 };
 const GALLERY_ORDER = Object.keys(GALLERY);
 
@@ -511,6 +510,20 @@ function wire() {
   stage?.addEventListener('pointerup', stageUp);
   stage?.addEventListener('pointercancel', stageUp);
   stage?.addEventListener('pointerleave', stageUp);
+
+  // A mouse wheel over the rail moves it sideways, the way a trackpad does.
+  const rail = $('#shot-rail');
+  rail?.addEventListener('wheel', (event) => {
+    if (event.ctrlKey) return;
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    const max = rail.scrollWidth - rail.clientWidth;
+    if (max <= 0) return;
+    const next = rail.scrollLeft + event.deltaY;
+    // At either end the page keeps scrolling, so the rail never traps the wheel.
+    if ((next <= 0 && event.deltaY < 0) || (next >= max && event.deltaY > 0)) return;
+    event.preventDefault();
+    rail.scrollLeft = next;
+  }, { passive: false });
 
   for (const figure of $$('.shot')) {
     figure.addEventListener('click', () => openLightbox(figure));

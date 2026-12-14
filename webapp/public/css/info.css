@@ -369,13 +369,14 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 }
 .shot:hover { transform: translateY(-3px); }
 /* The frame follows the real capture (780x1688), so nothing is cropped. */
+/* The frame hugs the real capture, so a screen is never cropped. */
 .shot-frame {
   position: relative; border-radius: 26px; padding: 7px;
   background: linear-gradient(160deg, #2b3431, #0d1311);
   box-shadow: 0 20px 36px -26px rgba(12, 20, 17, 0.6);
-  aspect-ratio: 780 / 1688; overflow: hidden;
+  overflow: hidden;
 }
-.shot-frame img { width: 100%; height: 100%; object-fit: contain; border-radius: 20px; display: block; }
+.shot-frame img { width: 100%; height: auto; border-radius: 20px; display: block; }
 .shot-frame .m-screen { padding: 16px 10px 12px; gap: 7px; border-radius: 20px; background: var(--bg-primary); height: 100%; }
 .shot-missing {
   display: grid; place-items: center; align-content: center; gap: 3px; height: 100%;
@@ -584,7 +585,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 }
 .lightbox[hidden] { display: none; }
 .lightbox .lb-body { width: min(320px, 80vw); }
-.lightbox .shot-frame { aspect-ratio: 780 / 1688; }
+.lightbox .shot-frame { width: 100%; }
 .lightbox .lb-body .m-screen { padding: 18px 12px 14px; }
 .lb-caption { color: #eef5f2; font-size: var(--fs-sm); font-weight: 650; text-align: center; margin: 0; }
 .lb-close {

@@ -51,18 +51,16 @@ function withTransition(paint) {
 }
 
 /** Same motion without View Transitions: replay the class on the new view. */
-function paintFallback(paint) {
-  const result = paint();
-  if (prefersReducedMotion()) return result;
+async function paintFallback(paint) {
+  await paint();
+  if (prefersReducedMotion()) return;
   const view = document.getElementById('view');
-  if (view) {
-    view.classList.remove('route-in');
-    // Force a reflow so the animation restarts when the class goes back on.
-    void view.offsetWidth;
-    view.classList.add('route-in');
-    setTimeout(() => view.classList.remove('route-in'), 420);
-  }
-  return result;
+  if (!view) return;
+  view.classList.remove('route-in');
+  // Force a reflow so the animation restarts when the class goes back on.
+  void view.offsetWidth;
+  view.classList.add('route-in');
+  setTimeout(() => view.classList.remove('route-in'), 420);
 }
 
 export function navigate(path, { replace = false } = {}) {
