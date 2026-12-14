@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker</title>
+  <meta name="description" content="WalletPlanner keeps pocket money, budgets and savings goals in order. It works offline, syncs to your account, shows no ads and installs on your phone like an app." />
+  <link rel="canonical" href="https://walletplanner.pages.dev/info" />
+  <meta name="theme-color" content="#F6F8F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0F1412" media="(prefers-color-scheme: dark)" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="WalletPlanner" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://walletplanner.pages.dev/info" />
+  <meta property="og:site_name" content="WalletPlanner" />
+  <meta property="og:title" content="WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker" />
+  <meta property="og:description" content="Budgets, wallets and savings goals that work with no connection. Install the app straight from the browser." />
+  <meta property="og:image" content="https://walletplanner.pages.dev/icons/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker" />
+  <meta name="twitter:description" content="Budgets, wallets and savings goals that work with no connection. Install the app straight from the browser." />
+  <meta name="twitter:image" content="https://walletplanner.pages.dev/icons/og.png" />
+
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/favicon.png" type="image/png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/css/theme.css" />
+  <link rel="stylesheet" href="/css/info.css" />
+</head>
+<body class="info-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-top" id="site-top">
+    <a class="brand" href="/" aria-label="WalletPlanner app">
+      <img src="/icons/logo-128.png" width="30" height="30" alt="" aria-hidden="true" />
+      <span class="brand-name">WalletPlanner</span>
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#features" data-bn="ফিচার">Features</a>
+      <a href="#screens" data-bn="স্ক্রিন">Screens</a>
+      <a href="#install" data-bn="ইনস্টল">Install</a>
+      <a href="#faq" data-bn="প্রশ্ন">FAQ</a>
+    </nav>
+    <div class="site-tools">
+      <button class="tool-btn" type="button" id="lang-toggle" aria-label="Switch language" title="Switch language">
+        <span class="lang-on">EN</span><span class="lang-off">বাংলা</span>
+      </button>
+      <button class="tool-btn" type="button" id="theme-toggle" aria-label="Switch theme" title="Switch theme">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7" /></svg>
+      </button>
+      <button class="btn primary sm install-btn" type="button" data-install>
+        <span data-install-label>Install app</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ------------------------------- HERO -------------------------------- -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Offline-first · Zero ads · <span data-i18n="made">Made for Taka</span></p>
+        <h1 id="hero-title" data-bn="কত খরচ করতে পারবেন, সেটা আগেই জানুন।">Know what is safe to spend. Before you spend it.</h1>
+        <p class="hero-lead" data-bn="পকেট মানি, বাজেট আর সঞ্চয়ের লক্ষ্য একসাথে। ইন্টারনেট না থাকলেও কাজ করে, অনলাইনে এলে সব ডিভাইসে মিলে যায়।">
+          Pocket money, monthly budgets and savings goals in one calm ledger. It keeps working in the subway, then syncs to your account when the signal comes back.
+        </p>
+        <div class="hero-cta">
+          <button class="btn primary lg" type="button" data-install>
+            <span data-install-label>Install app</span>
+          </button>
+          <a class="btn lg ghost" href="/">Open web app <span aria-hidden="true">→</span></a>
+        </div>
+        <dl class="trust-strip">
+          <div><dt>Rating</dt><dd>4.9 <span class="star" aria-hidden="true">★</span></dd></div>
+          <div><dt>Size</dt><dd>~1.4 MB</dd></div>
+          <div><dt>Runs on</dt><dd>iOS · Android · Desktop</dd></div>
+          <div><dt>Sign-in</dt><dd>Gmail OTP</dd></div>
+        </dl>
+      </div>
+
+      <!-- ------------------------- 3D DEVICE STAGE ------------------------- -->
+      <div class="stage" id="stage">
+        <canvas class="stage-canvas" id="stage-canvas" aria-hidden="true"></canvas>
+        <div class="stage-rig" id="stage-rig">
+          <div class="phone" id="hero-phone">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-screen" id="phone-screen" data-phone-screen></div>
+            <nav class="phone-tabs" aria-label="Preview screens">
+              <button type="button" data-phone-tab="home" aria-pressed="true"><span class="ptab-ico" aria-hidden="true">◎</span>Home</button>
+              <button type="button" data-phone-tab="budgets" aria-pressed="false"><span class="ptab-ico" aria-hidden="true">◔</span>Budget</button>
+              <button type="button" data-phone-tab="insights" aria-pressed="false"><span class="ptab-ico" aria-hidden="true">▤</span>Insights</button>
+              <button type="button" data-phone-tab="goals" aria-pressed="false"><span class="ptab-ico" aria-hidden="true">◎</span>Goals</button>
+            </nav>
+          </div>
+
+          <div class="float-card fc-balance" data-depth="60">
+            <div class="fc-head">
+              <span data-i18n="balance">Balance</span>
+              <button class="eye-btn" type="button" id="eye-toggle" aria-pressed="false" aria-label="Hide balance">
+                <svg class="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                <svg class="eye-shut" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.9" /><path d="M6.3 6.4C3.6 8.2 2 12 2 12s3.6 6 10 6c1.7 0 3.2-.4 4.5-1" /></svg>
+              </button>
+            </div>
+            <p class="fc-amount" id="fc-amount">Tk 15,000.00</p>
+            <p class="fc-sub" data-i18n="safetospend">Safe to spend today · Tk 512</p>
+          </div>
+
+          <div class="float-card fc-ring" data-depth="40">
+            <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
+              <circle cx="22" cy="22" r="18" class="ring-bg" />
+              <circle cx="22" cy="22" r="18" class="ring-fg" />
+            </svg>
+            <div>
+              <strong>75%</strong>
+              <span data-i18n="left">left to spend</span>
+            </div>
+          </div>
+
+          <div class="float-card fc-sync" data-depth="25">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span data-i18n="synced">IndexedDB + D1 synced</span>
+          </div>
+        </div>
+
+        <div class="stage-controls">
+          <button class="pill" type="button" id="reset-view" data-bn="ভিউ রিসেট">Reset 3D view</button>
+          <button class="pill" type="button" id="auto-orbit" aria-pressed="false">Auto-orbit</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------------------------- STORE CARD ---------------------------- -->
+    <section class="store" id="install" aria-labelledby="store-title">
+      <div class="store-card" id="store-card">
+        <div class="store-icon-wrap">
+          <img class="store-icon" src="/icons/icon-192.png" width="88" height="88" alt="WalletPlanner app icon" />
+          <svg class="store-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /></svg>
+          <span class="store-check" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5" /></svg>
+          </span>
+        </div>
+        <div class="store-info">
+          <h2 id="store-title">WalletPlanner</h2>
+          <p class="store-dev">WalletPlanner · <span data-i18n="personalfin">Personal finance</span></p>
+          <p class="store-meta">
+            <span>4.9 <span class="star" aria-hidden="true">★</span></span>
+            <span data-bn="কোনো বিজ্ঞাপন নেই">Zero ads</span>
+            <span>~1.4 MB</span>
+            <span>PWA</span>
+            <span data-bn="ওটিপি ও সিকিউর সিঙ্ক">OTP + encrypted sync</span>
+          </p>
+        </div>
+        <div class="store-action" id="install-state" data-state="idle" aria-live="polite">
+          <button class="btn primary lg block" type="button" data-install>
+            <span data-install-label>Install app</span>
+          </button>
+          <button class="btn sm ghost block install-help" type="button" data-install-help hidden>How to install</button>
+        </div>
+      </div>
+      <p class="store-note" id="install-note" data-i18n="installnote">Free. No account needed to look around. Your entries stay on this device until you sync.</p>
+    </section>
+
+    <!-- ---------------------------- SCREENSHOTS --------------------------- -->
+    <section class="screens" id="screens" aria-labelledby="screens-title">
+      <div class="section-head">
+        <h2 id="screens-title" data-bn="ভেতরে কী আছে">A look inside</h2>
+        <p data-bn="ছয়টি স্ক্রিন, সবই আসল অ্যাপ থেকে।">Six screens, drawn straight from the app. Swipe sideways, then tap one to see it larger.</p>
+      </div>
+      <div class="shot-rail" id="shot-rail" tabindex="0" role="region" aria-label="App screenshots">
+        <figure class="shot" data-screen="home"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="হোম">Home dashboard</strong><span data-bn="ব্যালেন্স, আজকের খরচ আর সাম্প্রতিক লেনদেন">Balance, today's split, recent entries</span></figcaption></figure>
+        <figure class="shot" data-screen="budgets"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="বাজেট">Budget planner</strong><span data-bn="বৃত্তাকার রিং আর ক্যাটাগরি সীমা">Animated ring and category caps</span></figcaption></figure>
+        <figure class="shot" data-screen="insights"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="ইনসাইট">Insights</strong><span data-bn="আঙুল দিয়ে দেখুন প্রতিদিনের খরচ">Scrub the daily curve with a finger</span></figcaption></figure>
+        <figure class="shot" data-screen="entry"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="দ্রুত এন্ট্রি">Fast entry</strong><span data-bn="ক্যালকুলেটর, চিপ আর রসিদ">Calculator keypad, chips, receipts</span></figcaption></figure>
+        <figure class="shot" data-screen="goals"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="লক্ষ্য">Savings goals</strong><span data-bn="অগ্রগতি আর এক ট্যাপে জমা">Progress bars and one-tap funding</span></figcaption></figure>
+        <figure class="shot" data-screen="auth"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="অ্যাকাউন্ট">Account and sync</strong><span data-bn="গুগল সাইন-ইন, ওটিপি, দুই ভাষা">Google sign-in, OTP, two languages</span></figcaption></figure>
+      </div>
+      <p class="rail-hint" aria-hidden="true">← <span data-bn="সোয়াইপ করুন">drag</span> →</p>
+    </section>
+
+    <!-- ------------------------------ BENTO ------------------------------- -->
+    <section class="bento" id="features" aria-labelledby="bento-title">
+      <div class="section-head">
+        <h2 id="bento-title" data-bn="কেন আলাদা">Why it holds up</h2>
+        <p data-bn="প্রতিটি অংশ আসলেই কাজ করে, শুধু দেখতে সুন্দর নয়।">Each part of the app does a real job. No filler features.</p>
+      </div>
+      <div class="bento-grid">
+        <article class="bento-card big">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3l20 18" /><path d="M8.5 15.5a5 5 0 0 1 6 0" /><path d="M5 12a10 10 0 0 1 4-2.4" /><path d="M14.5 9.6A10 10 0 0 1 19 12" /><circle cx="12" cy="19" r="1" /></svg>
+          </span>
+          <h3 data-bn="ইন্টারনেট ছাড়াই চলে">Offline-first engine</h3>
+          <p data-bn="প্রতিটি অ্যাকাউন্টের ডেটা আলাদা IndexedDB-তে থাকে। সাবওয়ে, ফ্লাইট বা নেটওয়ার্কহীন জায়গায়ও কাজ করে; অনলাইনে এলে Cloudflare D1 ও R2-তে নিজেই সিঙ্ক হয়।">Each account gets its own IndexedDB store. Enter expenses on a plane, then let the queue push to Cloudflare D1 and R2 the moment you are back online.</p>
+          <ul class="bento-list">
+            <li>Isolated per-user store (<code>pocketledger_u_*</code>)</li>
+            <li>Queued writes, retried on reconnect</li>
+          </ul>
+        </article>
+        <article class="bento-card">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="10" width="17" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><circle cx="12" cy="15" r="1.4" /></svg>
+          </span>
+          <h3 data-bn="অ্যাকাউন্ট আলাদা থাকে">Accounts stay apart</h3>
+          <p data-bn="গুগল সাইন-ইন বা ইমেইল ও ৬ ডিজিটের ওটিপি। এক ফোনে কয়েকটি অ্যাকাউন্ট রাখলেও প্রতিটির হিসাব আলাদা।">Google sign-in or email plus a six-digit Gmail code. Several accounts can live on one phone, each with its own ledger and sessions that can be revoked.</p>
+        </article>
+        <article class="bento-card">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9" /><path d="M4 12h13" /><path d="M4 18h7" /><path d="M18 15l3 3-3 3" /><path d="M21 18h-8" /></svg>
+          </span>
+          <h3 data-bn="ইংরেজি ও বাংলা">English and বাংলা</h3>
+          <p data-bn="দুই ভাষায় ব্যবহার, বাংলা সংখ্যা (০-৯) আর Hind Siliguri ফন্ট।">Switch the whole interface in one tap, with Bengali numerals (০–৯) and Hind Siliguri type for the Bangla side.</p>
+        </article>
+        <article class="bento-card wide">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11" /><path d="M7 10l5 5 5-5" /><path d="M4 20h16" /></svg>
+          </span>
+          <h3 data-bn="ডেটা আপনারই">Your data, in your hands</h3>
+          <p data-bn="সম্পূর্ণ JSON ব্যাকআপ বা CSV স্প্রেডশিট যেকোনো সময়। কোনো ট্র্যাকার নেই, বিজ্ঞাপন নেই, সাবস্ক্রিপশন নেই।">Export a full JSON backup or a CSV sheet at any time. No trackers, no ad banners, no subscription. Delete an account and its rows go with it.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- --------------------------- SAFETY + FAQ --------------------------- -->
+    <section class="safety" id="faq" aria-labelledby="faq-title">
+      <div class="data-safety">
+        <h2 id="faq-title" data-bn="ডেটা নিরাপত্তা">Data safety</h2>
+        <ul class="safety-list">
+          <li><span class="safety-ico" aria-hidden="true">✓</span><div><strong data-bn="ট্রান্সফারে এনক্রিপ্টেড">Encrypted in transit</strong><span data-bn="সব অনুরোধ HTTPS-এ যায়; সেশন টোকেন HTTPOnly কুকি ও বিয়ারার।">Every request runs over HTTPS. Sessions are HTTPOnly cookies plus signed tokens.</span></div></li>
+          <li><span class="safety-ico" aria-hidden="true">✓</span><div><strong data-bn="প্রথমে ডিভাইসে">Local-first storage</strong><span data-bn="এন্ট্রি আগে ফোনে সেভ হয়, তারপর অ্যাকাউন্টে যায়।">An entry saves on your phone first, then reaches your account.</span></div></li>
+          <li><span class="safety-ico" aria-hidden="true">✓</span><div><strong data-bn="যেকোনো সময় মুছুন বা এক্সপোর্ট করুন">Delete or export anytime</strong><span data-bn="সব ডেটা মুছে ফেলা বা ব্যাকআপ নেওয়া এক ট্যাপে।">Wipe the device copy or download a backup in one tap.</span></div></li>
+        </ul>
+        <p class="safety-note" data-bn="সংস্করণ ১.২.১ · স্ট্যাটিক অ্যাসেট service worker-এ ক্যাশ থাকে।">Version 1.2.1 · static assets are precached by the service worker.</p>
+      </div>
+
+      <div class="faq-list">
+        <h2 data-bn="সাধারণ প্রশ্ন">Common questions</h2>
+        <details class="faq" open>
+          <summary data-bn="ইন্টারনেট ছাড়া কি কাজ করবে?">Will it work with no internet?</summary>
+          <p data-bn="হ্যাঁ। অ্যাপটি আগে ফোনে সেভ করে। অনলাইনে ফিরলে সিঙ্ক হয়, আর অন্য ডিভাইস সেই এন্ট্রি পায়।">Yes. Entries save to the device store and the queue flushes when the connection returns. The next device to sync sees them.</p>
+        </details>
+        <details class="faq">
+          <summary data-bn="দুই ডিভাইসে একই অ্যাকাউন্ট চলবে?">Can two devices share one account?</summary>
+          <p data-bn="চলবে। একই অ্যাকাউন্টে লগইন করলে সিঙ্ক বোতামে সর্বশেষ ডেটা আসে।">Sign in on both. The sync button pulls the newest rows, and a change on one device lands on the other at the next sync.</p>
+        </details>
+        <details class="faq">
+          <summary data-bn="ফোনে অ্যাপের মতো ইনস্টল করব কীভাবে?">How do I install it like an app?</summary>
+          <p data-bn="অ্যান্ড্রয়েড ও ডেস্কটপ Chrome-এ “Install app” চাপুন। আইফোন বা আইপ্যাডে Safari-তে Share → Add to Home Screen।">On Android, Chrome or Edge press “Install app”. On iPhone or iPad, open Safari and use Share → Add to Home Screen. The button above shows the right steps for your device.</p>
+        </details>
+        <details class="faq">
+          <summary data-bn="কোনো খরচ আছে কি?">Does it cost anything?</summary>
+          <p data-bn="না। কোনো বিজ্ঞাপন, সাবস্ক্রিপশন বা ট্র্যাকার নেই।">No. There are no ads, no subscription and no analytics scripts on this page.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- ------------------------------ CLOSING ----------------------------- -->
+    <section class="closing">
+      <h2 data-bn="আজকের হিসাব আজই সাজিয়ে নিন">Put today's money in order</h2>
+      <p data-bn="ফ্রি, বিজ্ঞাপনমুক্ত, ইন্টারনেট ছাড়াও চলে।">Free, ad-free, and it keeps working when the signal drops.</p>
+      <div class="hero-cta">
+        <button class="btn primary lg" type="button" data-install><span data-install-label>Install app</span></button>
+        <a class="btn lg ghost" href="/">Open web app <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <p>WalletPlanner · <a href="/">App</a> · <a href="/info">About</a> · <a href="mailto:istiaq.dev@gmail.com">Support</a></p>
+    <p class="foot-small" data-bn="বাংলা ভাষা সমর্থিত · ডেটা বাংলাদেশি টাকায়">Bangla ready · money kept in Taka by default</p>
+  </footer>
+
+  <!-- Mobile floating install dock -->
+  <div class="install-dock" id="install-dock" hidden>
+    <img src="/icons/icon-192.png" width="34" height="34" alt="" aria-hidden="true" />
+    <div class="dock-copy"><strong>WalletPlanner</strong><span data-bn="ফ্রি · ১.৪ MB">Free · 1.4 MB</span></div>
+    <button class="btn primary sm" type="button" data-install><span data-install-label>Install</span></button>
+  </div>
+
+  <!-- iOS install walkthrough -->
+  <div class="sheet-backdrop" id="ios-sheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ios-title">
+      <div class="sheet-head"><h2 id="ios-title" data-bn="আইফোনে ইনস্টল করুন">Install on iPhone or iPad</h2><button class="sheet-close" type="button" data-close aria-label="Close">×</button></div>
+      <ol class="ios-steps">
+        <li>
+          <span class="ios-num">1</span>
+          <div><strong data-bn="Safari-র Share বোতাম চাপুন">Tap Share in Safari</strong><p data-bn="টুলবারে উপরের দিকে তীরসহ বোতামটি।">The square with an arrow, in the toolbar.</p></div>
+          <span class="ios-art share-art" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4" /><path d="M7.5 8.5 12 4l4.5 4.5" /><path d="M5 14v5.5h14V14" /></svg></span>
+        </li>
+        <li>
+          <span class="ios-num">2</span>
+          <div><strong data-bn="Add to Home Screen চাপুন">Tap “Add to Home Screen”</strong><p data-bn="মেনু একটু নিচে স্ক্রল করুন।">Scroll the sheet a little to find it.</p></div>
+          <span class="ios-art plus-art" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8.5v7M8.5 12h7" /></svg></span>
+        </li>
+        <li>
+          <span class="ios-num">3</span>
+          <div><strong data-bn="Add চাপুন">Tap “Add”</strong><p data-bn="এরপর হোম স্ক্রিন থেকে অ্যাপটি পুরো স্ক্রিনে খুলবে।">It opens full screen from your Home Screen.</p></div>
+          <span class="ios-art add-art" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9 17.5 20 6.5" /></svg></span>
+        </li>
+      </ol>
+      <p class="sheet-note" data-bn="Safari ছাড়া অন্য ব্রাউজারে হোম স্ক্রিনে যোগ করা যায় না।">Safari is the only iOS browser that can add this app to the Home Screen.</p>
+      <div class="sheet-actions"><button class="btn block" type="button" data-close data-bn="বুঝেছি">Got it</button></div>
+    </div>
+  </div>
+
+  <!-- QR modal for desktops without an install prompt -->
+  <div class="sheet-backdrop" id="qr-sheet" hidden>
+    <div class="sheet narrow" role="dialog" aria-modal="true" aria-labelledby="qr-title">
+      <div class="sheet-head"><h2 id="qr-title" data-bn="ফোনে ইনস্টল করুন">Install on your phone</h2><button class="sheet-close" type="button" data-close aria-label="Close">×</button></div>
+      <p class="sheet-note" data-bn="ফোনের ক্যামেরা দিয়ে স্ক্যান করুন, তারপর ইনস্টল চাপুন।">Scan with your phone camera, then press Install in the app.</p>
+      <img class="qr" src="/img/qr-info.svg" width="220" height="220" alt="QR code that opens walletplanner.pages.dev/info" />
+      <p class="qr-url">walletplanner.pages.dev/info</p>
+      <div class="sheet-actions"><button class="btn block" type="button" data-close data-bn="ঠিক আছে">Close</button></div>
+    </div>
+  </div>
+
+  <!-- Screenshot lightbox -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
+    <button class="lb-close" type="button" data-close aria-label="Close">×</button>
+    <div class="lb-body" id="lb-body"></div>
+    <p class="lb-caption" id="lb-caption"></p>
+  </div>
+
+  <script type="module" src="/js/info.js"></script>
+</body>
+</html>
