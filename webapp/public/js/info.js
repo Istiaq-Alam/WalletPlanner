@@ -546,22 +546,7 @@ function wire() {
   // a trackpad does. The page only takes the wheel once the row has hit an end.
   const rail = $('#shot-rail');
   let railTarget = null;
-  let railFrame = 0;
-
-  const glideRail = () => {
-    railFrame = 0;
-    if (!rail || railTarget === null) return;
-    const max = rail.scrollWidth - rail.clientWidth;
-    const goal = Math.max(0, Math.min(max, railTarget));
-    const distance = goal - rail.scrollLeft;
-    if (Math.abs(distance) < 0.6) {
-      rail.scrollLeft = goal;
-      railTarget = null;
-      return;
-    }
-    rail.scrollLeft += distance * (reduced.matches ? 1 : 0.22);
-    railFrame = requestAnimationFrame(glideRail);
-  };
+  let railSettle = 0;
 
   rail?.addEventListener('wheel', (event) => {
     if (event.ctrlKey) return;
@@ -575,7 +560,11 @@ function wire() {
     if (atStart || atEnd) return;
     event.preventDefault();
     railTarget = Math.max(0, Math.min(max, current + event.deltaY));
-    if (!railFrame) railFrame = requestAnimationFrame(glideRail);
+    // Native smooth scrolling eases the move and keeps scroll snapping happy.
+    rail.scrollTo({ left: railTarget, behavior: reduced.matches ? 'auto' : 'smooth' });
+    // Each wheel burst adds to the same goal, so fast scrolls do not fight.
+    clearTimeout(railSettle);
+    railSettle = setTimeout(() => { railTarget = null; }, 220);
   }, { passive: false });
 
   for (const figure of $$('.shot')) {
@@ -671,7 +660,6 @@ function wire() {
   // hides again at the footer, so the page never stacks two install buttons.
   const dock = $('#install-dock');
   const card = $('#store-card');
-  const phoneWidth = window.matchMedia('(max-width: 760px)');
 
   const top = $('#site-top');
   const onScroll = () => {

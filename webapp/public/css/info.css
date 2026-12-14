@@ -354,7 +354,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 
 /* The rail fades at both ends, so the first and last frame never look cut. */
 .shot-rail {
-  display: flex; gap: 14px; overflow-x: auto;   scroll-snap-type: x proximity;
+  display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x proximity;
   padding: 6px clamp(14px, 4vw, 22px) 18px; scrollbar-width: none;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
