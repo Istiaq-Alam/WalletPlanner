@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>WalletPlanner - offline budget tracker</title>
   <meta name="description" content="Track spending, plan budgets and see what is safe to spend. WalletPlanner works offline and keeps your data on your device." />
+  <link rel="canonical" href="https://walletplanner.pages.dev" />
   <meta name="theme-color" content="#F6F8F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F1412" media="(prefers-color-scheme: dark)" />
   <meta name="color-scheme" content="light dark" />
@@ -12,10 +13,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="WalletPlanner" />
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://walletplanner.pages.dev/" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="bn_BD" />
   <meta property="og:title" content="WalletPlanner - offline budget tracker" />
   <meta property="og:description" content="Know what is safe to spend before you spend it. Budgets, wallets and daily totals that work with no connection." />
   <meta property="og:site_name" content="WalletPlanner" />
-  <meta property="og:image" content="/icons/og.png" />
+  <meta property="og:image" content="https://walletplanner.pages.dev/icons/og.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -23,9 +27,11 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="WalletPlanner - offline budget tracker" />
   <meta name="twitter:description" content="Know what is safe to spend before you spend it. Budgets, wallets and daily totals that work with no connection." />
-  <meta name="twitter:image" content="/icons/og.png" />
+  <meta name="twitter:image" content="https://walletplanner.pages.dev/icons/og.png" />
   <meta name="twitter:image:alt" content="WalletPlanner: a safe-to-spend card, with the words Know what is safe to spend today, before you spend it." />
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="icon" href="/icons/favicon.png" type="image/png" sizes="64x64" />
   <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -42,6 +48,22 @@
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/skins.css" />
   <link rel="stylesheet" href="/css/splash.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "WalletPlanner",
+    "url": "https://walletplanner.pages.dev/",
+    "description": "Offline-first pocket money, allowance and budget tracker. Entries save on the device and sync to the account when the connection returns.",
+    "applicationCategory": "FinanceApplication",
+    "operatingSystem": "Android, iOS, Web",
+    "browserRequirements": "Requires JavaScript",
+    "inLanguage": ["en", "bn"],
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BDT" },
+    "author": { "@type": "Person", "name": "Istiaq Alam", "url": "https://www.istiaq-alam.me/" },
+    "screenshot": "https://walletplanner.pages.dev/icons/og.png"
+  }
+  </script>
   <script src="/js/boot.js"></script>
   <script src="/js/splash.js" defer></script>
 </head>
@@ -78,7 +100,9 @@
       </div>
     </header>
 
-    <main id="view" class="view" tabindex="-1"></main>
+    <main id="view" class="view" tabindex="-1">
+      <h1 class="sr-only">WalletPlanner - offline budget tracker</h1>
+    </main>
 
     <nav class="tabbar" aria-label="Primary navigation">
       <div class="tabbar-inner">
