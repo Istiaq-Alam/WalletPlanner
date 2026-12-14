@@ -542,19 +542,39 @@ function wire() {
   stage?.addEventListener('pointercancel', stageUp);
   stage?.addEventListener('pointerleave', stageUp);
 
-  // A mouse wheel over the rail moves it sideways, the way a trackpad does.
+  // A mouse wheel over the rail moves it sideways with an eased glide, the way
+  // a trackpad does. The page only takes the wheel once the row has hit an end.
   const rail = $('#shot-rail');
+  let railTarget = null;
+  let railFrame = 0;
+
+  const glideRail = () => {
+    railFrame = 0;
+    if (!rail || railTarget === null) return;
+    const max = rail.scrollWidth - rail.clientWidth;
+    const goal = Math.max(0, Math.min(max, railTarget));
+    const distance = goal - rail.scrollLeft;
+    if (Math.abs(distance) < 0.6) {
+      rail.scrollLeft = goal;
+      railTarget = null;
+      return;
+    }
+    rail.scrollLeft += distance * (reduced.matches ? 1 : 0.22);
+    railFrame = requestAnimationFrame(glideRail);
+  };
+
   rail?.addEventListener('wheel', (event) => {
     if (event.ctrlKey) return;
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     const max = rail.scrollWidth - rail.clientWidth;
-    // No overflow means nothing to move: let the chained scroll through.
+    // No overflow means nothing to move: let the page keep the wheel.
     if (max <= 0) return;
-    const atStart = rail.scrollLeft <= 0 && event.deltaY < 0;
-    const atEnd = rail.scrollLeft >= max - 1 && event.deltaY > 0;
-    if (atStart || atEnd) return;
+    const current = railTarget === null ? rail.scrollLeft : railTarget;
+    const next = current + event.deltaY;
+    if ((next <= 0 && event.deltaY < 0) || (next >= max && event.deltaY > 0)) return;
     event.preventDefault();
-    rail.scrollBy({ left: event.deltaY, behavior: 'auto' });
+    railTarget = Math.max(0, Math.min(max, next));
+    if (!railFrame) railFrame = requestAnimationFrame(glideRail);
   }, { passive: false });
 
   for (const figure of $$('.shot')) {
