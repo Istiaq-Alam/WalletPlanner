@@ -180,8 +180,11 @@ boot().catch((error) => {
   if (main) {
     main.innerHTML = `<div class="empty" style="margin-top:12vh">
       <h1>WalletPlanner could not start</h1>
-      <p>${String(error.message || error)}</p>
-      <button class="btn primary" type="button" onclick="location.reload()">Reload</button>
+      <p></p>
+      <button class="btn primary" type="button" data-reload>Reload</button>
     </div>`;
+    // Text only: an error message must never become markup.
+    main.querySelector('p').textContent = String(error.message || error);
+    main.querySelector('[data-reload]')?.addEventListener('click', () => location.reload());
   }
 });

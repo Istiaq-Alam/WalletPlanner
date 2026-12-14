@@ -25,19 +25,7 @@
   <link rel="stylesheet" href="/css/animations.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/skins.css" />
-  <script>
-    // Apply the saved theme before first paint so there is no flash.
-    (function () {
-      try {
-        var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
-        var theme = raw.theme || 'auto';
-        var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.documentElement.dataset.accent = raw.accent || 'teal';
-        document.documentElement.dataset.skin = raw.skin || 'classic';
-      } catch (e) { /* defaults are already in the markup */ }
-    })();
-  </script>
+  <script src="/js/boot.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#view">Skip to content</a>

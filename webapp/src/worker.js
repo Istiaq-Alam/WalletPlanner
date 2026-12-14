@@ -44,6 +44,7 @@ import {
   sessionCookie,
 } from './auth.js';
 import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
+import { hardenResponse } from './security.js';
 import {
   mailStatus,
   consentUrl,
@@ -114,6 +115,17 @@ const TABLES = {
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+/** Only these file types may be stored. The type comes from the bytes, not the client. */
+const FILE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
+const FILE_EXTENSION = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf',
+};
+
+/** Sign-in guard: 5 failures in 15 minutes lock the address for 15 minutes. */
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), {
     status,
@@ -123,10 +135,29 @@ const json = (data, status = 200, extra = {}) =>
 const fail = (status, message, code = 'bad_request') =>
   json({ error: { code, message } }, status);
 
+/** Put a name in a Content-Disposition header without breaking the header syntax. */
+function downloadName(key, fallback = 'receipt') {
+  const base = String(key || '').split('/').pop() || fallback;
+  const clean = base.replace(/[^\w.\-]/g, '_').slice(0, 80);
+  return clean || fallback;
+}
+
 const nowMs = () => Date.now();
 
 function newId(prefix) {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+}
+
+/** Read the first bytes of a file and name its real type. Empty string means no match. */
+function sniffFileType(bytes) {
+  const head = new Uint8Array(bytes.slice(0, 12));
+  const starts = (signature) => signature.every((value, index) => head[index] === value);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (starts([0x52, 0x49, 0x46, 0x46])
+    && String.fromCharCode(head[8], head[9], head[10], head[11]) === 'WEBP') return 'image/webp';
+  if (starts([0x25, 0x50, 0x44, 0x46, 0x2d])) return 'application/pdf';
+  return '';
 }
 
 /** Category rows with no owner are shared, read-only defaults. */
@@ -711,6 +742,62 @@ async function handleResendOtp(request, env) {
   return otpChallenge(env, user, purpose);
 }
 
+/** Sign-in failure counter, per address. A missing table must never block sign-in. */
+async function loginGuard(env, email) {
+  try {
+    const row = await env.DB.prepare(
+      'SELECT failures, window_start, locked_until FROM login_attempts WHERE email = ?'
+    ).bind(email).first();
+    if (!row) return { locked: false, retry_after: 0, failures: 0, window_start: 0 };
+    const now = nowMs();
+    const lockedUntil = Number(row.locked_until || 0);
+    if (lockedUntil > now) return { locked: true, retry_after: Math.ceil((lockedUntil - now) / 1000) };
+    const windowStart = Number(row.window_start || 0);
+    const withinWindow = now - windowStart <= LOGIN_WINDOW_MS;
+    return { locked: false, retry_after: 0, failures: withinWindow ? Number(row.failures || 0) : 0, window_start: withinWindow ? windowStart : 0 };
+  } catch (error) {
+    console.warn('Login guard read failed:', error?.message);
+    return { locked: false, retry_after: 0, failures: 0, window_start: 0 };
+  }
+}
+
+/** Add one failure. Return the lock time in seconds when the address is now locked. */
+async function noteLoginFailure(env, email, current) {
+  const now = nowMs();
+  const expired = !current.failures || !current.window_start || now - current.window_start > LOGIN_WINDOW_MS;
+  const failures = (expired ? 0 : current.failures) + 1;
+  const windowStart = expired ? now : current.window_start;
+  const lockedUntil = failures >= LOGIN_MAX_FAILURES ? now + LOGIN_LOCK_MS : null;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO login_attempts (email, failures, window_start, locked_until, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start,
+         locked_until = excluded.locked_until, updated_at = excluded.updated_at`
+    ).bind(email, failures, windowStart, lockedUntil, now).run();
+  } catch (error) {
+    console.warn('Login guard write failed:', error?.message);
+    return 0;
+  }
+  return lockedUntil ? Math.ceil(LOGIN_LOCK_MS / 1000) : 0;
+}
+
+async function clearLoginFailures(env, email) {
+  try {
+    await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email).run();
+  } catch (error) {
+    console.warn('Login guard clear failed:', error?.message);
+  }
+}
+
+const loginLocked = (retryAfter) => json({
+  error: {
+    code: 'too_many_attempts',
+    message: `Too many sign-in attempts. Try again in ${Math.max(1, Math.ceil(retryAfter / 60))} minutes.`,
+    retry_after: retryAfter,
+  },
+}, 429, { 'retry-after': String(retryAfter) });
+
 async function handleLogin(request, env) {
   const body = await readJson(request);
   if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
@@ -718,9 +805,17 @@ async function handleLogin(request, env) {
   const password = String(body?.password || '');
   if (!email || !password) return fail(422, 'Enter your email and password', 'missing_credentials');
 
+  const guard = await loginGuard(env, email);
+  if (guard.locked) return loginLocked(guard.retry_after);
+
   const user = await userByEmail(env, email);
   const ok = user ? await verifyPassword(password, user.password_hash) : false;
-  if (!ok) return fail(401, 'Email or password is not correct', 'invalid_credentials');
+  if (!ok) {
+    const retryAfter = await noteLoginFailure(env, email, guard);
+    if (retryAfter) return loginLocked(retryAfter);
+    return fail(401, 'Email or password is not correct', 'invalid_credentials');
+  }
+  await clearLoginFailures(env, email);
   if (!Number(user.is_active)) {
     return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
   }
@@ -908,12 +1003,27 @@ async function handleFiles(request, env, path, auth) {
       name = new URL(request.url).searchParams.get('name') || name;
     }
     if (!bytes.byteLength) return fail(422, 'Empty upload', 'invalid_upload');
-    const safeName = name.replace(/[^\w.\-]/g, '_').slice(0, 80);
-    const key = `receipts/${userId}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${safeName}`;
+
+    // The type must be one we accept, and the bytes must agree with it.
+    const declared = contentType.includes('multipart')
+      ? ''
+      : String(contentType).split(';')[0].trim().toLowerCase();
+    const sniffed = sniffFileType(bytes);
+    if (!sniffed) {
+      return fail(415, 'Upload a PNG, JPEG, WebP image or a PDF file', 'unsupported_type');
+    }
+    if (declared && declared !== sniffed) {
+      return fail(415, 'The file content does not match its type', 'type_mismatch');
+    }
+    if (!FILE_TYPES.has(sniffed)) return fail(415, 'Unsupported file type', 'unsupported_type');
+
+    const safeName = name.replace(/[^\w.\-]/g, '_').replace(/\.[^.]*$/, '').slice(0, 60) || 'attachment';
+    const storedName = `${safeName}.${FILE_EXTENSION[sniffed]}`;
+    const key = `receipts/${userId}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${storedName}`;
     await bucket.put(key, bytes, {
-      httpMetadata: { contentType: contentType.includes('multipart') ? 'application/octet-stream' : contentType },
+      httpMetadata: { contentType: sniffed },
     });
-    return json({ data: { key, name: safeName, size: bytes.byteLength, url: `/api/files/${key}` } }, 201);
+    return json({ data: { key, name: storedName, size: bytes.byteLength, url: `/api/files/${key}` } }, 201);
   }
 
   if (path.startsWith('/api/files/') && request.method === 'GET') {
@@ -922,12 +1032,25 @@ async function handleFiles(request, env, path, auth) {
     if (!key.startsWith(`receipts/${userId}/`) && !isAdmin) {
       return fail(403, 'You cannot open this file', 'forbidden');
     }
+    if (!key.startsWith('receipts/')) return fail(403, 'Only receipt files can be read', 'forbidden');
     const object = await bucket.get(key);
     if (!object) return fail(404, 'File not found', 'not_found');
+
+    // A stored file is always a download. Old objects can hold any type, so read it here.
+    let storedType = '';
+    try {
+      storedType = (await object.httpMetadata)?.contentType || '';
+    } catch {
+      storedType = '';
+    }
+    const type = FILE_TYPES.has(storedType) ? storedType : 'application/octet-stream';
     const headers = new Headers();
-    object.writeHttpMetadata(headers);
-    headers.set('etag', object.httpEtag);
+    headers.set('content-type', type);
+    headers.set('content-disposition', `attachment; filename="${downloadName(key)}"`);
+    headers.set('x-content-type-options', 'nosniff');
+    headers.set('content-security-policy', "default-src 'none'; sandbox");
     headers.set('cache-control', 'private, max-age=86400');
+    headers.set('etag', object.httpEtag);
     return new Response(object.body, { headers });
   }
 
@@ -1388,16 +1511,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
-      if (env.ASSETS) return env.ASSETS.fetch(request);
-      return new Response('Not found', { status: 404 });
+      if (env.ASSETS) return hardenResponse(await env.ASSETS.fetch(request), url);
+      return hardenResponse(new Response('Not found', { status: 404 }), url);
     }
     try {
-      return await handle(request, env, ctx);
+      return hardenResponse(await handle(request, env, ctx), url);
     } catch (error) {
       const status = error && error.status ? error.status : 500;
       if (status === 500) console.error('WalletPlanner API error:', error && error.stack ? error.stack : error);
       const code = (error && error.code) || (status === 500 ? 'server_error' : 'bad_request');
-      return fail(status, status === 500 ? 'Something went wrong' : error.message, code);
+      return hardenResponse(fail(status, status === 500 ? 'Something went wrong' : error.message, code), url);
     }
   },
 };

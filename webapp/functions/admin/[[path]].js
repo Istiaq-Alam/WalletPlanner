@@ -11,6 +11,7 @@
  */
 import { bearerToken, verifyJwt } from '../../src/auth.js';
 import { renderAdminPage } from '../../private/admin/page.js';
+import { hardenResponse } from '../../src/security.js';
 
 const HTML = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -19,7 +20,7 @@ export const onRequest = async ({ request, env, next }) => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return next();
 
   // Signed in, but not an admin: no console, and no hint about its contents.
-  const forbidden = () => new Response(
+  const forbidden = () => hardenResponse(new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="robots" content="noindex" />
      <meta name="viewport" content="width=device-width,initial-scale=1" />
      <title>Admin · WalletPlanner</title><link rel="stylesheet" href="/css/theme.css" />
@@ -34,7 +35,7 @@ export const onRequest = async ({ request, env, next }) => {
      <p>This console is limited to the admin role. Your account does not have it.</p>
      <a href="/">Back to the app</a></div></body></html>`,
     { status: 403, headers: HTML },
-  );
+  ), url);
 
   const signIn = () => Response.redirect(
     new URL(`/auth?next=${encodeURIComponent(url.pathname)}`, url).toString(), 302
@@ -61,5 +62,5 @@ export const onRequest = async ({ request, env, next }) => {
   if (!user || !Number(user.is_active)) return signIn();
   if (user.role !== 'admin') return forbidden();
 
-  return new Response(renderAdminPage({ user, path: url.pathname }), { headers: HTML });
+  return hardenResponse(new Response(renderAdminPage({ user, path: url.pathname }), { headers: HTML }), url);
 };

@@ -1,0 +1,12 @@
+// Apply the saved theme before first paint so there is no flash.
+// This must stay a classic blocking script in the <head>. The script policy forbids inline code.
+(function () {
+  try {
+    var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
+    var theme = raw.theme || 'auto';
+    var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.accent = raw.accent || 'teal';
+    document.documentElement.dataset.skin = raw.skin || 'classic';
+  } catch (e) { /* defaults are already in the markup */ }
+})();

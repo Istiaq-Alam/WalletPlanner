@@ -132,8 +132,9 @@ async function renderRoute(path) {
       <div class="empty">
         <h1>Something went wrong</h1>
         <p>The view could not load. Reloading usually fixes it.</p>
-        <button class="btn primary" type="button" onclick="window.location.reload()">Reload</button>
+        <button class="btn primary" type="button" data-reload>Reload</button>
       </div>`;
+    main.querySelector('[data-reload]')?.addEventListener('click', () => window.location.reload());
     main.removeAttribute('aria-busy');
   }
 }
