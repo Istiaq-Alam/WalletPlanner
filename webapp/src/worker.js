@@ -9,6 +9,7 @@
  *   POST   /api/auth/login              POST /api/auth/forgot-password
  *   POST   /api/auth/reset-password
  *   POST   /api/auth/logout             GET  /api/auth/me
+ *   POST   /api/account/delete-code     POST /api/account/delete
  *
  * User routes (Bearer token required, scoped to the signed-in user):
  *   GET/POST       /api/categories           PUT/DELETE /api/categories/:id
@@ -1326,6 +1327,25 @@ async function adminDeleteUser(request, env, targetId, actingUser) {
   const checked = await consumeOtp(env, { email: actingUser.email, purpose: 'admin_delete_user', code });
   if (!checked.ok) return fail(422, checked.message || 'That code is not correct', checked.reason || 'bad_code');
 
+  const removed = await purgeUser(env, target);
+  return json({
+    data: {
+      deleted: true,
+      user: { id: target.id, email: target.email, name: target.name },
+      removed,
+      acted_by: actingUser.id,
+    },
+  });
+}
+
+/* ----------------------------- own account ------------------------------- */
+
+/**
+ * Remove one account and every row it owns. Used by the admin console and by
+ * the owner through /api/account/delete. The rows are gone, not soft deleted.
+ * Returns a count per table so the caller can say what left.
+ */
+async function purgeUser(env, target) {
   const email = String(target.email || '').toLowerCase();
   // Receipt files live in R2, outside the database, so collect the keys first.
   let receiptKeys = [];
@@ -1356,15 +1376,59 @@ async function adminDeleteUser(request, env, targetId, actingUser) {
       receiptsRemoved = receiptKeys.length;
     } catch { /* the database rows are gone; a stray file is not fatal */ }
   }
+  return { ...removed, receipts: receiptsRemoved };
+}
 
+/**
+ * POST /api/account/delete-code
+ * Step one of "delete my account": mail a code to the signed-in address.
+ * Nothing is removed in this step.
+ */
+async function accountDeleteCode(env, auth) {
+  if (auth.user.role === 'admin' && (await activeAdminCount(env, auth.user.id)) === 0) {
+    return fail(409, 'You are the last active administrator. Hand the role to another account first.', 'last_admin');
+  }
+  let issued;
+  try {
+    issued = await issueOtp(env, { user: auth.user, purpose: 'account_delete' });
+  } catch (error) {
+    return fail(502, error.message || 'The code did not send', 'mail_failed');
+  }
+  if (!issued.ok) {
+    return fail(429, `Wait ${issued.retryAfter} seconds before you ask for another code`, 'rate_limited');
+  }
   return json({
     data: {
-      deleted: true,
-      user: { id: target.id, email: target.email, name: target.name },
-      removed: { ...removed, receipts: receiptsRemoved },
-      acted_by: actingUser.id,
+      sent: true,
+      to: auth.user.email,
+      dev_fallback: Boolean(issued.devFallback),
+      expires_in: 600,
+      retry_after: issued.retryAfter,
     },
   });
+}
+
+/**
+ * POST /api/account/delete  body { code }
+ * Step two: check the mailed code, remove the account and its data, and clear
+ * the session cookie so the browser lands on the sign-in screen.
+ */
+async function accountDelete(request, env, auth) {
+  const body = await readJson(request);
+  const code = String(body?.code || '').trim();
+  if (!/^\d{6}$/.test(code)) return fail(422, 'Enter the six-digit code from the mail', 'bad_code');
+
+  const target = auth.user;
+  if (target.role === 'admin' && (await activeAdminCount(env, target.id)) === 0) {
+    return fail(409, 'You are the last active administrator. Hand the role to another account first.', 'last_admin');
+  }
+
+  const checked = await consumeOtp(env, { email: target.email, purpose: 'account_delete', code });
+  if (!checked.ok) return fail(422, checked.message || 'That code is not correct', checked.reason || 'bad_code');
+
+  const removed = await purgeUser(env, target);
+  const response = json({ data: { deleted: true, removed } });
+  return withSessionCookie(request, response, '', 0);
 }
 
 /* ------------------------------ mail sending ------------------------------ */
@@ -1546,6 +1610,8 @@ async function handle(request, env, ctx) {
     return json({ data: { user: publicUser(auth.user), session_id: auth.sessionId } });
   }
   if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env, auth);
+  if (path === '/api/account/delete-code' && method === 'POST') return accountDeleteCode(env, auth);
+  if (path === '/api/account/delete' && method === 'POST') return accountDelete(request, env, auth);
 
   if (path.startsWith('/api/admin')) {
     if (auth.user.role !== 'admin') return fail(403, 'Administrators only', 'forbidden');
