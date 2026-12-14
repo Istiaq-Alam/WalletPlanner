@@ -699,6 +699,11 @@ export function openAccountSheet() {
     render: (close) => {
       const current = accounts.find((entry) => entry.id === active);
       return `
+        <div class="sheet-head">
+          <h2 class="sheet-title">Your account</h2>
+          <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+        </div>
+        <div class="sheet-body sheet-body-tight">
         <div class="account-head">
           ${/^https:\/\//.test(current?.avatar || '')
             ? `<img class="account-avatar account-avatar-photo" src="${escapeHtml(current.avatar)}" alt="" referrerpolicy="no-referrer">`
@@ -729,9 +734,11 @@ export function openAccountSheet() {
 
         <button class="row-btn pressable danger" type="button" data-signout>
           <span class="row-btn-main"><strong>Sign out</strong><small>Entry data stays on this device</small></span>
-        </button>`;
+        </button>
+        </div>`;
     },
     mount: (sheet, close) => {
+      sheet.querySelector('[data-act="close"]')?.addEventListener('click', () => close());
       sheet.querySelectorAll('[data-switch]').forEach((button) => {
         button.addEventListener('click', async () => {
           close();

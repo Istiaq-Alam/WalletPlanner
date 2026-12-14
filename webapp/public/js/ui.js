@@ -244,11 +244,6 @@ const ICON_PATHS = {
   activity: '<path d="M3 6h13"/><path d="M3 12h9"/><path d="M3 18h13"/><circle cx="19" cy="12" r="2"/><circle cx="16" cy="6" r="2"/>',
   budget: '<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 3.5A9 9 0 0 1 20.5 10H14z"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
-  // Bullseye with an arrow in it, used by the empty goal card.
-  targetArrow:
-    '<circle cx="10.6" cy="13.2" r="7.6" stroke-width="2.1"/><circle cx="10.6" cy="13.2" r="3.4" stroke-width="2.1"/>' +
-    '<path d="M14.2 9.4 20.6 3.1" stroke-width="2.1"/>' +
-    '<path fill="currentColor" stroke="none" d="M11.3 12.5 15.6 10.8 13 8.1 Z"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 7 2.6h.1A1.7 1.7 0 0 0 8.2 1V1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 2.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1.1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -269,6 +264,7 @@ const ICON_PATHS = {
   briefcase: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V5h6v2.5"/><path d="M3 12.5h18"/>',
   cutlery: '<path d="M7 3v7a2 2 0 0 0 2 2v9"/><path d="M5 3v4"/><path d="M9 3v4"/><path d="M17 3c-1.5 0-2.5 2-2.5 5s1 4 2.5 4v9"/>',
   basket: '<path d="M3 9h18l-2 10H5z"/><path d="M8 9l2-5"/><path d="M16 9l-2-5"/>',
+  bolt: '<path d="M13.5 3 6 13.5h5l-1.5 7.5L17 10.5h-5z"/>',
   bus: '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M4 10h16"/><circle cx="8" cy="19" r="1.6"/><circle cx="16" cy="19" r="1.6"/>',
   book: '<path d="M5 4.5h9a3 3 0 0 1 3 3V21H8a3 3 0 0 1-3-3z"/><path d="M17 4.5h2v16.5h-2"/>',
   gamepad: '<rect x="2.5" y="7.5" width="19" height="10" rx="5"/><path d="M8 10.5v4"/><path d="M6 12.5h4"/><circle cx="16.5" cy="11.5" r="1"/><circle cx="18.5" cy="13.5" r="1"/>',

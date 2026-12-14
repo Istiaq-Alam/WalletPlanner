@@ -138,12 +138,16 @@ export async function render(root) {
     const category = categories.get(tx.category_id);
     const wallet = wallets.get(tx.wallet_id);
     const color = category?.color_hex || '#7b857f';
+    const categoryName = category?.name || 'Uncategorised';
+    // The title already shows the category when there is no note, so the meta
+    // line keeps only the wallet then.
+    const meta = [tx.note ? categoryName : null, wallet?.name].filter(Boolean).join(' · ');
     return `
       <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
         <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
         <span class="tx-main">
-          <span class="tx-title">${escapeHtml(tx.note || category?.name || 'Transaction')}</span>
-          <span class="tx-meta">${escapeHtml(category?.name || 'Uncategorised')}${wallet ? ` · ${escapeHtml(wallet.name)}` : ''}${tx.receipt_key ? ` · ${icon('receipt', 12)}` : ''}</span>
+          <span class="tx-title">${escapeHtml(tx.note || categoryName)}</span>
+          <span class="tx-meta">${escapeHtml(meta)}${tx.receipt_key ? `${meta ? ' · ' : ''}${icon('receipt', 12)}` : ''}</span>
         </span>
         <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${fmtMoney(tx.amount_minor)}</span>
       </button>`;

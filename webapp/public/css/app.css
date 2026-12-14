@@ -357,7 +357,10 @@
   font-weight: 700;
   line-height: 1.25;
   opacity: 0.8;
-  overflow-wrap: anywhere;
+  /* One line only: both halves then line up, and the amounts sit level. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hero-sub-amount {
@@ -761,10 +764,14 @@
 }
 
 .empty-goal-icon {
-  display: grid;
-  place-items: center;
-  color: var(--brand);
-  margin-bottom: 6px;
+  display: block;
+  width: 38px;
+  height: 46px;
+  margin-bottom: 4px;
+  color: var(--text);
+  background: currentColor;
+  -webkit-mask: url('/img/goal-icon.png') center / contain no-repeat;
+  mask: url('/img/goal-icon.png') center / contain no-repeat;
 }
 
 .empty-goal-title {
@@ -1828,6 +1835,22 @@ label.setting-row,
   padding: 8px 18px 12px;
 }
 
+/* Tight list sheets (account menu) sit close to the title, no extra gaps. */
+.sheet-body-tight {
+  gap: 0;
+  padding: 2px 16px 10px;
+}
+
+.sheet-body-tight .row-btn {
+  margin-bottom: 6px;
+  padding: 10px 12px;
+}
+
+.sheet-body-tight .account-head {
+  padding: 2px 2px 12px;
+  margin-bottom: 10px;
+}
+
 .sheet-actions {
   display: grid;
   grid-auto-flow: column;
@@ -2771,4 +2794,130 @@ body.is-onboarding .view {
 .row-btn svg {
   flex: 0 0 auto;
   color: var(--text-inactive);
+}
+
+/* ----------------------- Hover and touch feedback ----------------------- */
+/* Every control answers the finger and the mouse, so a tap or a hover never
+   feels dead. The press rule runs on phones; the hover block runs on a mouse. */
+button,
+a,
+[role='button'],
+.pressable,
+.type-option,
+.setting-row,
+.tx-row,
+.tab,
+.cat-card,
+.goal-card {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn,
+.icon-btn,
+.chip,
+.seg,
+.segmented button,
+.pill-action,
+.pill-mint,
+.split-pill,
+.glass-btn,
+.month-pill button,
+.tx-row,
+.row-btn,
+.type-option,
+.setting-row,
+.auth-account,
+.tab,
+.cat-card,
+.goal-card,
+.budget-strip,
+.fab {
+  transition:
+    transform 120ms var(--ease-spring),
+    filter 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease;
+}
+
+/* Press: the surface sinks a little under the finger. */
+.btn:active,
+.icon-btn:active,
+.chip:active,
+.seg:active,
+.segmented button:active,
+.pill-action:active,
+.pill-mint:active,
+.split-pill:active,
+.glass-btn:active,
+.month-pill button:active,
+.tx-row:active,
+.row-btn:active,
+.type-option:active,
+.setting-row:active,
+.auth-account:active,
+.tab:active,
+.cat-card:active,
+.goal-card:active,
+.budget-strip:active,
+.fab:active {
+  transform: scale(0.97);
+  filter: brightness(0.96);
+}
+
+.fab:active { transform: scale(0.94); }
+
+/* Hover: mouse and trackpad only. Touch screens skip this block. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { filter: brightness(1.05); }
+
+  .btn.ghost:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+  }
+
+  .icon-btn:hover,
+  .glass-btn:hover {
+    background: var(--accent-weak);
+    color: var(--accent-strong);
+  }
+
+  .chip:not([aria-pressed='true']):hover,
+  .seg:not(.is-on):hover,
+  .segmented button:not([aria-pressed='true']):hover {
+    background: var(--border-subtle);
+    color: var(--text-primary);
+  }
+
+  .type-option:hover {
+    border-color: var(--accent-primary);
+    background: var(--surface-card);
+  }
+
+  .tx-row:hover,
+  .budget-strip:hover,
+  .goal-card:hover,
+  .cat-card:hover {
+    background: var(--surface-muted);
+    border-color: var(--border-strong);
+  }
+
+  .row-btn:hover,
+  .setting-row:hover,
+  .auth-account:hover {
+    background: var(--surface-muted);
+  }
+
+  .tab:hover { color: var(--text-secondary); }
+
+  .fab:hover {
+    filter: brightness(1.06);
+    box-shadow: 0 12px 26px rgba(7, 138, 110, 0.4);
+  }
+
+  .pressable:hover { filter: brightness(0.99); }
 }

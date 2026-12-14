@@ -16,6 +16,7 @@ import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
   getAll, getActiveAccount,
 } from '../db-offline.js';
+import { APP_VERSION } from '../version.js';
 
 const ACCENTS = [
   { id: 'teal', label: 'Teal', color: '#0f6f5c' },
@@ -39,7 +40,7 @@ const THEME_COLORS = {
   vertexone: { light: '#F3F5F9', dark: '#0A1224' },
 };
 
-const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles'];
+const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles'];
 const COLORS = ['#0f6f5c', '#1c6fa8', '#1f7a5a', '#9a6a12', '#c2410c', '#a16207', '#b23a48', '#b35c44', '#7c5c2e', '#2f9e6e'];
 
 export function applyTheme() {
@@ -252,7 +253,7 @@ export async function render(root) {
       <div class="setting-row">
         <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
         <span class="setting-main">
-          <span class="setting-title">WalletPlanner 1.0.5</span>
+          <span class="setting-title">WalletPlanner ${escapeHtml(APP_VERSION)}</span>
           <span class="setting-sub">Offline first. Entries save in this browser and back up to your account when you are online.</span>
         </span>
       </div>
@@ -261,7 +262,7 @@ export async function render(root) {
       </div>
     </div>
 
-    <p class="settings-foot">WalletPlanner · v1.0.5</p>`;
+    <p class="settings-foot">WalletPlanner · v${escapeHtml(APP_VERSION)}</p>`;
 
   root.querySelector('[data-back]').addEventListener('click', () => {
     import('../router.js').then(({ navigate }) => navigate('/'));

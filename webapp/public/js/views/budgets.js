@@ -22,9 +22,14 @@ export async function render(root) {
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
   const monthLabel = shortMonth(month);
-  const remaining = overall ? Math.max(overall.remaining, 0) : 0;
-  const ratio = overall ? Math.min(overall.percent, 100) / 100 : 0;
-  const ringColor = overall?.over ? '#E53935' : 'url(#ring-gradient)';
+  const monthSpent = progress.spent || 0;
+  // Without a month cap the ring still shows real spending, measured against
+  // the income from settings when one is set.
+  const plan = overall ? overall.amount : Number(data.settings.monthly_income_minor) || 0;
+  const remaining = overall ? Math.max(overall.remaining, 0) : Math.max(plan - monthSpent, 0);
+  const ratio = plan > 0 ? Math.min(monthSpent / plan, 1) : 0;
+  const isOver = plan > 0 && monthSpent > plan;
+  const ringColor = isOver ? '#E53935' : 'url(#ring-gradient)';
   const availableCount = expenseCategories.filter((category) => !capByCategory.has(category.id)).length;
 
   root.className = 'view view-budgets';
@@ -56,19 +61,19 @@ export async function render(root) {
           track: 'var(--ring-track)',
           label: `
             <span class="ring-icon">${icon('wallet', 26)}</span>
-            <span class="ring-amount tnum" ${overallRow ? `data-money-minor="${remaining}"` : ''}>${escapeHtml(overallRow ? fmtMoney(remaining) : fmtMoney(0))}</span>
-            <span class="ring-sub">${overallRow ? (overall.over ? 'Over budget' : 'Left to spend') : 'No budget set'}</span>`,
+            <span class="ring-amount tnum" data-money-minor="${overallRow ? remaining : monthSpent}">${escapeHtml(fmtMoney(overallRow ? remaining : monthSpent))}</span>
+            <span class="ring-sub">${overallRow ? (overall.over ? 'Over budget' : 'Left to spend') : 'Spent · no cap set'}</span>`,
         })}
       </div>
 
       <div class="ring-footer">
         <div>
           <p class="ring-foot-label">Spent</p>
-          <p class="ring-foot-value text-expense tnum">${escapeHtml(fmtMoney(overall?.spent || 0))}</p>
+          <p class="ring-foot-value text-expense tnum">${escapeHtml(fmtMoney(monthSpent))}</p>
         </div>
         <div class="ring-foot-right">
           <p class="ring-foot-label">Monthly</p>
-          <p class="ring-foot-value tnum">${escapeHtml(overallRow ? fmtMoney(overall.amount) : fmtMoney(0))}</p>
+          <p class="ring-foot-value tnum">${escapeHtml(overallRow ? fmtMoney(overall.amount) : '—')}</p>
         </div>
       </div>
 
@@ -89,7 +94,11 @@ export async function render(root) {
     </div>
 
     <div class="category-list">
-      ${expenseCategories.length ? expenseCategories.map((category) => categoryCard(category, capByCategory.get(category.id))).join('') : `
+      ${expenseCategories.length ? expenseCategories.map((category) => categoryCard(
+        category,
+        capByCategory.get(category.id),
+        (progress.spentByCategory && progress.spentByCategory.get(category.id)) || 0,
+      )).join('') : `
         <div class="empty">
           <div class="empty-icon">${icon('budget', 24)}</div>
           <h3>No expense categories yet</h3>
@@ -143,9 +152,10 @@ function wire(root, ctx) {
   });
 }
 
-function categoryCard(category, row) {
+function categoryCard(category, row, monthSpent = 0) {
   const color = escapeHtml(category.color_hex || '#078A6E');
-  const spent = row ? row.spent : 0;
+  // Spending shows even when the category has no cap yet.
+  const spent = row ? row.spent : monthSpent;
   const percent = row ? Math.min(row.percent, 100) / 100 : 0;
   const tone = row?.over ? 'bad' : row && row.percent > 85 ? 'warn' : '';
   return `

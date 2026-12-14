@@ -37,6 +37,7 @@ export const DEFAULT_CATEGORIES = [
   ['cat_gift_in', 'Gifts In', 'income', 'gift', '#9a6a12'],
   ['cat_food', 'Food & Drink', 'expense', 'cutlery', '#c2410c'],
   ['cat_groceries', 'Groceries', 'expense', 'basket', '#a16207'],
+  ['cat_utilities', 'Utility Bills', 'expense', 'bolt', '#0e7490'],
   ['cat_transport', 'Transport', 'expense', 'bus', '#1d6fb8'],
   ['cat_school', 'School', 'expense', 'book', '#7c5c2e'],
   ['cat_fun', 'Fun & Games', 'expense', 'gamepad', '#b45309'],
@@ -277,6 +278,21 @@ export async function seedDefaults(userId = activeUserId) {
     await tx('categories', 'readwrite', (store) => {
       for (const row of rows) store.put(row);
     });
+  } else {
+    // A later release added new default categories. Add the missing ones to
+    // ledgers that were seeded before, unless the user removed or renamed them.
+    const live = existing.filter((row) => !row.deleted_at);
+    const missing = DEFAULT_CATEGORIES
+      .filter(([id]) => !existing.some((row) => row.id === id))
+      .filter(([, name]) => !live.some((row) => row.name === name))
+      .map(([id, name, type, icon_key, color_hex]) => ({
+        id, name, type, icon_key, color_hex, is_default: 1, user_id: null, created_at: 0, updated_at: 0, deleted_at: null,
+      }));
+    if (missing.length) {
+      await tx('categories', 'readwrite', (store) => {
+        for (const row of missing) store.put(row);
+      });
+    }
   }
   const wallets = await getAll('wallets');
   if (!wallets.length) {
