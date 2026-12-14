@@ -493,11 +493,17 @@ function setProgress(percent) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function runBrowserInstall() {
+  const promptEvent = deferredPrompt;
+  deferredPrompt = null;
   setInstallState('installing');
   const status = document.createElement('p');
   status.className = 'status-line';
   status.setAttribute('role', 'status');
   $('.store-action')?.appendChild(status);
+
+  // The browser only opens its install dialog inside the click itself, so ask
+  // first and let the progress ring play while the dialog is up.
+  const promptCall = promptEvent.prompt();
 
   const phases = [
     [8, t('Preparing package…', 'প্যাকেজ তৈরি হচ্ছে…')],
@@ -510,17 +516,7 @@ async function runBrowserInstall() {
     await sleep(reduced.matches ? 120 : 620);
   }
 
-  if (!deferredPrompt) {
-    status.remove();
-    setProgress(0);
-    setInstallState('idle');
-    openSheet('#qr-sheet');
-    return;
-  }
-
-  const promptEvent = deferredPrompt;
-  deferredPrompt = null;
-  await promptEvent.prompt();
+  await promptCall.catch(() => {});
   const choice = await promptEvent.userChoice.catch(() => null);
 
   if (choice?.outcome === 'accepted') {
@@ -646,18 +642,14 @@ function wire() {
     event.currentTarget.setAttribute('aria-pressed', String(autoOrbit));
   });
 
-  const prefersHover = window.matchMedia('(hover: hover)').matches;
-  if (prefersHover) {
-    stage?.addEventListener('pointermove', stagePointerMove);
-    stage?.addEventListener('pointerleave', stageUp);
-  }
-  stage?.addEventListener('pointerdown', stageDown);
   stage?.addEventListener('pointermove', (event) => {
-    if (dragging || event.pointerType === 'touch') stagePointerMove(event);
+    stagePointerMove(event);
     stageDrag(event);
   });
+  stage?.addEventListener('pointerdown', stageDown);
   stage?.addEventListener('pointerup', stageUp);
   stage?.addEventListener('pointercancel', stageUp);
+  stage?.addEventListener('pointerleave', stageUp);
 
   for (const figure of $$('.shot')) {
     figure.addEventListener('click', () => openLightbox(figure));

@@ -1465,6 +1465,8 @@
 label.setting-row,
 .setting-row-file { cursor: pointer; }
 
+a.setting-row { text-decoration: none; }
+
 .setting-icon {
   display: grid;
   place-items: center;

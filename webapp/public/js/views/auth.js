@@ -259,7 +259,7 @@ export async function render(root) {
         </div>
       </div>
 
-      <p class="auth-foot">Offline entries stay on this device until you sync. <a href="/help">How it works</a></p>
+      <p class="auth-foot">Offline entries stay on this device until you sync. <a href="/help">How it works</a> · <a href="/info">About &amp; install app</a></p>
     </div>`;
 
   const $ = (selector) => root.querySelector(selector);
