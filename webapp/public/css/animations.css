@@ -183,8 +183,19 @@
 ::view-transition-group(app-topbar) { z-index: 2; }
 ::view-transition-group(app-tabbar) { z-index: 3; }
 
-::view-transition-old(app-view) { animation: vt-out 140ms ease both; }
-::view-transition-new(app-view) { animation: vt-in 220ms var(--ease-out) both; }
+::view-transition-old(app-view) { animation: vt-out 150ms ease both; }
+::view-transition-new(app-view) { animation: vt-in 260ms var(--ease-out) both; }
+
+/* Browsers without View Transitions (Safari, Firefox) replay this class on the
+   new view from router.js, so the phone and the desktop move the same way. */
+@keyframes route-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.994); }
+  to { opacity: 1; transform: none; }
+}
+#view.route-in {
+  animation: route-in 300ms var(--ease-out) both;
+  transform-origin: 50% 0;
+}
 
 /* Press state set by motion.js on pointerdown, before the finger lifts. */
 .is-pressed { transform: scale(0.972); }
@@ -221,6 +232,7 @@
   .goal-card:hover,
   .tile:hover { transform: none; }
   .is-pressed { transform: none; }
+  #view.route-in { animation: none !important; }
   ::view-transition-old(app-view),
   ::view-transition-new(app-view) { animation: none; }
 }

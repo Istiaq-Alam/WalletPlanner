@@ -22,9 +22,15 @@ const SCROLL_MEMORY = new Map();
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Cross-fade between views, where the browser supports it. */
+/**
+ * Route change: the browser animates it where View Transitions exist (Chrome,
+ * Edge, Android). Safari and Firefox have no View Transitions yet, so the new
+ * view runs the same rise-and-fade as a CSS animation instead. Both paths end
+ * in the same picture, so the app never looks flat on one device only.
+ */
 function withTransition(paint) {
-  if (!document.startViewTransition || prefersReducedMotion()) return paint();
+  if (!document.startViewTransition) return paintFallback(paint);
+  if (prefersReducedMotion()) return paint();
   const root = document.documentElement;
   const settle = () => root.classList.remove('is-routing');
   root.classList.add('is-routing');
@@ -42,6 +48,21 @@ function withTransition(paint) {
     settle();
     return paint();
   }
+}
+
+/** Same motion without View Transitions: replay the class on the new view. */
+function paintFallback(paint) {
+  const result = paint();
+  if (prefersReducedMotion()) return result;
+  const view = document.getElementById('view');
+  if (view) {
+    view.classList.remove('route-in');
+    // Force a reflow so the animation restarts when the class goes back on.
+    void view.offsetWidth;
+    view.classList.add('route-in');
+    setTimeout(() => view.classList.remove('route-in'), 420);
+  }
+  return result;
 }
 
 export function navigate(path, { replace = false } = {}) {
