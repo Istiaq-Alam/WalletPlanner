@@ -308,8 +308,8 @@ export const WALLET_TYPES = [
   { id: 'bank', label: 'Bank', icon: 'bank', color: '#1f5fa8' },
   { id: 'card', label: 'Card', icon: 'card', color: '#4b4fa8' },
   { id: 'savings', label: 'Savings', icon: 'piggy', color: '#a8620f' },
-  { id: 'bkash', label: 'bKash', icon: 'bkash', color: '#e2136e' },
-  { id: 'nagad', label: 'Nagad', icon: 'nagad', color: '#ee7623' },
+  { id: 'bkash', label: 'bKash', icon: 'bkash', color: '#e2136e', logo: '/img/bkash.png' },
+  { id: 'nagad', label: 'Nagad', icon: 'nagad', color: '#ee7623', logo: '/img/nagad.png' },
 ];
 
 export function walletTypeMeta(type) {
@@ -318,6 +318,15 @@ export function walletTypeMeta(type) {
 
 export function walletIcon(type) {
   return walletTypeMeta(type).icon;
+}
+
+/** Brand mark image for mobile wallets, plain icon for the rest. */
+export function walletBadge(type, size = 20) {
+  const meta = walletTypeMeta(type);
+  if (meta.logo) {
+    return `<img class="wallet-logo" src="${meta.logo}" width="${size}" height="${size}" alt="" decoding="async" draggable="false" />`;
+  }
+  return icon(meta.icon, size);
 }
 
 export function walletTypeLabel(type) {

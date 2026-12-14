@@ -11,7 +11,35 @@ import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
 import { openAccountSheet } from './views/auth.js';
 
+/**
+ * Make the app feel like an installed mobile app: no pinch or double-tap zoom,
+ * no text selection, no long-press menu or drag on links and images.
+ * Form fields keep normal selection and menus.
+ */
+function lockBrowserGestures() {
+  const editable = (node) => node instanceof Element && node.closest('input, textarea, select, [contenteditable="true"]');
+  document.addEventListener('contextmenu', (event) => {
+    if (editable(event.target)) return;
+    event.preventDefault();
+  });
+  document.addEventListener('dragstart', (event) => {
+    if (editable(event.target)) return;
+    event.preventDefault();
+  });
+  document.addEventListener('gesturestart', (event) => event.preventDefault());
+  document.addEventListener('gesturechange', (event) => event.preventDefault());
+  document.addEventListener('dblclick', (event) => {
+    if (editable(event.target)) return;
+    event.preventDefault();
+  }, { passive: false });
+  // Two fingers on the page must not zoom it.
+  document.addEventListener('touchmove', (event) => {
+    if (event.touches.length > 1) event.preventDefault();
+  }, { passive: false });
+}
+
 async function boot() {
+  lockBrowserGestures();
   await seedDefaults();
   applyTheme();
   startRouter();
