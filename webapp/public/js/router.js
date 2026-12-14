@@ -73,6 +73,10 @@ export function startRouter() {
     if (!href || !href.startsWith('/') || href.startsWith('//')) return;
     const url = new URL(href, window.location.origin);
     if (url.origin !== window.location.origin) return;
+    // Only the six app routes belong to this router. Everything else (/info,
+    // /help, the admin console) is a real document: let the browser load it.
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    if (!ROUTES[path]) return;
     event.preventDefault();
     navigate(url.pathname + url.search);
   });

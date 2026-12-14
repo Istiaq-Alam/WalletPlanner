@@ -273,7 +273,7 @@ export async function render(root) {
           <span class="setting-title">About &amp; install app</span>
           <span class="setting-sub">Features, screenshots and the install steps for this device</span>
         </span>
-        <span class="setting-chevron">${icon('arrowRight', 18)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </a>
       <div class="setting-row">
         <span class="setting-main"><span class="setting-sub">Built on the data model of the Budget Planner Android app. Money is kept in ${escapeHtml(currencyInfo(settings.currency).label.toLowerCase())} minor units.</span></span>
