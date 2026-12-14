@@ -367,6 +367,13 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 }
 .shot-frame img { width: 100%; height: 100%; object-fit: cover; border-radius: 20px; display: block; }
 .shot-frame .m-screen { padding: 16px 10px 12px; gap: 7px; border-radius: 20px; background: var(--bg-primary); height: 100%; }
+.shot-missing {
+  display: grid; place-items: center; align-content: center; gap: 3px; height: 100%;
+  padding: 16px; border-radius: 20px; background: var(--surface-muted);
+  color: var(--text-tertiary); text-align: center; font-size: var(--fs-2xs);
+}
+.shot-missing strong { font-size: var(--fs-sm); color: var(--text-secondary); }
+.shot-missing code { font-size: 10px; overflow-wrap: anywhere; }
 .shot figcaption { display: grid; gap: 2px; padding: 10px 4px 0; }
 .shot figcaption strong { font-size: var(--fs-xs); font-weight: 750; }
 .shot figcaption span { font-size: var(--fs-2xs); color: var(--text-tertiary); }

@@ -9,6 +9,10 @@
  * Everything respects prefers-reduced-motion and the app theme tokens.
  */
 
+// Put your own Buy Me a Coffee / Ko-fi URL here when you have one. Until then
+// the coffee button opens a mail draft to the developer.
+const COFFEE_URL = '';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -643,6 +647,9 @@ function wire() {
 
   for (const button of $$('[data-install]')) {
     button.addEventListener('click', startInstall);
+  }
+  if (COFFEE_URL) {
+    for (const link of $$('[data-coffee]')) link.setAttribute('href', COFFEE_URL);
   }
   $('[data-install-help]')?.addEventListener('click', () => {
     openSheet(isIOS() ? '#ios-sheet' : '#qr-sheet');
