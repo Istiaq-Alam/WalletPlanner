@@ -128,6 +128,16 @@ async function boot() {
     navigator.serviceWorker.register('/sw.js').catch((error) => {
       console.warn('Service worker registration failed', error);
     });
+    // A new build took over from an older worker: load the fresh files once.
+    // Without this, an installed app keeps running the first version it got,
+    // because a phone rarely closes a home screen app completely.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
   }
 
   let installEvent = null;
