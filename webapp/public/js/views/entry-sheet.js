@@ -10,7 +10,7 @@ import {
 } from '../db-offline.js';
 import {
   escapeHtml, fmtMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
-  todayInputValue, inputValueToMs, parseAmountToMinor, currencySymbol,
+  todayInputValue, inputValueToMs, parseAmountToMinor, currencySymbol, currencyInfo,
 } from '../ui.js';
 import { deleteReceipt, receiptUrl } from '../api.js';
 
@@ -24,6 +24,25 @@ function currentAmountText(transaction) {
   const settings = getSettings();
   const decimals = settings.currency === 'JPY' || settings.currency === 'IDR' ? 0 : 2;
   return (Number(transaction.amount_minor) / 10 ** decimals).toFixed(decimals);
+}
+
+function minorToText(minor) {
+  const decimals = currencyInfo(getSettings().currency).decimals;
+  return (Number(minor) / 10 ** decimals).toFixed(decimals);
+}
+
+/** Sum the keypad parts, e.g. ['60', '+', '90'] -> 150.00 in minor units. */
+function expressionMinor(parts) {
+  let total = null;
+  let sign = 1;
+  for (const part of parts) {
+    if (part === '+') { sign = 1; continue; }
+    if (part === '-') { sign = -1; continue; }
+    const value = parseAmountToMinor(part);
+    total = total === null ? sign * value : total + sign * value;
+    sign = 1;
+  }
+  return total ?? 0;
 }
 
 function categoryChips(categories, activeId) {
@@ -47,7 +66,8 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
     let wallets = [];
     let selectedType = transaction?.type || type;
     let selectedCategory = transaction?.category_id || defaults.category_id || '';
-    let amount = currentAmountText(transaction);
+    let entry = currentAmountText(transaction);
+    let tokens = [];
     let receiptKey = transaction?.receipt_key || '';
     let objectUrl = null;
     let pendingBlob = null;
@@ -75,14 +95,21 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
               <span>${selectedType === 'expense' ? 'Expense' : 'Income'}</span>
               <span>${escapeHtml(getSettings().currency)}</span>
             </div>
-            <div class="amount-value ${selectedType}" id="amount-value" aria-live="polite">${escapeHtml(currencySymbol())}${amount || '0'}</div>
+            <div class="amount-value ${selectedType}" id="amount-value" aria-live="polite">${escapeHtml(currencySymbol())}${entry || '0'}</div>
+            <p class="amount-expr" id="amount-expr" hidden></p>
           </div>
           <p class="field-error" id="amount-error" hidden>Enter an amount greater than zero.</p>
 
-          <div class="keypad" role="group" aria-label="Amount keypad">
-            ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0'].map((key) => `
-              <button class="key" type="button" data-key="${key}" aria-label="${key === '.' ? 'decimal point' : key}">${key}</button>`).join('')}
+          <div class="keypad" role="group" aria-label="Amount keypad. Use plus or minus to add several amounts.">
+            ${['1', '2', '3'].map((key) => `<button class="key" type="button" data-key="${key}">${key}</button>`).join('')}
+            <button class="key key-op" type="button" data-key="+" aria-label="Plus">${icon('plus', 20)}</button>
+            ${['4', '5', '6'].map((key) => `<button class="key" type="button" data-key="${key}">${key}</button>`).join('')}
+            <button class="key key-op" type="button" data-key="-" aria-label="Minus">${icon('minus', 20)}</button>
+            ${['7', '8', '9'].map((key) => `<button class="key" type="button" data-key="${key}">${key}</button>`).join('')}
             <button class="key" type="button" data-key="del" aria-label="Delete last digit">⌫</button>
+            <button class="key" type="button" data-key="." aria-label="decimal point">.</button>
+            <button class="key" type="button" data-key="0">0</button>
+            <button class="key key-op key-equals" type="button" data-key="=" aria-label="Equals">=</button>
           </div>
 
           <div class="field">
@@ -128,6 +155,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
         const chips = sheet.querySelector('#category-chips');
         const walletSelect = sheet.querySelector('#tx-wallet');
         const amountEl = sheet.querySelector('#amount-value');
+        const exprEl = sheet.querySelector('#amount-expr');
         const errorEl = sheet.querySelector('#amount-error');
         const categoryError = sheet.querySelector('#category-error');
         const receiptSlot = sheet.querySelector('#receipt-slot');
@@ -151,8 +179,24 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
             : '<option value="">No wallet yet</option>';
         }
 
+        /** Parts to add up: the keys already pressed plus the number in progress. */
+        function currentParts() {
+          const parts = entry !== '' ? [...tokens, entry] : [...tokens];
+          while (parts.length && (parts[parts.length - 1] === '+' || parts[parts.length - 1] === '-')) parts.pop();
+          return parts;
+        }
+
         function paintAmount() {
-          amountEl.textContent = `${currencySymbol()}${amount || '0'}`;
+          const parts = currentParts();
+          if (tokens.length) {
+            const total = expressionMinor(parts);
+            amountEl.textContent = fmtMoney(total);
+            exprEl.hidden = false;
+            exprEl.textContent = `${parts.join(' ')} = ${fmtMoney(total)}`;
+          } else {
+            amountEl.textContent = `${currencySymbol()}${entry || '0'}`;
+            exprEl.hidden = true;
+          }
           amountEl.classList.toggle('income', selectedType === 'income');
           amountEl.classList.toggle('expense', selectedType === 'expense');
         }
@@ -206,14 +250,30 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           const key = event.target.closest('[data-key]')?.dataset.key;
           if (!key) return;
           errorEl.hidden = true;
-          if (key === 'del') amount = amount.slice(0, -1);
-          else if (key === 'clear') amount = '';
-          else if (key === '.') {
-            if (!amount.includes('.')) amount = amount ? `${amount}.` : '0.';
+          if (key === 'del') {
+            if (entry) entry = entry.slice(0, -1);
+            else if (tokens.length) {
+              const last = tokens.pop();
+              if (last !== '+' && last !== '-') entry = last;
+            }
+          } else if (key === '+' || key === '-') {
+            if (entry) {
+              tokens.push(entry);
+              entry = '';
+              tokens.push(key);
+            } else if (tokens.length) {
+              tokens[tokens.length - 1] = key;
+            }
+          } else if (key === '=') {
+            const total = expressionMinor(currentParts());
+            entry = minorToText(total);
+            tokens = [];
+          } else if (key === '.') {
+            if (!entry.includes('.')) entry = entry ? `${entry}.` : '0.';
           } else {
-            if (amount.includes('.') && amount.split('.')[1].length >= 2) return;
-            if (amount === '0') amount = key;
-            else if (amount.replace(/\D/g, '').length < 9) amount += key;
+            if (entry.includes('.') && entry.split('.')[1].length >= 2) return;
+            if (entry === '0') entry = key;
+            else if (entry.replace(/\D/g, '').length < 9) entry += key;
           }
           paintAmount();
         });
@@ -244,7 +304,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
 
         sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
           const saveBtn = event.currentTarget;
-          const minor = parseAmountToMinor(amount);
+          const minor = expressionMinor(currentParts());
           if (!minor || minor <= 0) {
             errorEl.hidden = false;
             amountEl.scrollIntoView({ block: 'center', behavior: 'smooth' });

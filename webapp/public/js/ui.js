@@ -280,6 +280,11 @@ const ICON_PATHS = {
   refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
   inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M4 13 6 5h12l2 8v6H4z"/>',
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M16 14.5h2"/>',
+  cash: '<rect x="2.5" y="6.5" width="19" height="11" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/>',
+  bank: '<path d="M3 9.5 12 4l9 5.5"/><path d="M5.5 9.8V17"/><path d="M10 9.8V17"/><path d="M14 9.8V17"/><path d="M18.5 9.8V17"/><path d="M3 17.5h18"/><path d="M2.5 20.5h19"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/>',
+  bkash: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5.2h3"/><circle cx="12" cy="13" r="3"/><path d="M12 11.5v3"/>',
+  nagad: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5.2h3"/><path d="M9.5 10.5h5"/><path d="M12 10.5v5"/><path d="M10 13.5h4"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   filter: '<path d="M3 6h18"/><path d="M6 12h12"/><path d="M10 18h4"/>',
   sparkles: '<path d="M12 3.5 13.6 9l5.4 1.6L13.6 12 12 17.5 10.4 12 5 10.6 10.4 9z"/><path d="M19 16.5l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7z"/>',
@@ -296,6 +301,28 @@ const ICON_PATHS = {
   chevronLeft: '<path d="m15 5-7 7 7 7"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
 };
+
+/** Wallet kinds shown in Settings. Order is the order of the picker. */
+export const WALLET_TYPES = [
+  { id: 'cash', label: 'Cash', icon: 'cash', color: '#0f6f5c' },
+  { id: 'bank', label: 'Bank', icon: 'bank', color: '#1f5fa8' },
+  { id: 'card', label: 'Card', icon: 'card', color: '#4b4fa8' },
+  { id: 'savings', label: 'Savings', icon: 'piggy', color: '#a8620f' },
+  { id: 'bkash', label: 'bKash', icon: 'bkash', color: '#e2136e' },
+  { id: 'nagad', label: 'Nagad', icon: 'nagad', color: '#ee7623' },
+];
+
+export function walletTypeMeta(type) {
+  return WALLET_TYPES.find((item) => item.id === type) || WALLET_TYPES[0];
+}
+
+export function walletIcon(type) {
+  return walletTypeMeta(type).icon;
+}
+
+export function walletTypeLabel(type) {
+  return walletTypeMeta(type).label;
+}
 
 export function icon(name, size = 20) {
   const path = ICON_PATHS[name] || ICON_PATHS.tag;

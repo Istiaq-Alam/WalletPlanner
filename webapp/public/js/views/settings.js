@@ -10,6 +10,7 @@ import {
 import {
   escapeHtml, fmtMoney, icon, openSheet, closeSheet, toast, setBusy,
   parseAmountToMinor, currencyInfo, CURRENCIES, todayInputValue,
+  WALLET_TYPES, walletIcon, walletTypeLabel, walletTypeMeta,
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
@@ -138,17 +139,17 @@ export async function render(root) {
     <div class="list-card">
       ${balances.map(({ wallet, balance }) => `
         <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
-          <span class="setting-icon" style="background:${escapeHtml(wallet.color_hex)};color:#fff">${icon('wallet', 20)}</span>
+          <span class="setting-icon" style="background:${escapeHtml(wallet.color_hex)};color:#fff">${icon(walletIcon(wallet.type), 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(wallet.name)}</span>
-            <span class="setting-sub">${escapeHtml(wallet.type)}${wallet.is_default ? ' · default' : ''}</span>
+            <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? ' · default' : ''}</span>
           </span>
           <span class="setting-value">${fmtMoney(balance)}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </button>`).join('')}
       <button class="setting-row" type="button" data-add-wallet>
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
-        <span class="setting-main"><span class="setting-title">Add wallet</span><span class="setting-sub">Cash, bank, card or savings</span></span>
+        <span class="setting-main"><span class="setting-title">Add wallet</span><span class="setting-sub">Cash, bank, card, savings, bKash or Nagad</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
@@ -391,16 +392,20 @@ function openWalletSheet(wallet, walletCount, root) {
           <input class="input" id="w-name" maxlength="40" placeholder="e.g. Bank account" value="${escapeHtml(wallet?.name || '')}" required />
           <p class="field-error" id="w-error" hidden>Give the wallet a name.</p>
         </div>
-        <div class="form-row">
-          <div class="field"><label class="label" for="w-type">Type</label>
-            <select class="select" id="w-type">
-              ${['cash', 'bank', 'card', 'savings'].map((type) => `<option value="${type}" ${wallet?.type === type ? 'selected' : ''}>${type[0].toUpperCase()}${type.slice(1)}</option>`).join('')}
-            </select>
+        <div class="field">
+          <span class="label" id="w-type-label">Type</span>
+          <div class="type-picker" id="w-type" role="radiogroup" aria-labelledby="w-type-label">
+            ${WALLET_TYPES.map((type) => `
+              <button class="type-option" type="button" role="radio" data-type-option="${type.id}"
+                aria-checked="${(wallet?.type || 'cash') === type.id}">
+                <span class="type-option-icon" style="background:${type.color}">${icon(type.icon, 18)}</span>
+                <span>${escapeHtml(type.label)}</span>
+              </button>`).join('')}
           </div>
-          <div class="field"><label class="label" for="w-opening">Opening balance</label>
-            <input class="input" id="w-opening" inputmode="decimal"
-              value="${wallet ? (wallet.opening_balance_minor / 10 ** currencyInfo(getSettings().currency).decimals).toFixed(2) : '0.00'}" />
-          </div>
+        </div>
+        <div class="field"><label class="label" for="w-opening">Opening balance</label>
+          <input class="input" id="w-opening" inputmode="decimal"
+            value="${wallet ? (wallet.opening_balance_minor / 10 ** currencyInfo(getSettings().currency).decimals).toFixed(2) : '0.00'}" />
         </div>
         <label class="setting-row" style="border:0;padding:4px 0;gap:12px">
           <span class="setting-main"><span class="setting-title">Use as default</span><span class="setting-sub">Pre-selected for new entries</span></span>
@@ -413,6 +418,12 @@ function openWalletSheet(wallet, walletCount, root) {
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelector('[data-act="close"]').addEventListener('click', close);
+      let selectedType = wallet?.type || 'cash';
+      const typeButtons = sheet.querySelectorAll('[data-type-option]');
+      typeButtons.forEach((button) => button.addEventListener('click', () => {
+        selectedType = button.dataset.typeOption;
+        typeButtons.forEach((other) => other.setAttribute('aria-checked', String(other === button)));
+      }));
       const toggle = sheet.querySelector('[data-default]');
       toggle.addEventListener('click', () => toggle.setAttribute('aria-checked', String(toggle.getAttribute('aria-checked') !== 'true')));
       const save = sheet.querySelector('[data-act="save"]');
@@ -433,10 +444,10 @@ function openWalletSheet(wallet, walletCount, root) {
           await putRow('wallets', {
             ...(wallet || {}),
             name,
-            type: sheet.querySelector('#w-type').value,
+            type: selectedType,
             opening_balance_minor: parseAmountToMinor(sheet.querySelector('#w-opening').value || '0'),
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
-            color_hex: wallet?.color_hex || '#0f6f5c',
+            color_hex: wallet?.color_hex || walletTypeMeta(selectedType).color,
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();

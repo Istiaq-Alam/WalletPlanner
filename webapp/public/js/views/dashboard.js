@@ -18,6 +18,25 @@ import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 let month = currentMonth();
 const HIDE_KEY = 'wp_hide_balance';
 
+/** Name of the category that holds most of the money for one side of the ledger. */
+function topCategoryName(list, categoryMap) {
+  const byCategory = new Map();
+  for (const tx of list) {
+    const key = tx.category_id || '';
+    byCategory.set(key, (byCategory.get(key) || 0) + Number(tx.amount_minor || 0));
+  }
+  let bestId = '';
+  let best = -1;
+  for (const [id, total] of byCategory) {
+    if (total > best) { best = total; bestId = id; }
+  }
+  return categoryMap.get(bestId)?.name || '';
+}
+
+function withCategory(label, categoryName) {
+  return categoryName ? `${label} (${escapeHtml(categoryName)})` : label;
+}
+
 export async function render(root) {
   const data = await loadAll();
   const { start, end } = monthBounds(month.year, month.month);
@@ -28,6 +47,8 @@ export async function render(root) {
   const safe = safeToSpend(data, month.year, month.month);
   const goals = goalProgress(data);
   const categories = new Map(data.categories.map((category) => [category.id, category]));
+  const topIncome = topCategoryName(monthTx.filter((tx) => tx.type === 'income'), categories);
+  const topExpense = topCategoryName(monthTx.filter((tx) => tx.type === 'expense'), categories);
   const recent = monthTx.slice(0, 6);
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
@@ -70,14 +91,14 @@ export async function render(root) {
           <div class="hero-half">
             <span class="glass-circle">${icon('arrowDown', 16)}</span>
             <div>
-              <p class="hero-sub">Income</p>
+              <p class="hero-sub">${withCategory('Income', topIncome)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
             </div>
           </div>
           <div class="hero-half">
             <span class="glass-circle">${icon('arrowUp', 16)}</span>
             <div>
-              <p class="hero-sub">Expense</p>
+              <p class="hero-sub">${withCategory('Expense', topExpense)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
             </div>
           </div>

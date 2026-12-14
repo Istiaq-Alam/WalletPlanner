@@ -11,9 +11,17 @@
  */
 import { bearerToken, verifyJwt } from '../../src/auth.js';
 import { renderAdminPage } from '../../private/admin/page.js';
-import { hardenResponse } from '../../src/security.js';
+import { hardenResponse, cspWithNonce } from '../../src/security.js';
 
 const HTML = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
+
+/** 16 random bytes, base64url, for one page load. */
+function randomNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let out = '';
+  for (const byte of bytes) out += String.fromCharCode(byte);
+  return btoa(out).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 export const onRequest = async ({ request, env, next }) => {
   const url = new URL(request.url);
@@ -62,5 +70,11 @@ export const onRequest = async ({ request, env, next }) => {
   if (!user || !Number(user.is_active)) return signIn();
   if (user.role !== 'admin') return forbidden();
 
-  return hardenResponse(new Response(renderAdminPage({ user, path: url.pathname }), { headers: HTML }), url);
+  const nonce = randomNonce();
+  const page = renderAdminPage({ user, path: url.pathname, nonce, sessionToken: token });
+  return hardenResponse(
+    new Response(page, { headers: { ...HTML, 'content-security-policy': cspWithNonce(nonce) } }),
+    url,
+    { nonce },
+  );
 };

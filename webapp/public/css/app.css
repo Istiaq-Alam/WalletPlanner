@@ -350,10 +350,14 @@
   min-width: 0;
 }
 
+.hero-half > div { min-width: 0; }
+
 .hero-sub {
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.25;
   opacity: 0.8;
+  overflow-wrap: anywhere;
 }
 
 .hero-sub-amount {
@@ -1016,6 +1020,42 @@
 .chip[aria-pressed='true'] {
   background: var(--accent-primary);
   color: var(--accent-contrast);
+}
+
+/* Wallet type picker: each kind shows its own icon. */
+.type-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.type-option {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1.5px solid transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+}
+
+.type-option-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.type-option[aria-checked='true'] {
+  border-color: var(--accent-primary);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 16%, transparent);
 }
 
 .stat-grid {
@@ -1797,11 +1837,29 @@ label.setting-row,
 
 .keypad {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 
+.key-op {
+  background: color-mix(in srgb, var(--accent-primary) 14%, var(--surface-muted));
+  color: var(--accent-primary);
+}
+
+.key-equals { grid-column: span 2; }
+
+.amount-expr {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-tertiary);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .key {
+  display: grid;
+  place-items: center;
   min-height: 48px;
   border-radius: var(--radius-md);
   background: var(--surface-muted);

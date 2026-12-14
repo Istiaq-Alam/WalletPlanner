@@ -10,7 +10,7 @@
  * WalletPlanner UI in every theme and skin.
  */
 
-export function renderAdminPage({ user, path }) {
+export function renderAdminPage({ user, path, nonce, sessionToken }) {
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
@@ -22,7 +22,7 @@ export function renderAdminPage({ user, path }) {
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/skins.css" />
-  <script>
+  <script nonce="${nonce}">
     (function () {
       try {
         var raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
@@ -252,15 +252,23 @@ export function renderAdminPage({ user, path }) {
   <p class="admin-foot">WalletPlanner admin console · data from the same D1 database as the app</p>
   <div class="toast-line" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module">
+  <script type="module" nonce="${nonce}">
     const SELF = ${JSON.stringify({ id: user.id, email: user.email || '', name: user.name || '' })};
     const START = ${JSON.stringify(path)};
+    // The cookie already proved this session. Use it when localStorage has no
+    // token yet, so a console opened on a new device still loads its data.
+    const SESSION_TOKEN = ${JSON.stringify(sessionToken || '')};
 
     const $ = (sel, root = document) => root.querySelector(sel);
     const setHtml = (html) => {
       const main = $('#admin');
       if (!main) return;
       main.innerHTML = html;
+      // CSP blocks inline onerror, so drop broken avatars from here.
+      for (const img of main.querySelectorAll('img[data-drop-on-error]')) {
+        img.addEventListener('error', () => img.remove(), { once: true });
+        if (img.complete && img.naturalWidth === 0) img.remove();
+      }
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       main.animate?.(
         [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
@@ -305,9 +313,10 @@ export function renderAdminPage({ user, path }) {
       try {
         const active = localStorage.getItem('wp_active_user_id');
         const list = JSON.parse(localStorage.getItem('wp_accounts') || '[]');
-        return (list.find((entry) => entry.id === active) || {}).token || '';
+        const saved = (list.find((entry) => entry.id === active) || {}).token || '';
+        return saved || SESSION_TOKEN;
       } catch {
-        return '';
+        return SESSION_TOKEN;
       }
     }
 
@@ -344,7 +353,7 @@ export function renderAdminPage({ user, path }) {
       if (!url) return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\`;
       return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">
         <img src="\${escapeHtml(url)}" alt="\${escapeHtml(row.name || 'Profile')}" loading="lazy" referrerpolicy="no-referrer"
-          onerror="this.remove()" />
+          data-drop-on-error />
         <span class="u-avatar-letter">\${letter}</span>
       </span>\`;
     }

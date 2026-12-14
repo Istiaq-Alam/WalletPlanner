@@ -18,11 +18,24 @@ export const SECURITY_HEADERS = {
 
 export const HSTS = 'max-age=31536000; includeSubDomains';
 
+/**
+ * The same policy, but it also allows inline scripts that carry this nonce.
+ * The private admin page builds its markup on the server, so its two inline
+ * scripts need the nonce; every other response keeps plain 'self'.
+ */
+export function cspWithNonce(nonce) {
+  return SECURITY_HEADERS['content-security-policy']
+    .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`);
+}
+
 /** Copy the security headers onto an answer, unless it already has them. */
-export function hardenResponse(response, url) {
+export function hardenResponse(response, url, { nonce } = {}) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(name)) headers.set(name, value);
+  }
+  if (nonce && headers.has('content-security-policy')) {
+    headers.set('content-security-policy', cspWithNonce(nonce));
   }
   if (url && url.protocol === 'https:' && !headers.has('strict-transport-security')) {
     headers.set('strict-transport-security', HSTS);
