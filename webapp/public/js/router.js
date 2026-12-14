@@ -25,9 +25,21 @@ const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
 /** Cross-fade between views, where the browser supports it. */
 function withTransition(paint) {
   if (!document.startViewTransition || prefersReducedMotion()) return paint();
+  const root = document.documentElement;
+  const settle = () => root.classList.remove('is-routing');
+  root.classList.add('is-routing');
+  // A safety timer in case `finished` never resolves.
+  const timer = setTimeout(settle, 700);
   try {
-    return document.startViewTransition(paint).finished;
+    const transition = document.startViewTransition(paint);
+    transition.finished.then(
+      () => { clearTimeout(timer); settle(); },
+      () => { clearTimeout(timer); settle(); },
+    );
+    return transition.finished;
   } catch (error) {
+    clearTimeout(timer);
+    settle();
     return paint();
   }
 }

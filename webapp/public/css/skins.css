@@ -90,6 +90,9 @@
   --shadow-tabbar: 0 -3px 0 #0a0a0a;
   --shadow-sheet: 0 -8px 0 #0a0a0a;
   --shadow-raised: 10px 10px 0 #0a0a0a;
+  --shadow-btn: 3px 3px 0 #0a0a0a;
+  --shadow-btn-press: 1px 1px 0 #0a0a0a;
+  --shadow-tile: 3px 3px 0 #0a0a0a;
 
   --radius-xs: 0px;
   --radius-sm: 0px;
@@ -138,6 +141,9 @@
   --shadow-fab: 5px 5px 0 rgba(0, 0, 0, 0.7);
   --shadow-raised: 10px 10px 0 rgba(0, 0, 0, 0.7);
   --shadow-tabbar: 0 -3px 0 #f2f2ea;
+  --shadow-btn: 3px 3px 0 rgba(0, 0, 0, 0.65);
+  --shadow-btn-press: 1px 1px 0 rgba(0, 0, 0, 0.65);
+  --shadow-tile: 3px 3px 0 rgba(0, 0, 0, 0.65);
 
   --ring-track: #2c2c28;
   --topbar-bg: rgba(18, 18, 16, 0.97);

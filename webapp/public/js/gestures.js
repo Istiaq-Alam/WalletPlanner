@@ -11,7 +11,10 @@
 import { haptic } from './motion.js';
 
 const TABS = ['/', '/budgets', '/analytics', '/transactions'];
-const SWIPE_MIN = 64;
+const SWIPE_MIN = 46;
+const SWIPE_MAX_MS = 900;
+const LOCK_MIN = 14;
+const EDGE = 18;
 const PULL_MIN = 72;
 
 function sheetOpen() {
@@ -20,8 +23,19 @@ function sheetOpen() {
 
 function blockedTarget(node) {
   return node instanceof Element && Boolean(node.closest(
-    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .scroll-x, .chips, .segmented, .keypad, .month-pill',
+    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .segmented, .keypad',
   ));
+}
+
+/** True when the finger landed on a row that scrolls sideways by itself. */
+function sidewaysScroller(node) {
+  let el = node instanceof Element ? node : null;
+  while (el && el !== document.body) {
+    const style = getComputedStyle(el);
+    if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 4) return true;
+    el = el.parentElement;
+  }
+  return false;
 }
 
 export function startGestures({ onSync } = {}) {
@@ -34,25 +48,23 @@ export function startGestures({ onSync } = {}) {
 
 function swipeTabs() {
   let start = null;
+  let last = null;
+  let locked = false;
 
-  document.addEventListener('touchstart', (event) => {
-    if (event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target)) {
-      start = null;
-      return;
-    }
-    const touch = event.touches[0];
-    start = { x: touch.clientX, y: touch.clientY, at: Date.now() };
-  }, { passive: true });
-
-  document.addEventListener('touchend', (event) => {
-    if (!start) return;
-    const touch = event.changedTouches[0];
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    const elapsed = Date.now() - start.at;
+  const finish = () => {
+    const from = start;
+    const to = last;
+    const sideways = locked;
     start = null;
-    if (elapsed > 700) return;
-    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    last = null;
+    locked = false;
+    if (!from || !to || !sideways) return;
+
+    const dx = to.x - from.x;
+    const elapsed = Date.now() - from.at;
+    if (elapsed > SWIPE_MAX_MS || Math.abs(dx) < SWIPE_MIN) return;
+    // A swipe from the very left edge belongs to the browser: it goes back.
+    if (from.x < EDGE && dx > 0) return;
 
     const path = window.location.pathname.replace(/\/+$/, '') || '/';
     const index = TABS.indexOf(path);
@@ -62,9 +74,37 @@ function swipeTabs() {
 
     haptic(10);
     import('./router.js').then(({ navigate }) => navigate(next));
+  };
+
+  // Touch events keep coming while the page scrolls. Pointer events do not:
+  // the browser cancels them as soon as it takes the gesture for a scroll, and
+  // that is why a real finger swipe with a little up or down drift did nothing.
+  document.addEventListener('touchstart', (event) => {
+    start = null;
+    last = null;
+    locked = false;
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    if (sheetOpen() || blockedTarget(event.target) || sidewaysScroller(event.target)) return;
+    start = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+    last = { x: touch.clientX, y: touch.clientY };
   }, { passive: true });
 
-  document.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+  document.addEventListener('touchmove', (event) => {
+    if (!start || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    last = { x: touch.clientX, y: touch.clientY };
+    const dx = last.x - start.x;
+    const dy = last.y - start.y;
+    // Decide once: a mostly sideways move is a tab swipe, and drift up or down
+    // must not cancel it. A mostly vertical move is a scroll, so let it be.
+    if (!locked && Math.abs(dx) > LOCK_MIN && Math.abs(dx) > Math.abs(dy)) locked = true;
+  }, { passive: true });
+
+  document.addEventListener('touchend', finish, { passive: true });
+  // The system can take the gesture away mid-move. Keep a swipe that already
+  // went sideways, because the finger did travel across the screen.
+  document.addEventListener('touchcancel', finish, { passive: true });
 }
 
 /* ------------------------------------------------------------- pull down --- */

@@ -34,6 +34,9 @@
   --input-border: #0a0a0a;
 
   --shadow-card: 8px 8px 0 #0a0a0a;
+  --shadow-btn: 3px 3px 0 #0a0a0a;
+  --shadow-btn-press: 1px 1px 0 #0a0a0a;
+  --shadow-tile: 3px 3px 0 #0a0a0a;
   --shadow-sm: rgba(10, 10, 10, .18);
   --topbar-bg: #e9e9e4;
   --glow-1: rgba(10, 10, 10, .04);

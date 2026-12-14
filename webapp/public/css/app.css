@@ -447,6 +447,7 @@
   border-radius: 13px;
   background: var(--tile-teal);
   color: #fff;
+  box-shadow: var(--shadow-tile);
 }
 
 .tile-sm { width: 38px; height: 38px; border-radius: 12px; }
@@ -476,17 +477,20 @@
   text-decoration: none;
   text-align: center;
   white-space: nowrap;
-  transition: filter var(--dur-fast) ease;
+  box-shadow: var(--shadow-btn);
+  transition: filter var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
-.btn:active { filter: brightness(0.96); }
+/* A press drops the button onto the page: the shadow shrinks and the light on
+   the top edge goes away. */
+.btn:active { filter: brightness(0.96); box-shadow: var(--shadow-btn-press); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn svg { flex: 0 0 auto; }
 
 .btn.primary {
   background: var(--accent-gradient);
   color: var(--accent-contrast);
-  box-shadow: 0 6px 16px rgba(7, 138, 110, 0.26);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-primary) 40%, transparent), 0 6px 14px -5px color-mix(in srgb, var(--accent-primary) 55%, transparent), 0 16px 28px -16px color-mix(in srgb, var(--accent-primary) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .btn.mint {
@@ -518,7 +522,10 @@
   border-radius: 50%;
   background: var(--surface-muted);
   color: var(--text-secondary);
+  box-shadow: var(--shadow-btn);
 }
+
+.icon-btn:active { box-shadow: var(--shadow-btn-press); }
 
 .icon-btn-mint { background: var(--accent-weak); color: var(--accent-strong); }
 
@@ -1060,12 +1067,13 @@
   font-size: var(--fs-xs);
   font-weight: 800;
   white-space: nowrap;
+  box-shadow: var(--shadow-btn);
 }
 
 .chip[aria-pressed='true'] {
   background: var(--accent-gradient);
   color: var(--accent-contrast);
-  box-shadow: 0 4px 12px rgba(7, 138, 110, 0.24);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-primary) 40%, transparent), 0 5px 12px -4px color-mix(in srgb, var(--accent-primary) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 /* Wallet type picker: each kind shows its own icon. */
@@ -2997,4 +3005,50 @@ a,
   }
 
   .pressable:hover { filter: brightness(0.99); }
+}
+
+/* ------------------------------ 3D depth --------------------------------
+   Small parts get the same three-layer shadow as the cards, so a tap target
+   reads as a real object that sits on the page. Grouped pills sit in a
+   shallow groove instead, so the chosen one looks raised above the rest. */
+
+.row-btn,
+.export-option,
+.skin-option,
+.type-option {
+  box-shadow: var(--shadow-btn);
+  transition: box-shadow var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.goal-card,
+.cat-card,
+.budget-strip {
+  box-shadow: var(--shadow-card);
+}
+
+.row-btn:active,
+.export-option:active,
+.skin-option:active,
+.type-option:active,
+.goal-card:active,
+.cat-card:active {
+  box-shadow: var(--shadow-btn-press);
+}
+
+.chip:active,
+.pill-btn:active,
+.split-pill:active {
+  box-shadow: var(--shadow-btn-press);
+}
+
+.segmented,
+.segmented-pill,
+.chips {
+  box-shadow: inset 0 1px 2px rgba(17, 24, 21, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.55);
+}
+
+:root[data-theme='dark'] .segmented,
+:root[data-theme='dark'] .segmented-pill,
+:root[data-theme='dark'] .chips {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }

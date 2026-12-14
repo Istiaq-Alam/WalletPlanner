@@ -55,9 +55,22 @@
   box-shadow: 0 18px 40px -18px color-mix(in srgb, var(--accent-primary) 70%, transparent);
   display: grid;
   place-items: center;
-  animation: splash-tile 620ms var(--ease-spring, cubic-bezier(.22,1.4,.36,1)) both;
 }
 .splash-mark svg { width: 54px; height: 54px; overflow: visible; }
+
+/* The phone draws its own launch screen from the app icon before any of our
+   code runs. We open on that same icon, in the same place and on the same
+   background, then fade it out into the drawn mark. The two screens read as
+   one, so the system splash is gone in effect. */
+.splash-launch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  animation: splash-handover 300ms ease 160ms both;
+}
 .splash-mark path,
 .splash-mark rect,
 .splash-mark circle {
@@ -68,7 +81,7 @@
   stroke-linejoin: round;
   stroke-dasharray: 120;
   stroke-dashoffset: 120;
-  animation: splash-draw 800ms ease-out 180ms forwards;
+  animation: splash-draw 760ms ease-out 150ms forwards;
 }
 .splash-mark .splash-dot {
   fill: #fff;
@@ -150,10 +163,8 @@
 /* The splash plays once per session. Later page loads stay instant. */
 :root[data-splash='skip'] .splash { display: none; }
 
-@keyframes splash-tile {
-  from { opacity: 0; transform: scale(0.72); }
-  60% { opacity: 1; }
-  to { opacity: 1; transform: scale(1); }
+@keyframes splash-handover {
+  to { opacity: 0; }
 }
 @keyframes splash-draw {
   to { stroke-dashoffset: 0; }
@@ -192,8 +203,8 @@
   .splash,
   .splash::before,
   .splash::after,
-  .splash-mark,
   .splash-mark::after,
+  .splash-launch,
   .splash-word,
   .splash-part,
   .splash-part > span,
@@ -206,4 +217,6 @@
   .splash-part > span { animation: none !important; opacity: 1; transform: none; }
   .splash-mark .splash-dot { animation: none !important; opacity: 1; }
   .splash { transition: opacity 180ms ease, visibility 0s linear 180ms; }
+  /* No hand-over motion: show the drawn mark straight away. */
+  .splash-launch { display: none; }
 }

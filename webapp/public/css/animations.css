@@ -153,8 +153,23 @@
 }
 
 /* Route change: the content glides in and out while the top bar and the tab
-   bar stay still, the way a native tab switch looks. */
+   bar stay still, the way a native tab switch looks. The two bars get their
+   own snapshot, so the moving page snapshot cannot paint on top of them. */
 #view { view-transition-name: app-view; }
+.topbar { view-transition-name: app-topbar; }
+.tabbar { view-transition-name: app-tabbar; }
+
+/* The bars are glass: they blur the page behind them. In a snapshot there is
+   no page behind them, so the page would show through for the length of the
+   switch. Paint them solid while `is-routing` is on the root element. */
+.is-routing .tabbar,
+.is-routing .topbar {
+  background: var(--tabbar-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.is-routing .topbar { background: var(--surface); }
 
 @keyframes vt-out {
   to { opacity: 0; transform: translateY(-6px) scale(0.996); }
@@ -162,6 +177,11 @@
 @keyframes vt-in {
   from { opacity: 0; transform: translateY(10px) scale(0.996); }
 }
+
+/* Fixed order, so the page snapshot always sits under the two bars. */
+::view-transition-group(app-view) { z-index: 1; }
+::view-transition-group(app-topbar) { z-index: 2; }
+::view-transition-group(app-tabbar) { z-index: 3; }
 
 ::view-transition-old(app-view) { animation: vt-out 140ms ease both; }
 ::view-transition-new(app-view) { animation: vt-in 220ms var(--ease-out) both; }
