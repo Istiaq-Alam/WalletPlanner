@@ -401,7 +401,7 @@ function openWalletSheet(wallet, walletCount, root) {
               <button class="type-option" type="button" role="radio" data-type-option="${type.id}"
                 aria-checked="${(wallet?.type || 'cash') === type.id}">
                 ${type.logo
-                  ? `<span class="type-option-icon type-option-logo">${walletBadge(type.id, 26)}</span>`
+                  ? `<span class="type-option-icon type-option-logo">${walletBadge(type.id, 30)}</span>`
                   : `<span class="type-option-icon" style="background:${type.color}">${icon(type.icon, 18)}</span>`}
                 <span>${escapeHtml(type.label)}</span>
               </button>`).join('')}
