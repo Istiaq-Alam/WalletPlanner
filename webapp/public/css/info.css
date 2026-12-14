@@ -174,7 +174,7 @@ main { display: block; }
   position: absolute; left: 9px; right: 9px; bottom: 9px; z-index: 3;
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
   padding: 8px 4px calc(8px + 6px); border-radius: 0 0 32px 32px;
-  background: color-mix(in srgb, var(--surface-card) 97%, transparent);
+  background: var(--surface-card);
   border-top: 1px solid var(--border-subtle);
   transform: translateZ(10px);
 }
@@ -200,7 +200,7 @@ main { display: block; }
   will-change: transform;
 }
 html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
-.fc-balance { top: 26px; left: -46px; width: 208px; }
+.fc-balance { top: 14px; left: -88px; width: 204px; }
 .fc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
 .eye-btn {
   display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
@@ -212,7 +212,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .eye-btn[aria-pressed='true'] .eye-shut { display: block; }
 .fc-amount { margin: 4px 0 2px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .fc-sub { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.fc-ring { bottom: 118px; right: -56px; display: flex; align-items: center; gap: 10px; }
+.fc-ring { bottom: 126px; right: -88px; display: flex; align-items: center; gap: 10px; }
 .fc-ring .ring-bg { fill: none; stroke: var(--accent-weak); stroke-width: 5; }
 .fc-ring .ring-fg {
   fill: none; stroke: var(--accent-primary); stroke-width: 5; stroke-linecap: round;
@@ -224,7 +224,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .fc-ring strong { display: block; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .fc-ring span { font-size: 10px; color: var(--text-secondary); }
 .fc-sync {
-  bottom: 44px; left: -30px; display: flex; align-items: center; gap: 7px;
+  bottom: 34px; left: -70px; display: flex; align-items: center; gap: 7px;
   font-size: 11px; font-weight: 700; color: var(--text-secondary); padding: 8px 12px;
 }
 .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--income-color); box-shadow: 0 0 0 4px color-mix(in srgb, var(--income-color) 18%, transparent); }
@@ -515,6 +515,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   backdrop-filter: blur(16px);
   animation: dock-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.install-dock[hidden] { display: none; }
 .install-dock img { border-radius: 9px; display: block; }
 .dock-copy { display: grid; flex: 1; min-width: 0; }
 .dock-copy strong { font-size: var(--fs-sm); }
@@ -597,8 +598,8 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   .hero { grid-template-columns: 1fr; }
   .hero h1 { max-width: 22ch; }
   .stage { min-height: 580px; margin-top: 8px; }
-  .float-card.fc-balance { left: max(-6px, 2vw); }
-  .float-card.fc-ring { right: max(-6px, 2vw); }
+  .float-card.fc-balance { left: -24px; }
+  .float-card.fc-ring { right: -24px; }
 }
 @media (max-width: 560px) {
   .hero { padding: 20px 16px 8px; }
@@ -611,10 +612,10 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   .phone-tabs { border-radius: 0 0 28px 28px; padding: 6px 2px 10px; }
   .phone-tabs button { font-size: 8px; }
   .m-screen { padding: 30px 10px 66px; }
-  .fc-balance { width: 172px; top: 10px; left: -14px; padding: 10px 11px; }
+  .fc-balance { width: 168px; top: -6px; left: -6px; padding: 10px 11px; }
   .fc-amount { font-size: 18px; }
-  .fc-ring { bottom: 96px; right: -16px; padding: 9px 11px; }
-  .fc-sync { bottom: 26px; left: -8px; font-size: 10px; }
+  .fc-ring { bottom: 104px; right: -6px; padding: 9px 11px; }
+  .fc-sync { bottom: 26px; left: -4px; font-size: 10px; }
   .shot { flex-basis: 44vw; gap: 0; }
   .shot-rail { gap: 10px; padding-inline: 12px; }
   .shot figcaption span { display: none; }
