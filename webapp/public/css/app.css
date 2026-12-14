@@ -53,8 +53,15 @@
   max-width: var(--content-max);
   margin-inline: auto;
   padding: 16px calc(16px + var(--safe-right)) calc(var(--tabbar-h) + var(--safe-bottom) + 32px) calc(16px + var(--safe-left));
+  /* One rhythm for every screen: sections never touch each other. */
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
   outline: none;
 }
+
+/* A zero-size gradient holder must not take a grid row. */
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 .view:focus-visible { outline: none; }
 
@@ -388,7 +395,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 2px;
+  min-width: 0;
 }
 
 .section-title {
@@ -397,16 +404,16 @@
   letter-spacing: -0.02em;
 }
 
+/* Grid, not wrap: the title block and its actions can never overlap. */
 .page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 4px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px var(--space-3);
 }
 
-.page-head-main { display: grid; gap: 3px; min-width: 0; flex: 1 1 148px; }
-.page-head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.page-head-main { display: grid; gap: 3px; min-width: 0; }
+.page-head-actions { display: flex; align-items: center; gap: 8px; justify-self: end; }
 
 .page-title {
   font-size: 24px;
@@ -661,11 +668,16 @@
   .hero-split { margin-top: 18px; padding-top: 14px; gap: 14px; }
   .hero-sub-amount { font-size: 14px; }
 
+  /* Page head: actions take their own row, so nothing can collide. */
+  .page-head { grid-template-columns: minmax(0, 1fr); }
+  .page-head > .btn,
+  .page-head-actions { justify-self: stretch; }
+  .page-head > .btn { width: 100%; }
+  .page-head-actions > .btn { flex: 1 1 auto; }
+
   /* Pills and tags: never overlap the text next to them. */
-  .cat-card { padding: 13px 14px; gap: 10px; }
+  .cat-card { padding: 14px 15px; gap: 10px; }
   .cat-top { gap: 10px; }
-  .cat-top > .pill-mint,
-  .cat-top > .pill-action { margin-left: 0; }
   .cat-foot { row-gap: 8px; }
   .chips { gap: 8px; padding-inline: 2px 16px; }
   .card { padding: 15px; }
@@ -908,20 +920,22 @@
 
 .cat-card {
   display: grid;
-  gap: 9px;
-  padding: 13px 14px;
+  gap: 10px;
+  padding: 14px 16px;
 }
 
 .cat-top {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
 }
 
 .cat-top > .icon-badge,
 .cat-top > .cat-icon { flex: 0 0 auto; }
 
-.cat-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+/* minmax(0,1fr) keeps a long name inside its column instead of running
+   under the pill next to it. */
+.cat-main { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 
 .cat-top > .pill-mint,
 .cat-top > .pill-action,
@@ -970,6 +984,20 @@
 .chips > .seg { scroll-snap-align: start; flex: 0 0 auto; }
 
 .chips::-webkit-scrollbar { display: none; }
+
+/* Period choices must all be readable: on a phone they form an even grid
+   instead of a scrolling row that cuts the last label. */
+@media (max-width: 480px) {
+  .chips-periods {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    overflow: visible;
+    padding-inline: 0;
+    scroll-snap-type: none;
+  }
+  .chips-periods > .chip { justify-content: center; padding-inline: 10px; }
+}
 
 .chip {
   display: inline-flex;

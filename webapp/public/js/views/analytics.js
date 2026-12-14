@@ -52,7 +52,7 @@ export async function render(root) {
       <p class="hero-amount hero-amount-sm"><span data-money-minor="${balance}">${escapeHtml(fmtMoney(balance))}</span></p>
     </section>
 
-    <div class="chips" role="group" aria-label="Choose period">
+    <div class="chips chips-periods" role="group" aria-label="Choose period">
       ${PERIODS.map((item) => `<button class="chip pressable" type="button" data-period="${item.id}" aria-pressed="${period === item.id}">${item.label}</button>`).join('')}
     </div>
 

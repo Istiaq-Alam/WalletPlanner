@@ -83,8 +83,14 @@ export async function commitSession({ token, user }, password) {
     verifier,
   });
   await setActiveUser(user.id);
-  // Pull this account's data now, so a new device shows what the other devices saved.
-  syncNow();
+  // Pull this account's data now, so a new device shows what the other devices
+  // saved. Await it: the reload in afterSignIn() then paints full data, not an
+  // empty ledger that fills in a second later.
+  try {
+    await syncNow({ force: true });
+  } catch (error) {
+    console.warn('First sync after sign-in failed:', error.message);
+  }
 }
 
 export async function signOut({ wipe = false } = {}) {

@@ -34,7 +34,7 @@ async function boot() {
   });
   window.addEventListener('wp:auth-changed', () => reloadRoute());
 
-  // The topbar sync icon reports the state; it does not change anything.
+  // The topbar sync icon reports the state; tapping it reads the account again.
   document.getElementById('sync-chip')?.addEventListener('click', async () => {
     const { pending, lastSync, online } = await syncFacts();
     if (!online) {
@@ -43,14 +43,26 @@ async function boot() {
         : 'You are offline. Everything is saved in this browser.');
       return;
     }
-    if (pending) {
-      toast(`${pending} change${pending === 1 ? '' : 's'} saved here, still uploading.`);
+    if (!getActiveUserId()) {
+      toast('Sign in to back up your data.');
       return;
     }
-    toast(lastSync ? `Online. Everything is synced. Last backup ${ago(lastSync)}.` : 'Online. Your changes back up by themselves.');
+    toast(pending ? 'Sending your changes…' : 'Checking for new data…');
+    const result = await syncNow({ force: true });
+    if (!result || result.skipped || result.ok === false) {
+      toast(result?.error || 'Could not reach the server. Your data is safe here.', 'error');
+      return;
+    }
+    if (result.pending) {
+      toast(`${result.pending} change${result.pending === 1 ? '' : 's'} still uploading.`);
+      return;
+    }
+    toast(lastSync ? 'Up to date. Everything is synced.' : 'Synced. Your data is backed up.');
   });
 
   window.addEventListener('wp:changed', () => refresh());
+  // A finished pull means other devices wrote rows: redraw what is on screen.
+  window.addEventListener('wp:synced', () => refresh());
   window.addEventListener('wp:sync', paintSyncState);
 
   window.addEventListener('online', () => {

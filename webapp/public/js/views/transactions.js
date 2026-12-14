@@ -30,7 +30,7 @@ export async function render(root) {
   root.className = 'view';
   root.innerHTML = `
     <div class="page-head">
-      <div>
+      <div class="page-head-main">
         <h1 class="page-title">Activity</h1>
         <p class="page-sub">${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'} · ${fmtMoney(income)} in · ${fmtMoney(expense)} out</p>
       </div>

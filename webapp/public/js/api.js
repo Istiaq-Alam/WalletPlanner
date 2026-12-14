@@ -161,7 +161,9 @@ export function syncNow({ force = false } = {}) {
         }
       }
 
-      const cursor = (await getMeta('sync_cursor', 0)) || 0;
+      // force=true (the sync button) reads the whole account again, so a
+      // stale cursor on this device can never hide a row saved elsewhere.
+      const cursor = force ? 0 : ((await getMeta('sync_cursor', 0)) || 0);
       const pull = await request(`/api/sync?since=${encodeURIComponent(cursor)}`, { timeout: 25_000 });
       const payload = pull?.data || {};
       if (!stillActive()) return { skipped: true, reason: 'account-switched' };
@@ -177,7 +179,9 @@ export function syncNow({ force = false } = {}) {
 
       const remaining = await outboxCount();
       emitSync({ state: remaining ? 'pending' : 'synced', pending: remaining });
-      return { ok: true, pending: remaining, pulled: Object.keys(payload).length };
+      // Tell the open screen to redraw from the rows just merged.
+      if (getActiveUserId() === syncUserId) window.dispatchEvent(new CustomEvent('wp:synced'));
+      return { ok: true, pending: remaining, pulled: Object.keys(payload).length, pushed: outbox.length };
     } catch (error) {
       const remaining = await outboxCount();
       emitSync({ state: 'error', pending: remaining, message: error.message });
