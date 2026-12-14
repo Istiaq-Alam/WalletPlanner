@@ -2,13 +2,14 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v41';
+const VERSION = 'wallet-planner-v42';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
+// `/index.html` is not listed: Pages redirects it to `/`, and a redirected
+// response cannot be cached. `/` is the app shell.
 const SHELL = [
   '/',
-  '/index.html',
   '/info',
   '/css/info.css',
   '/js/info.js',
@@ -63,10 +64,14 @@ const SHELL = [
   '/img/themes/vertexone-phone.jpg',
 ];
 
+// Cache each file on its own. `cache.addAll` fails as a whole when one file
+// is missing, and then the worker never installs and nothing works offline.
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => Promise.all(SHELL.map((url) =>
+        cache.add(new Request(url, { cache: 'reload' })).catch(() => null)
+      )))
       .then(() => self.skipWaiting())
   );
 });
@@ -140,17 +145,21 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
+    // The landing page (/info) is a separate document. It falls back to its
+    // own cached copy, never to the app shell.
+    const isLanding = url.pathname === '/info' || url.pathname.startsWith('/info/');
+    const fallback = isLanding ? '/info' : '/';
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        // Never overwrite the app shell with a private admin document.
-        if (response.ok && !isPrivatePath(url.pathname)) {
+        // Keep the app shell fresh, but never cache a private admin document.
+        if (response.ok && !isLanding && !isPrivatePath(url.pathname)) {
           const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy));
         }
         return response;
       } catch {
-        return (await caches.match('/index.html')) || (await caches.match('/')) || Response.error();
+        return (await caches.match(fallback)) || (await caches.match('/')) || Response.error();
       }
     })());
     return;

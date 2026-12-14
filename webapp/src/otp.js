@@ -189,10 +189,13 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
   const reset = purpose === 'password_reset';
   const removal = purpose === 'admin_delete_user';
   const selfRemoval = purpose === 'account_delete';
-  const subject = reset ? 'Reset Your WalletPlanner Password'
-    : removal ? 'Confirm a WalletPlanner Account Deletion'
-    : selfRemoval ? 'Confirm Deleting Your WalletPlanner Account'
-    : 'Your WalletPlanner Account Activation Code';
+  // The code sits in the subject, so the mail reads as a one-time code
+  // message and is less likely to land in spam.
+  const subjectTask = reset ? 'Reset your WalletPlanner password'
+    : removal ? 'Confirm a WalletPlanner account deletion'
+    : selfRemoval ? 'Confirm deleting your WalletPlanner account'
+    : 'Activate your WalletPlanner account';
+  const subject = `${otpCode} is your WalletPlanner verification code: ${subjectTask}`;
   const lead = reset
     ? 'Use this code to choose a new password. Old sessions sign out when you finish.'
     : removal

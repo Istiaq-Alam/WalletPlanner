@@ -267,7 +267,7 @@ export async function render(root) {
           <span class="setting-sub">Offline first. Entries save in this browser and back up to your account when you are online.</span>
         </span>
       </div>
-      <a class="setting-row" href="/info">
+      <a class="setting-row" href="/info" target="_blank" rel="noopener">
         <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">About &amp; install app</span>
