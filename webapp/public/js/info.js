@@ -217,20 +217,49 @@ let phoneTab = 'home';
 
 /* ---------------------------- gallery previews ---------------------------- */
 
-const GALLERY = ['home', 'budgets', 'insights', 'entry', 'goals', 'auth'];
+// Real captures from the app. A drop-in at /assets/screenshots/screen-N.png
+// wins over the shipped file, so new captures need no code change.
+const GALLERY = {
+  home: { file: 'home', label: 'Home dashboard' },
+  budgets: { file: 'budgets', label: 'Budget planner' },
+  insights: { file: 'insights', label: 'Insights' },
+  entry: { file: 'entry', label: 'Fast entry' },
+  goals: { file: 'goals', label: 'Savings goals' },
+  auth: { file: 'settings', label: 'Account and sync' },
+};
+const GALLERY_ORDER = Object.keys(GALLERY);
 
 function paintGallery() {
   for (const figure of $$('.shot')) {
     const body = $('[data-shot-body]', figure);
     if (!body) continue;
     const kind = figure.dataset.screen;
-    const slot = `/assets/screenshots/screen-${GALLERY.indexOf(kind) + 1}.png`;
-    // A real PNG wins when someone drops one into public/assets/screenshots/.
-    body.innerHTML = `<img src="${slot}" alt="" loading="lazy" decoding="async" data-slot><span class="m-screen">${screenMarkup(kind)}</span>`;
-    const img = $('img[data-slot]', body);
-    img?.addEventListener('error', () => { img.remove(); }, { once: true });
-    img?.addEventListener('load', () => { body.querySelector('.m-screen')?.remove(); }, { once: true });
+    const entry = GALLERY[kind] || GALLERY.home;
+    const number = GALLERY_ORDER.indexOf(kind) + 1;
+    const sources = [`/assets/screenshots/screen-${number}.png`, `/screenshots/${entry.file}.png`];
+
+    body.innerHTML = '';
+    const img = document.createElement('img');
+    img.alt = `${entry.label} in WalletPlanner`;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.dataset.slot = kind;
+    let next = 0;
+    img.addEventListener('error', () => {
+      next += 1;
+      if (next < sources.length) img.src = sources[next];
+      else placeholder(body, number, entry.label);
+    });
+    img.src = sources[0];
+    body.append(img);
   }
+}
+
+// No capture yet: say exactly which file is missing instead of faking a screen.
+function placeholder(body, number, label) {
+  body.innerHTML = `<div class="shot-missing"><strong>${t('Screen', 'স্ক্রিন')} ${number}</strong>
+    <span>${label}</span>
+    <code>/screenshots/screen-${number}.png</code></div>`;
 }
 
 /* --------------------------- chart scrubbing ----------------------------- */
@@ -578,9 +607,11 @@ function openLightbox(figure) {
   const box = $('#lightbox');
   const body = $('#lb-body');
   if (!box || !body) return;
-  const kind = figure.dataset.screen;
+  const shot = $('img[data-slot]', figure);
   const label = $('figcaption strong', figure)?.textContent || '';
-  body.innerHTML = `<div class="shot-frame">${screenMarkup(kind)}</div>`;
+  body.innerHTML = shot
+    ? `<div class="shot-frame"><img src="${shot.src}" alt="${shot.alt}" /></div>`
+    : '<p class="lb-caption">This screen has no capture yet.</p>';
   const caption = $('#lb-caption');
   if (caption) caption.textContent = label;
   box.hidden = false;
