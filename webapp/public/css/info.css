@@ -348,24 +348,30 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 .screens, .bento, .safety { padding: clamp(34px, 6vw, 72px) clamp(16px, 4vw, 40px); max-width: 1240px; margin: 0 auto; }
 .screens { padding-bottom: 8px; }
 
+/* The rail fades at both ends, so the first and last frame never look cut. */
 .shot-rail {
-  display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory;
-  padding: 6px 4px 18px; scrollbar-width: thin;
+  display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding: 6px clamp(14px, 4vw, 22px) 18px; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
 }
+.shot-rail::-webkit-scrollbar { display: none; }
 .shot-rail::-webkit-scrollbar { height: 8px; }
 .shot-rail::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }
 .shot {
-  flex: 0 0 236px; margin: 0; scroll-snap-align: center; cursor: zoom-in;
+  flex: 0 0 clamp(148px, 38vw, 232px); margin: 0; scroll-snap-align: center; cursor: zoom-in;
   transition: transform 200ms ease;
 }
 .shot:hover { transform: translateY(-3px); }
+/* The frame follows the real capture (780x1688), so nothing is cropped. */
 .shot-frame {
-  position: relative; border-radius: 26px; padding: 8px;
+  position: relative; border-radius: 26px; padding: 7px;
   background: linear-gradient(160deg, #2b3431, #0d1311);
   box-shadow: 0 20px 36px -26px rgba(12, 20, 17, 0.6);
-  aspect-ratio: 236 / 462; overflow: hidden;
+  aspect-ratio: 780 / 1688; overflow: hidden;
 }
-.shot-frame img { width: 100%; height: 100%; object-fit: cover; border-radius: 20px; display: block; }
+.shot-frame img { width: 100%; height: 100%; object-fit: contain; border-radius: 20px; display: block; }
 .shot-frame .m-screen { padding: 16px 10px 12px; gap: 7px; border-radius: 20px; background: var(--bg-primary); height: 100%; }
 .shot-missing {
   display: grid; place-items: center; align-content: center; gap: 3px; height: 100%;
@@ -451,7 +457,8 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   background: var(--surface-muted);
 }
 .dev-head h2 { font-size: 21px; }
-.dev-role { font-size: var(--fs-xs); font-weight: 650; color: var(--accent-strong); }
+.dev-role { font-size: var(--fs-sm); font-weight: 750; color: var(--accent-strong); }
+.dev-job { font-size: var(--fs-xs); font-weight: 650; color: var(--text-secondary); }
 .dev-place { font-size: var(--fs-2xs); color: var(--text-tertiary); }
 .dev-bio { font-size: var(--fs-sm); color: var(--text-secondary); }
 .dev-links { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -461,7 +468,11 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   background: var(--surface-muted); color: var(--text-secondary);
   text-decoration: none; font-size: var(--fs-xs); font-weight: 700;
 }
-.dev-link:hover { color: var(--accent-strong); border-color: var(--accent-weak); }
+.dev-link svg { width: 17px; height: 17px; flex: none; }
+.dev-link:hover { color: var(--accent-strong); border-color: var(--accent-weak); background: var(--accent-weak); }
+.dev-link[href*='github.com'] { color: var(--text-primary); }
+.dev-link[href*='linkedin.com'] { color: #0A66C2; }
+.dev-link[href^='mailto'] { color: #C53929; }
 .dev-coffee {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding-top: 14px; border-top: 1px solid var(--divider);
@@ -568,7 +579,7 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
 }
 .lightbox[hidden] { display: none; }
 .lightbox .lb-body { width: min(320px, 80vw); }
-.lightbox .shot-frame { aspect-ratio: 236 / 480; }
+.lightbox .shot-frame { aspect-ratio: 780 / 1688; }
 .lightbox .lb-body .m-screen { padding: 18px 12px 14px; }
 .lb-caption { color: #eef5f2; font-size: var(--fs-sm); font-weight: 650; text-align: center; margin: 0; }
 .lb-close {
@@ -600,8 +611,9 @@ html[data-theme='dark'] .float-card { box-shadow: 0 18px 34px -22px rgba(0, 0, 0
   .fc-amount { font-size: 18px; }
   .fc-ring { bottom: 96px; right: -16px; padding: 9px 11px; }
   .fc-sync { bottom: 26px; left: -8px; font-size: 10px; }
-  .shot { flex-basis: 196px; }
-  .shot-frame { aspect-ratio: 196 / 392; }
+  .shot { flex-basis: 44vw; gap: 0; }
+  .shot-rail { gap: 10px; padding-inline: 12px; }
+  .shot figcaption span { display: none; }
   .section-head { text-align: left; }
   .closing { text-align: left; }
   .closing p { margin-left: 0; }

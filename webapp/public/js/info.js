@@ -341,9 +341,11 @@ function stagePointerMove(event) {
 
 function stageDown(event) {
   if (reduced.matches) return;
+  // Buttons and cards inside the stage stay clickable: only the empty stage
+  // starts a drag. No pointer capture, so a click still reaches its target.
+  if (event.target.closest('button, a, .float-card, .phone-tabs')) return;
   dragging = true;
   rig?.classList.add('dragging');
-  stage.setPointerCapture?.(event.pointerId);
 }
 
 function stageDrag(event) {
@@ -732,21 +734,21 @@ function wire() {
     }
   });
 
-  // Mobile dock appears when the store card scrolls away.
+  // Mobile dock: shows once the store card has scrolled above the screen and
+  // hides again at the footer, so the page never stacks two install buttons.
   const dock = $('#install-dock');
   const card = $('#store-card');
-  if (dock && card && 'IntersectionObserver' in window) {
-    const small = window.matchMedia('(max-width: 760px)');
-    new IntersectionObserver(([entry]) => {
-      dock.hidden = !(!entry.isIntersecting && small.matches && window.scrollY > 300);
-    }, { threshold: 0.12 }).observe(card);
-    small.addEventListener('change', () => { dock.hidden = true; });
-  }
+  const phoneWidth = window.matchMedia('(max-width: 760px)');
 
   const top = $('#site-top');
   const onScroll = () => {
     top?.classList.toggle('scrolled', window.scrollY > 8);
     scrollDepth = Math.min(1, window.scrollY / 900);
+    if (dock && card) {
+      const rect = card.getBoundingClientRect();
+      const nearFooter = document.body.getBoundingClientRect().bottom - window.innerHeight < 620;
+      dock.hidden = !(phoneWidth.matches && rect.bottom < 40 && !nearFooter);
+    }
   };
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
