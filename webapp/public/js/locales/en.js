@@ -461,6 +461,7 @@ export default {
     titleLabel: 'Title',
     titlePlaceholder: 'e.g. Lunch with Ana',
     category: 'Category',
+    notEnoughBalance: 'Not enough balance in {wallet}. It has {balance}.',
     pickCategory: 'Pick a category.',
     wallet: 'Wallet',
     date: 'Date',

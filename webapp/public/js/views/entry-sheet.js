@@ -9,9 +9,11 @@ import {
   getAll, putRow, softDeleteRow, saveLocalFile, getLocalFile, getSettings,
 } from '../db-offline.js';
 import { syncMrtCard } from '../mrt.js';
+import { walletBalances } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
   todayInputValue, inputValueToMs, parseAmountToMinor, currencySymbol, currencyInfo, walletCurrency,
+  fmtWalletMoney,
 } from '../ui.js';
 import { deleteReceipt, receiptUrl } from '../api.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
@@ -130,6 +132,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
             <div class="field">
               <label class="label" for="tx-wallet">${t('entry.wallet')}</label>
               <select class="select" id="tx-wallet"></select>
+              <p class="field-error" id="wallet-error" hidden></p>
             </div>
             <div class="field">
               <label class="label" for="tx-date">${t('entry.date')}</label>
@@ -160,6 +163,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
         const amountCurrencyEl = sheet.querySelector('#amount-currency');
         const exprEl = sheet.querySelector('#amount-expr');
         const errorEl = sheet.querySelector('#amount-error');
+        const walletError = sheet.querySelector('#wallet-error');
         const categoryError = sheet.querySelector('#category-error');
         const receiptSlot = sheet.querySelector('#receipt-slot');
 
@@ -329,6 +333,31 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           if (!selectedCategory) {
             categoryError.hidden = false;
             return;
+          }
+          walletError.hidden = true;
+          // An expense may not take a wallet below zero.
+          if (selectedType === 'expense' && walletSelect.value) {
+            const walletId = walletSelect.value;
+            const data = {
+              settings: getSettings(),
+              wallets: await getAll('wallets'),
+              transactions: (await getAll('transactions')).filter((row) => !row.deleted_at),
+            };
+            const bucket = walletBalances(data).find((item) => item.wallet.id === walletId);
+            // When an expense is edited, its own amount is still free to use.
+            const own = transaction && transaction.type === 'expense' && transaction.wallet_id === walletId
+              ? Number(transaction.amount_minor) || 0
+              : 0;
+            const available = (bucket ? bucket.balance : 0) + own;
+            if (minor > available) {
+              const wallet = wallets.find((row) => row.id === walletId);
+              walletError.textContent = t('entry.notEnoughBalance', {
+                wallet: wallet ? translateWalletName(wallet) : '',
+                balance: fmtWalletMoney(available, selectedWalletCurrency()),
+              });
+              walletError.hidden = false;
+              return;
+            }
           }
           setBusy(saveBtn, true, transaction ? t('common.saving') : t('entry.adding'));
           try {

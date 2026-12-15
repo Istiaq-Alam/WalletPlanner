@@ -461,6 +461,7 @@ export default {
     titleLabel: 'শিরোনাম',
     titlePlaceholder: 'যেমন: আনার সাথে দুপুরের খাবার',
     category: 'বিভাগ',
+    notEnoughBalance: '{wallet}-এ পর্যাপ্ত ব্যালেন্স নেই। আছে {balance}।',
     pickCategory: 'একটি বিভাগ বেছে নিন।',
     wallet: 'ওয়ালেট',
     date: 'তারিখ',
