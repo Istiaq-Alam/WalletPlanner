@@ -3399,30 +3399,21 @@ a,
   overflow: hidden;
   display: flex;
   border-radius: var(--radius-lg);
-  background: #bfe6f8;
-  color: #0b3550;
-  box-shadow: var(--shadow-hero), 0 14px 24px -14px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  background: #0f5c8f url('/img/metro-card.webp') center / cover no-repeat;
+  color: #fff;
+  box-shadow: var(--shadow-hero), 0 14px 24px -14px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
   isolation: isolate;
 }
 
-.metro-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  pointer-events: none;
-}
-
-/* Soft white wash at the top keeps the dark text readable over the art. */
+/* Deep blue scrim over the transport art keeps the white card text readable. */
 .metro-card::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.4) 54%, rgba(255, 255, 255, 0) 74%);
+  background: linear-gradient(180deg, rgba(3, 36, 64, 0.62) 0%, rgba(3, 36, 64, 0.38) 46%, rgba(3, 36, 64, 0.56) 100%);
 }
 
 .metro-body {
@@ -3448,14 +3439,15 @@ a,
   flex: none;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.72);
-  color: #0b3550;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0a3f63;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(11, 53, 80, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .metro-back-btn:focus-visible {
-  outline: 2px solid #0b5f8a;
+  outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
@@ -3491,25 +3483,28 @@ a,
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.15;
-  color: #0b3550;
+  color: #fff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(2, 22, 40, 0.72), 0 2px 10px rgba(2, 22, 40, 0.45);
 }
 
-.metro-rapid .metro-wordmark { color: #0a6f52; }
+.metro-rapid .metro-wordmark { color: #e4fff4; }
 
 .metro-badge {
   flex: none;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.74);
-  color: #0b5f8a;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0a4c78;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
 .metro-meta {
@@ -3520,7 +3515,8 @@ a,
   margin-top: 2px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #145a85;
+  color: #eaf6ff;
+  text-shadow: 0 1px 3px rgba(2, 22, 40, 0.72), 0 1px 6px rgba(2, 22, 40, 0.4);
 }
 
 .metro-name,
@@ -3549,7 +3545,8 @@ a,
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #1c6e96;
+  color: #c6e9ff;
+  text-shadow: 0 1px 2px rgba(2, 22, 40, 0.75), 0 2px 6px rgba(2, 22, 40, 0.4);
 }
 
 .metro-balance {
@@ -3559,7 +3556,8 @@ a,
   letter-spacing: -0.02em;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  color: #0b3550;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(2, 22, 40, 0.78), 0 3px 12px rgba(2, 22, 40, 0.55);
 }
 
 .metro-tags {
@@ -3573,10 +3571,12 @@ a,
 .metro-tag {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(11, 53, 80, 0.1);
-  color: #0b3550;
+  background: rgba(2, 28, 52, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #f2fbff;
   font-size: 10.5px;
   font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 .metro-actions {
@@ -3586,8 +3586,8 @@ a,
   margin-top: auto;
   padding: 5px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 12px -6px rgba(11, 53, 80, 0.35);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.45);
 }
 
 .metro-action {
@@ -3631,8 +3631,9 @@ a,
   height: 40px;
   flex: none;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.75);
-  color: #0b5f8a;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0a4c78;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .metro-empty .metro-wordmark { font-size: 15px; }
@@ -3641,7 +3642,8 @@ a,
   margin: 2px 0 0;
   font-size: 12px;
   font-weight: 600;
-  color: #145a85;
+  color: #e8f5ff;
+  text-shadow: 0 1px 3px rgba(2, 22, 40, 0.72), 0 2px 8px rgba(2, 22, 40, 0.4);
 }
 
 .metro-empty .metro-actions {

@@ -328,101 +328,6 @@ function mrtMaskedSerial(wallet) {
   return digits.length >= 4 ? `•••• ${localizeDigits(digits.slice(-4))}` : '';
 }
 
-/**
- * RapidPass-style picture for the Metro card: light blue sky, Dhaka skyline,
- * lotus, cable bridge, water, train, bus and boat. Inline SVG keeps it sharp
- * and works offline without a network request.
- */
-function metroArt() {
-  return `
-    <svg class="metro-art" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="metro-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#f3fbff"/>
-          <stop offset="0.55" stop-color="#addff7"/>
-          <stop offset="1" stop-color="#3fa9dd"/>
-        </linearGradient>
-        <linearGradient id="metro-train" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffffff"/>
-          <stop offset="1" stop-color="#bfe4fa"/>
-        </linearGradient>
-      </defs>
-      <rect width="600" height="300" fill="url(#metro-sky)"/>
-      <circle cx="78" cy="58" r="52" fill="#ffffff" opacity="0.45"/>
-      <circle cx="530" cy="64" r="64" fill="#ffffff" opacity="0.3"/>
-      <g fill="#2b8ebb">
-        <rect x="6" y="112" width="34" height="100"/>
-        <rect x="44" y="86" width="26" height="126"/>
-        <rect x="74" y="128" width="40" height="84"/>
-        <rect x="118" y="100" width="24" height="112"/>
-        <rect x="146" y="140" width="46" height="72"/>
-        <rect x="392" y="122" width="30" height="90"/>
-        <rect x="426" y="92" width="28" height="120"/>
-        <rect x="458" y="134" width="42" height="78"/>
-        <rect x="504" y="106" width="30" height="106"/>
-        <rect x="538" y="130" width="56" height="82"/>
-      </g>
-      <g fill="#1c6e96" opacity="0.85">
-        <rect x="20" y="150" width="52" height="62"/>
-        <rect x="152" y="166" width="52" height="46"/>
-        <rect x="412" y="156" width="58" height="56"/>
-        <rect x="512" y="164" width="66" height="48"/>
-      </g>
-      <g fill="#e9f7ff" opacity="0.65">
-        <rect x="54" y="98" width="6" height="6"/>
-        <rect x="54" y="112" width="6" height="6"/>
-        <rect x="436" y="104" width="6" height="6"/>
-        <rect x="436" y="118" width="6" height="6"/>
-        <rect x="514" y="120" width="8" height="8"/>
-        <rect x="514" y="136" width="8" height="8"/>
-      </g>
-      <g transform="translate(220 160)">
-        <path d="M0 26 C-6 10 -4 -6 0 -16 C4 -6 6 10 0 26Z" fill="#ffffff"/>
-        <path d="M-2 26 C-20 16 -30 2 -30 -12 C-16 -4 -6 10 -2 26Z" fill="#f4fbff"/>
-        <path d="M2 26 C20 16 30 2 30 -12 C16 -4 6 10 2 26Z" fill="#f4fbff"/>
-        <path d="M-4 26 C-26 24 -38 14 -42 2 C-26 6 -12 16 -4 26Z" fill="#d6effc"/>
-        <path d="M4 26 C26 24 38 14 42 2 C26 6 12 16 4 26Z" fill="#d6effc"/>
-        <rect x="-14" y="26" width="28" height="10" rx="3" fill="#1c6e96"/>
-      </g>
-      <g fill="none" stroke="#155f85" stroke-linejoin="round" stroke-linecap="round">
-        <path d="M352 206 L438 104 L524 206" stroke-width="4"/>
-        <path d="M438 104 L408 150 M438 104 L420 128 M438 104 L456 128 M438 104 L468 150" stroke-width="2" opacity="0.7"/>
-        <path d="M344 206 H544" stroke-width="5"/>
-        <path d="M354 212 H544" stroke-width="2" opacity="0.55"/>
-      </g>
-      <rect y="206" width="600" height="94" fill="#1e88bd"/>
-      <path d="M0 236 C70 226 120 246 190 236 C260 226 320 246 390 236 C460 226 520 246 600 236 V300 H0Z" fill="#37a6d9" opacity="0.8"/>
-      <g transform="translate(430 236)">
-        <path d="M0 18 H96 L82 34 H14Z" fill="#f4fbff"/>
-        <rect x="28" y="6" width="40" height="12" rx="2" fill="#0f5f8a"/>
-        <rect x="34" y="0" width="12" height="8" rx="1" fill="#e3242b"/>
-        <rect x="52" y="14" width="36" height="4" fill="#e3242b"/>
-      </g>
-      <g transform="translate(96 210)">
-        <rect x="0" y="0" width="220" height="58" rx="14" fill="url(#metro-train)"/>
-        <rect x="0" y="36" width="220" height="9" fill="#e3242b"/>
-        <rect x="8" y="46" width="204" height="12" rx="6" fill="#0d547c"/>
-        <rect x="20" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
-        <rect x="62" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
-        <rect x="104" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
-        <rect x="146" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
-        <rect x="188" y="10" width="22" height="18" rx="4" fill="#0d547c"/>
-        <path d="M4 58 L-8 68 M216 58 L228 68" stroke="#0d547c" stroke-width="6" stroke-linecap="round"/>
-      </g>
-      <g transform="translate(330 218)">
-        <rect width="86" height="44" rx="10" fill="#f4fbff"/>
-        <rect y="26" width="86" height="8" fill="#e3242b"/>
-        <rect x="8" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
-        <rect x="32" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
-        <rect x="56" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
-        <circle cx="18" cy="44" r="8" fill="#0b3550"/>
-        <circle cx="68" cy="44" r="8" fill="#0b3550"/>
-      </g>
-      <rect y="278" width="600" height="8" fill="#e3242b"/>
-      <rect y="286" width="600" height="14" fill="#0d4c72"/>
-    </svg>`;
-}
-
 /** Back face of the balance deck: the Metro Card, opened after a double tap. */
 function metroCardHtml(wallet, balance) {
   const nfc = getMrtNfcStatus().supported;
@@ -434,7 +339,6 @@ function metroCardHtml(wallet, balance) {
     : '';
   return `
     <article class="metro-card metro-${rapid ? 'rapid' : 'mrt'} card-face card-face-back" aria-labelledby="mrt-title" aria-hidden="true" inert>
-      ${metroArt()}
       <div class="metro-body">
         <div class="metro-head">
           <button class="metro-back-btn pressable" type="button" data-mrt-flip-back aria-label="${escapeHtml(t('mrt.backToBalanceAria'))}">${icon('arrowLeft', 16)}</button>
@@ -466,7 +370,6 @@ function metroCardHtml(wallet, balance) {
 function metroEmptyHtml() {
   return `
     <article class="metro-card metro-empty card-face card-face-back" aria-hidden="true" inert>
-      ${metroArt()}
       <div class="metro-body">
         <div class="metro-head">
           <button class="metro-back-btn pressable" type="button" data-mrt-flip-back aria-label="${escapeHtml(t('mrt.backToBalanceAria'))}">${icon('arrowLeft', 16)}</button>

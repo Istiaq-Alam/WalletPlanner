@@ -64,6 +64,7 @@ const SHELL = [
   '/img/wallet-savings.png',
   '/img/developer.jpg',
   '/img/goal-icon.png',
+  '/img/metro-card.webp',
   '/screenshots/home.png',
   '/screenshots/budgets.png',
   '/screenshots/insights.png',
