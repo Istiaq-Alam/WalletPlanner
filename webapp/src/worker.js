@@ -167,9 +167,44 @@ function sniffFileType(bytes) {
   return '';
 }
 
-/** Category rows with no owner are shared, read-only defaults. */
+/** Category rows with no owner are shared defaults. Edits to them are overrides. */
 function isGlobalDefaultCategory(table, row) {
   return table === 'categories' && row && row.user_id == null && Number(row.is_default) === 1;
+}
+
+/** Save one account's edit to a shared built-in category. */
+async function saveCategoryOverride(env, base, input, userId, now) {
+  const name = String(input.name ?? base.name ?? '').trim();
+  if (!name) {
+    throw Object.assign(new Error('Missing required field "name" for categories'), { status: 422 });
+  }
+  const type = input.type ?? base.type;
+  if (!['income', 'expense'].includes(type)) {
+    throw Object.assign(new Error('Category type must be income or expense'), { status: 422 });
+  }
+  const iconKey = input.icon_key || base.icon_key || 'tag';
+  const colorHex = input.color_hex || base.color_hex || '#2f9e6e';
+  await env.DB.prepare(
+    `INSERT INTO category_overrides (user_id, category_id, name, type, icon_key, color_hex, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, category_id) DO UPDATE SET
+       name = excluded.name, type = excluded.type, icon_key = excluded.icon_key,
+       color_hex = excluded.color_hex, updated_at = excluded.updated_at`
+  ).bind(userId, base.id, name, type, iconKey, colorHex, now).run();
+  return { ...base, name, type, icon_key: iconKey, color_hex: colorHex, updated_at: now };
+}
+
+/** Replace a built-in category row with this account's override, if one exists. */
+function applyCategoryOverride(row, override) {
+  if (!override) return row;
+  return {
+    ...row,
+    name: override.name,
+    type: override.type,
+    icon_key: override.icon_key,
+    color_hex: override.color_hex,
+    updated_at: override.updated_at,
+  };
 }
 
 /** SQL fragment plus bind list that limits a table to one user's rows. */
@@ -421,7 +456,17 @@ async function listRows(request, env, table, userId) {
     `SELECT * FROM ${table} WHERE ${where.join(' AND ')} ` +
     `ORDER BY ${order} LIMIT ${limit}`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
-  return json({ data: results || [] });
+  let rows = results || [];
+  if (table === 'categories' && rows.length) {
+    const { results: overrides } = await env.DB.prepare(
+      'SELECT * FROM category_overrides WHERE user_id = ?'
+    ).bind(userId).all();
+    if (overrides && overrides.length) {
+      const byId = new Map(overrides.map((row) => [row.category_id, row]));
+      rows = rows.map((row) => applyCategoryOverride(row, byId.get(row.id)));
+    }
+  }
+  return json({ data: rows });
 }
 
 /**
@@ -1003,6 +1048,26 @@ async function handleSyncGet(env, url, userId) {
       cursorTime = last.updated_at;
       cursorId = last.id;
     }
+    if (table === 'categories') {
+      const { results: overrides } = await env.DB.prepare(
+        'SELECT * FROM category_overrides WHERE user_id = ? AND updated_at >= ? ORDER BY updated_at ASC, category_id ASC'
+      ).bind(userId, since).all();
+      if (overrides && overrides.length) {
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const override of overrides) {
+          let base = byId.get(override.category_id);
+          if (!base) {
+            base = await env.DB.prepare(
+              'SELECT * FROM categories WHERE id = ? AND user_id IS NULL AND is_default = 1'
+            ).bind(override.category_id).first();
+          }
+          if (!base) continue;
+          byId.set(override.category_id, applyCategoryOverride(base, override));
+        }
+        rows.length = 0;
+        rows.push(...byId.values());
+      }
+    }
     payload[table] = rows;
   }
 
@@ -1066,21 +1131,27 @@ async function handleSyncPost(request, env, userId) {
         const previous = data.id
           ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(data.id).first()
           : null;
-        if (previous && previous.user_id !== userId) {
-          throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
-        }
-        try {
-          const saved = await upsertRow(env, table, data, now, userId);
-          await checkRules(env, table, saved, previous, userId);
+        if (previous && isGlobalDefaultCategory(table, previous)) {
+          // A built-in category stays the same for every account; keep this
+          // account's edit in its override row so it syncs to all devices.
+          const saved = await saveCategoryOverride(env, previous, data, userId, now);
           applied.push({ table, op: 'upsert', id: saved.id });
-        } catch (error) {
-          if (error.code === 'external_ref_taken') {
-            // Report the incoming id as applied: the client clears its outbox by
-            // the id it sent, so returning the stored id would loop forever.
-            applied.push({ table, op: 'upsert', id: error.incomingId, duplicate: true });
-            continue;
+        } else if (previous && previous.user_id !== userId) {
+          throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
+        } else {
+          try {
+            const saved = await upsertRow(env, table, data, now, userId);
+            await checkRules(env, table, saved, previous, userId);
+            applied.push({ table, op: 'upsert', id: saved.id });
+          } catch (error) {
+            if (error.code === 'external_ref_taken') {
+              // Report the incoming id as applied: the client clears its outbox by
+              // the id it sent, so returning the stored id would loop forever.
+              applied.push({ table, op: 'upsert', id: error.incomingId, duplicate: true });
+              continue;
+            }
+            throw error;
           }
-          throw error;
         }
       }
     } catch (error) {
@@ -1851,7 +1922,8 @@ async function handle(request, env, ctx) {
     const previous = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first();
     if (!previous || !ownsRow(table, previous, userId)) return fail(404, 'Record not found', 'not_found');
     if (isGlobalDefaultCategory(table, previous)) {
-      return fail(403, 'Built-in categories cannot be changed', 'forbidden');
+      const saved = await saveCategoryOverride(env, previous, body || {}, userId, nowMs());
+      return json({ data: saved });
     }
     const saved = await upsertRow(env, table, { ...previous, id, ...body }, nowMs(), userId);
     await checkRules(env, table, saved, previous, userId);

@@ -11,6 +11,7 @@ import {
   TABLES,
   getOutbox,
   removeOutbox,
+  queueDefaultCategoryEdits,
   getMeta,
   setMeta,
   mergeServerRow,
@@ -37,6 +38,9 @@ const SNAPSHOT_BATCH = 200;
 
 /** Set once this device has queued its shared settings (income) for the account. */
 const SETTINGS_FLAG = 'settings_push_v1';
+
+/** Set once local edits to built-in categories were offered to the account. */
+const CATEGORY_OVERRIDE_FLAG = 'category_override_push_v1';
 
 export function isOnline() {
   return navigator.onLine !== false;
@@ -148,6 +152,14 @@ export function syncNow({ force = false } = {}) {
         if (Number(getSettings().monthly_income_minor) > 0) await queueSettings();
         await setMeta(SETTINGS_FLAG, true);
       }
+      // One-time fix: edits to built-in categories that the server rejected
+      // before overrides existed are still on this device only. Queue them so
+      // the account (and every other device) gets them.
+      let rescueCategoryEdit = false;
+      if (!(await getMeta(CATEGORY_OVERRIDE_FLAG, false))) {
+        await queueDefaultCategoryEdits();
+        rescueCategoryEdit = true;
+      }
       const outbox = await getOutbox();
       if (outbox.length) {
         const ordered = outbox.slice().sort((a, b) => {
@@ -182,6 +194,7 @@ export function syncNow({ force = false } = {}) {
           emitSync({ state: 'error', pending: Math.max(ordered.length - seqs.length, 0), message: rejected[0].error });
         }
       }
+      if (rescueCategoryEdit) await setMeta(CATEGORY_OVERRIDE_FLAG, true);
 
       // force=true (the sync button) reads the whole account again, so a
       // stale cursor on this device can never hide a row saved elsewhere.

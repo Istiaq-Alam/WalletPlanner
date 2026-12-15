@@ -2440,17 +2440,24 @@ body.is-onboarding .view {
   .brand-name { display: none; }
 }
 
-/* Icon only: keeps the month pill and the two hero buttons on one row. */
+/* Icon only: keeps the month pill and the two hero buttons on one row.
+   The eye button stays 34px so it matches the Metro button. */
 @media (max-width: 400px) {
   .hero-metro-btn span { display: none; }
-  .hero-metro-btn { padding: 0 9px; }
+  .hero-metro-btn { width: 34px; padding: 0; gap: 0; }
 }
 
-/* Touch screens get full-size hits on the flip controls. */
+/* Touch screens keep a 44px hit area without making the buttons look bigger. */
 @media (pointer: coarse) {
   .hero-metro-btn,
-  .hero-tools .glass-btn { height: 44px; }
-  .hero-tools .glass-btn { width: 44px; }
+  .hero-tools .glass-btn { position: relative; }
+  .hero-metro-btn::after,
+  .hero-tools .glass-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: inherit;
+  }
   .metro-back-btn { width: 44px; height: 44px; }
 }
 

@@ -9,7 +9,7 @@ import {
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
   currentMonth, shiftMonth, openSheet, closeSheet, toast, setBusy, parseAmountToMinor,
-  currencyInfo,
+  currencyInfo, walletCurrency,
 } from '../ui.js';
 import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
@@ -95,7 +95,7 @@ export async function render(root) {
                   ${icon('bus', 15)}<span>${escapeHtml(t('mrt.cardLabel'))}</span>
                 </button>
                 <button class="glass-btn pressable" type="button" data-toggle-balance aria-pressed="${hidden}"
-                  aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
+                  aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 15)}</button>
               </div>
             </div>
             <p class="hero-label" id="balance-label">${t('dashboard.yourBalance')}</p>
@@ -261,7 +261,7 @@ function wire(root, data) {
     localStorage.setItem(HIDE_KEY, hidden ? '1' : '0');
     button.setAttribute('aria-pressed', String(hidden));
     button.setAttribute('aria-label', hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance'));
-    button.innerHTML = icon(hidden ? 'eyeOff' : 'eye', 18);
+    button.innerHTML = icon(hidden ? 'eyeOff' : 'eye', 15);
     root.querySelector('.hero-split')?.classList.toggle('is-masked', hidden);
     root.querySelector('.hero-amount')?.classList.toggle('is-masked', hidden);
   });
@@ -450,7 +450,7 @@ function metroCardHtml(wallet, balance) {
         </div>
         <div class="metro-mid">
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
-          <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance))}</p>
+          <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, walletCurrency(wallet)))}</p>
           ${lastSync ? `<div class="metro-tags"><span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span></div>` : ''}
         </div>
         <div class="metro-actions">

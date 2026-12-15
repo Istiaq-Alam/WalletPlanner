@@ -53,7 +53,7 @@ const THEME_COLORS = {
   vertexone: { light: '#F3F5F9', dark: '#0A1224' },
 };
 
-const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles'];
+const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles', 'mobile', 'subscription', 'wifi', 'coffee', 'car', 'movie', 'music', 'shirt', 'fuel', 'plane', 'health', 'water', 'pets'];
 const COLORS = ['#0f6f5c', '#1c6fa8', '#1f7a5a', '#9a6a12', '#c2410c', '#a16207', '#b23a48', '#b35c44', '#7c5c2e', '#2f9e6e'];
 
 export function applyTheme() {
@@ -531,8 +531,7 @@ function openWalletSheet(wallet, walletCount, root) {
   const initialCurrency = walletCurrency(wallet);
   const details = parseWalletDetails(wallet);
   const metro = isMetroWallet(wallet);
-  // Metro cards always use the base currency (BDT).
-  const supportsCurrency = (type) => !metro && (type === 'bank' || type === 'card');
+  const supportsCurrency = (type) => type === 'bank' || type === 'card';
   openSheet({
     title: wallet ? t('settings.editWallet') : t('settings.addWallet'),
     render: () => `
@@ -634,7 +633,7 @@ function openWalletSheet(wallet, walletCount, root) {
               await putRow('wallets', { ...other, is_default: 0 });
             }
           }
-          const currency = metro ? baseCurrency : (supportsCurrency(selectedType) ? currencySelect.value : null);
+          const currency = supportsCurrency(selectedType) ? currencySelect.value : null;
           const read = (id) => sheet.querySelector(id)?.value.trim() || '';
           const typed = selectedType === 'bank'
             ? {

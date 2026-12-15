@@ -238,6 +238,25 @@ async function pendingIds(table) {
   return ids;
 }
 
+/**
+ * Queue local edits to built-in categories that never reached the account.
+ * putRow stamps them with the active user id, while shared default rows keep
+ * a null owner, so those local edits can be found without a pending item.
+ */
+export async function queueDefaultCategoryEdits() {
+  if (!activeUserId) return 0;
+  const rows = await getAll('categories');
+  const pending = await pendingIds('categories');
+  let queued = 0;
+  for (const row of rows) {
+    if (Number(row.is_default) !== 1 || row.deleted_at) continue;
+    if (row.user_id !== activeUserId || pending.has(row.id)) continue;
+    await enqueue({ table: 'categories', op: 'upsert', data: row });
+    queued += 1;
+  }
+  return queued;
+}
+
 export function enqueue(change) {
   return tx('outbox', 'readwrite', (store) => store.add({ ...change, ts: Date.now() }));
 }

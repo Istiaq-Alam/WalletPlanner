@@ -407,6 +407,19 @@ const ICON_PATHS = {
   chevronLeft: '<path d="m15 5-7 7 7 7"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/>',
+  mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5h3"/><circle cx="12" cy="18" r=".6"/>',
+  subscription: '<path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M17.7 2.5v4h-4"/><path d="M6.3 21.5v-4h4"/>',
+  wifi: '<path d="M3.5 9.5a13 13 0 0 1 17 0"/><path d="M6.5 12.8a8.5 8.5 0 0 1 11 0"/><path d="M9.5 16a4 4 0 0 1 5 0"/><circle cx="12" cy="19" r=".8"/>',
+  coffee: '<path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 9.5h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M7 3.5v2"/><path d="M11 3.5v2"/>',
+  car: '<path d="M4 16V12l2-5h12l2 5v4z"/><path d="M4 12h16"/><path d="M6.5 16v2.5"/><path d="M17.5 16v2.5"/><circle cx="7.5" cy="18.5" r="1.3"/><circle cx="16.5" cy="18.5" r="1.3"/>',
+  movie: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18"/><path d="M8 5l-2 4"/><path d="M13 5l-2 4"/><path d="M18 5l-2 4"/><path d="m10.5 12.5 4 2.2-4 2.2z"/>',
+  music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  shirt: '<path d="M8 4 4 6.5l2 4 2-1V20h8v-10.5l2 1 2-4L16 4a4 4 0 0 1-8 0z"/>',
+  fuel: '<rect x="4" y="4" width="10" height="16" rx="1.5"/><path d="M4 9h10"/><path d="M14 8h3l3 3v7a1.5 1.5 0 0 1-3 0v-4h-3"/>',
+  plane: '<path d="M21 15.5 13.5 11V5.5a1.5 1.5 0 0 0-3 0V11L3 15.5v2l7.5-2.2V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13.5 19v-3.7L21 17.5z"/>',
+  health: '<path d="M10.5 3.5a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7z"/><path d="M7 7l7 7"/>',
+  water: '<path d="M12 3.5c3 4 6 7 6 10.3a6 6 0 0 1-12 0C6 10.5 9 7.5 12 3.5z"/>',
+  pets: '<circle cx="7" cy="9" r="1.8"/><circle cx="12" cy="6" r="1.8"/><circle cx="17" cy="9" r="1.8"/><path d="M8 16c0-2.5 1.8-4 4-4s4 1.5 4 4c0 2-1.5 3-4 3s-4-1-4-3z"/>',
 };
 
 /** Wallet kinds shown in Settings. Order is the order of the picker. */
