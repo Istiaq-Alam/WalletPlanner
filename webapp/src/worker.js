@@ -46,6 +46,7 @@ import {
 } from './auth.js';
 import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
 import { hardenResponse } from './security.js';
+import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts } from './cleanup.js';
 import {
   mailStatus,
   consentUrl,
@@ -180,6 +181,24 @@ function ownsRow(table, row, userId) {
   return isGlobalDefaultCategory(table, row);
 }
 
+/**
+ * Remove one owned ledger row from D1 and its receipt from R2 at once.
+ * A small tombstone stays for 30 days so other devices drop their copy.
+ */
+async function deleteRowPermanently(env, table, row, userId, now) {
+  const results = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM ${table} WHERE id = ? AND user_id = ?`).bind(row.id, userId),
+    env.DB.prepare(
+      `INSERT INTO deleted_rows (table_name, row_id, user_id, deleted_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(table_name, row_id) DO UPDATE SET user_id = excluded.user_id, deleted_at = excluded.deleted_at`
+    ).bind(table, row.id, userId, now),
+  ]);
+  if (table === 'transactions' && row.receipt_key) {
+    await deleteReceiptObject(env, row.receipt_key);
+  }
+  return results;
+}
+
 /** Coerce an incoming JSON value into the storage shape for a table column. */
 function coerce(column, value) {
   if (value === undefined || value === null) return null;
@@ -260,6 +279,12 @@ async function upsertRow(env, table, input, now, userId) {
   const existing = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
   if (existing && existing.user_id !== userId) {
     throw Object.assign(new Error('That record belongs to another account'), { status: 409, code: 'forbidden' });
+  }
+  const tombstone = await env.DB.prepare(
+    'SELECT row_id FROM deleted_rows WHERE table_name = ? AND row_id = ?'
+  ).bind(table, row.id).first();
+  if (tombstone) {
+    throw Object.assign(new Error('That record was deleted'), { status: 409, code: 'deleted' });
   }
 
   const columns = Object.keys(row).filter((c) => spec.columns.includes(c));
@@ -954,6 +979,28 @@ async function handleSyncGet(env, url, userId) {
     }
     payload[table] = rows;
   }
+
+  // Hard deletes from the tables above travel as tombstones for a short time.
+  payload.deleted = [];
+  let deletedTime = since;
+  let deletedTable = '';
+  let deletedId = '';
+  for (;;) {
+    const { results } = await env.DB.prepare(
+      `SELECT table_name, row_id, deleted_at FROM deleted_rows
+        WHERE user_id = ? AND (deleted_at > ? OR (deleted_at = ? AND (table_name > ? OR (table_name = ? AND row_id > ?))))
+        ORDER BY deleted_at ASC, table_name ASC, row_id ASC LIMIT ${SYNC_PAGE}`
+    ).bind(userId, deletedTime, deletedTime, deletedTable, deletedTable, deletedId).all();
+    const batch = results || [];
+    for (const row of batch) {
+      payload.deleted.push({ table: row.table_name, id: row.row_id, deleted_at: Number(row.deleted_at) });
+    }
+    if (batch.length < SYNC_PAGE) break;
+    const last = batch[batch.length - 1];
+    deletedTime = last.deleted_at;
+    deletedTable = last.table_name;
+    deletedId = last.row_id;
+  }
   payload.server_time = serverTime;
   return json({ data: payload });
 }
@@ -987,9 +1034,7 @@ async function handleSyncPost(request, env, userId) {
           throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
         }
         if (!existing) throw Object.assign(new Error('Record not found'), { status: 404 });
-        await env.DB.prepare(
-          `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`
-        ).bind(now, now, id, userId).run();
+        await deleteRowPermanently(env, table, existing, userId, now);
         applied.push({ table, op: 'delete', id });
       } else {
         const previous = data.id
@@ -1121,7 +1166,7 @@ async function adminOverview(env) {
          FROM transactions WHERE deleted_at IS NULL`
     ).first(),
     env.DB.prepare(
-      `SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, created_at FROM users
+      `SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, created_at, last_seen_at FROM users
         WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5`
     ).all(),
   ]);
@@ -1188,7 +1233,7 @@ async function adminUsers(env) {
 
 async function adminLedger(env, userId) {
   const user = await env.DB.prepare(
-    'SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, currency, locale, created_at, updated_at FROM users WHERE id = ? AND deleted_at IS NULL'
+    'SELECT id, name, email, role, is_active, email_verified, avatar_url, google_sub, currency, locale, created_at, updated_at, last_seen_at FROM users WHERE id = ? AND deleted_at IS NULL'
   ).bind(userId).first();
   if (!user) return fail(404, 'User not found', 'not_found');
 
@@ -1438,6 +1483,7 @@ async function purgeUser(env, target) {
 
   const statements = USER_ROW_TABLES.map((table) =>
     env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(target.id));
+  statements.push(env.DB.prepare('DELETE FROM deleted_rows WHERE user_id = ?').bind(target.id));
   statements.push(env.DB.prepare('DELETE FROM otp_codes WHERE email = ? OR user_id = ?').bind(email, target.id));
   statements.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id));
   statements.push(env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email));
@@ -1448,13 +1494,14 @@ async function purgeUser(env, target) {
   USER_ROW_TABLES.forEach((table, index) => {
     removed[table] = Number(results?.[index]?.meta?.changes || 0);
   });
+  removed.deleted_rows = Number(results?.[USER_ROW_TABLES.length]?.meta?.changes || 0);
 
+  // Delete the whole R2 folder for this account, not only keys still in D1.
   let receiptsRemoved = 0;
-  if (env.BUCKET && receiptKeys.length) {
-    try {
-      await env.BUCKET.delete(receiptKeys);
-      receiptsRemoved = receiptKeys.length;
-    } catch { /* the database rows are gone; a stray file is not fatal */ }
+  try {
+    receiptsRemoved = await deleteUserReceipts(env, target.id, receiptKeys);
+  } catch (error) {
+    console.error('Account receipt cleanup failed:', error?.message || error);
   }
   return { ...removed, receipts: receiptsRemoved };
 }
@@ -1644,6 +1691,7 @@ async function handleAdmin(request, env, path, auth) {
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);
   if (path === '/api/admin/mail/test' && method === 'POST') return adminMailTest(request, env, auth);
   if (path === '/api/admin/password' && method === 'POST') return adminChangePassword(request, env, auth);
+  if (path === '/api/admin/cleanup' && method === 'POST') return json({ data: await runAutoCleanup(env, { force: true }) });
 
   const ledgerMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ledger$/);
   if (ledgerMatch && method === 'GET') return adminLedger(env, decodeURIComponent(ledgerMatch[1]));
@@ -1781,10 +1829,7 @@ async function handle(request, env, ctx) {
       return fail(403, 'Built-in categories cannot be deleted', 'forbidden');
     }
     const now = nowMs();
-    const result = await env.DB.prepare(
-      `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`
-    ).bind(now, now, id, userId).run();
-    if (!result.meta?.changes) return fail(404, 'Record not found', 'not_found');
+    await deleteRowPermanently(env, table, previous, userId, now);
     return json({ data: { id, deleted_at: now } });
   }
 
@@ -1799,6 +1844,11 @@ export default {
       return hardenResponse(new Response('Not found', { status: 404 }), url);
     }
     try {
+      try {
+        await runAutoCleanup(env);
+      } catch (error) {
+        console.error('Auto cleanup failed:', error?.message || error);
+      }
       return hardenResponse(await handle(request, env, ctx), url);
     } catch (error) {
       const status = error && error.status ? error.status : 500;

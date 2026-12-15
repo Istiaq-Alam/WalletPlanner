@@ -19,7 +19,7 @@ import {
   setActiveUser,
   clearActiveUser,
 } from '../db-offline.js';
-import { toast, openSheet, icon, escapeHtml } from '../ui.js';
+import { toast, openSheet, icon, escapeHtml, isAccountActive, presenceDot } from '../ui.js';
 import { t, currentLanguage } from '../i18n.js';
 
 const ITERATIONS = 100000;
@@ -395,7 +395,7 @@ export async function render(root) {
         : `<span class="auth-account-avatar" aria-hidden="true">${letter}</span>`;
       return `
       <button class="auth-account pressable" type="button" data-account="${escapeHtml(account.id)}">
-        ${avatar}
+        <span class="profile-avatar-wrap">${avatar}${presenceDot(isAccountActive(account), t('common.activeNow'), t('common.offline'), account.id)}</span>
         <span class="auth-account-text">
           <span class="auth-account-name">${escapeHtml(account.name || account.email)}</span>
           <span class="auth-account-mail">${escapeHtml(account.email || '')}</span>
@@ -747,9 +747,12 @@ export function openAccountSheet() {
         </div>
         <div class="sheet-body sheet-body-tight">
         <div class="account-head">
-          ${/^https:\/\//.test(current?.avatar || '')
-            ? `<img class="account-avatar account-avatar-photo" src="${escapeHtml(current.avatar)}" alt="" referrerpolicy="no-referrer">`
-            : `<span class="account-avatar" aria-hidden="true">${escapeHtml(((current?.name || current?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
+          <span class="profile-avatar-wrap">
+            ${/^https:\/\//.test(current?.avatar || '')
+              ? `<img class="account-avatar account-avatar-photo" src="${escapeHtml(current.avatar)}" alt="" referrerpolicy="no-referrer">`
+              : `<span class="account-avatar" aria-hidden="true">${escapeHtml(((current?.name || current?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
+            ${presenceDot(isAccountActive(current), t('common.activeNow'), t('common.offline'), current?.id || '')}
+          </span>
           <div>
             <p class="account-name">${escapeHtml(current?.name || t('auth.signedOut'))}</p>
             <p class="account-mail">${escapeHtml(current?.email || '')}${current?.role === 'admin' ? ` · ${t('auth.adminBadge')}` : ''}</p>

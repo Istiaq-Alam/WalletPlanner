@@ -323,6 +323,26 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+/* --------------------------- Online status dot ---------------------------- */
+
+export const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+
+export function isActiveNow(lastSeenAt, now = Date.now()) {
+  return Number(lastSeenAt || 0) > now - ACTIVE_WINDOW_MS;
+}
+
+/** A saved account is online when it has a token, a fresh heartbeat, and a network. */
+export function isAccountActive(account, now = Date.now()) {
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  return online && Boolean(account?.token) && isActiveNow(account?.last_active_at, now);
+}
+
+/** Green dot when online, gray dot when offline. Always rendered on profile photos. */
+export function presenceDot(active, onlineLabel = 'Active now', offlineLabel = 'Offline', userId = '') {
+  const label = active ? onlineLabel : offlineLabel;
+  return `<span class="active-dot ${active ? 'is-online' : 'is-offline'}" data-presence-user="${escapeHtml(userId)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></span>`;
+}
+
 /* ------------------------------- Icons ---------------------------------- */
 
 const ICON_PATHS = {

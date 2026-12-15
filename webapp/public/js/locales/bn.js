@@ -52,6 +52,8 @@ export default {
     wallets: 'ওয়ালেট',
     entry: 'হিসাব',
     entries: 'হিসাব',
+    activeNow: 'এখন সক্রিয়',
+    offline: 'অফলাইন',
   },
   nav: {
     skipLink: 'মূল অংশে যান',

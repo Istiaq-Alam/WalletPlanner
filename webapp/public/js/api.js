@@ -14,6 +14,7 @@ import {
   getMeta,
   setMeta,
   mergeServerRow,
+  removeLocalRow,
   getLocalFile,
   deleteLocalFile,
   outboxCount,
@@ -187,6 +188,10 @@ export function syncNow({ force = false } = {}) {
           // A queued local edit stays the newer copy; the server gets it next push.
           if (merged && table === 'settings') adoptSettingsRow(row);
         }
+      }
+      for (const item of payload.deleted || []) {
+        if (!item || !item.id || !TABLES.includes(item.table)) continue;
+        await removeLocalRow(item.table, item.id);
       }
       if (payload.server_time) await setMeta('sync_cursor', payload.server_time);
       await setMeta('last_sync', Date.now());

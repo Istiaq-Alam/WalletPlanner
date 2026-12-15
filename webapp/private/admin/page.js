@@ -130,7 +130,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     .u-avatar img + .u-avatar-letter { z-index: -1; }
     .u-avatar-big { width: 48px; height: 48px; font-size: 18px; border-radius: 16px; }
     .u-avatar-wrap { position: relative; display: inline-flex; flex: none; }
-    .u-avatar-wrap .active-dot { left: -2px; bottom: -2px; }
+    .u-avatar-wrap .active-dot { right: -2px; bottom: -2px; left: auto; }
     .u-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-mail { font-size: 12px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-num { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -365,13 +365,16 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     // A user is active when the app sent a heartbeat in the last 2 minutes.
     const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
     function isActiveNow(row) {
-      return Number(row.last_seen_at || 0) > Date.now() - ACTIVE_WINDOW_MS;
+      return Number(row.is_active || 0) === 1
+        && Number(row.last_seen_at || 0) > Date.now() - ACTIVE_WINDOW_MS;
     }
 
     function avatar(row, big = false) {
       const letter = escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase());
       const url = typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://') ? row.avatar_url : '';
-      const dot = isActiveNow(row) ? '<span class="active-dot" title="Active now" aria-label="Active now"></span>' : '';
+      const online = isActiveNow(row);
+      const dotLabel = online ? 'Active now' : 'Offline';
+      const dot = \`<span class="active-dot \${online ? 'is-online' : 'is-offline'}" title="\${dotLabel}" aria-label="\${dotLabel}"></span>\`;
       // The dot sits on this outer wrapper, so the photo box can keep its rounded clip.
       if (!url) return \`<span class="u-avatar-wrap"><span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\${dot}</span>\`;
       return \`<span class="u-avatar-wrap"><span class="u-avatar\${big ? ' u-avatar-big' : ''}">

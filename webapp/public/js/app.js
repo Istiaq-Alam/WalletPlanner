@@ -3,10 +3,10 @@
  * background sync loop, and keep the topbar honest about offline state.
  */
 
-import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, updateDeviceAccount } from './db-offline.js';
+import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount } from './db-offline.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
-import { toast } from './ui.js';
+import { toast, isAccountActive, presenceDot } from './ui.js';
 import { startMotion } from './motion.js';
 import { startGestures } from './gestures.js';
 import { applyTheme } from './views/settings.js';
@@ -171,18 +171,29 @@ async function boot() {
 // while the tab is visible, so the admin console can show the green dot.
 let heartbeatTimer = null;
 async function sendHeartbeat() {
-  if (!getActiveUserId() || document.visibilityState === 'hidden' || !navigator.onLine) return;
+  if (!getActiveUserId() || document.visibilityState === 'hidden' || !navigator.onLine) {
+    paintPresenceDots();
+    return;
+  }
   try {
     await request('/api/auth/heartbeat', { method: 'POST', body: {} });
+    const id = getActiveUserId();
+    if (id) updateDeviceAccount(id, { last_active_at: Date.now() });
   } catch { /* offline or signed out: try again next time */ }
+  paintAccount();
+  paintPresenceDots();
 }
 function startHeartbeat() {
   if (heartbeatTimer) return;
   sendHeartbeat();
   heartbeatTimer = setInterval(sendHeartbeat, 60_000);
+  setInterval(paintPresenceDots, 30_000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') sendHeartbeat();
+    else paintPresenceDots();
   });
+  window.addEventListener('online', paintPresenceDots);
+  window.addEventListener('offline', paintPresenceDots);
 }
 
 function paintAccount() {
@@ -197,6 +208,7 @@ function paintAccount() {
   }
   if (button) {
     button.querySelector('img.avatar-photo')?.remove();
+    button.querySelector('.active-dot')?.remove();
     if (photo) {
       const img = document.createElement('img');
       img.className = 'avatar-photo';
@@ -205,9 +217,27 @@ function paintAccount() {
       img.referrerPolicy = 'no-referrer';
       button.prepend(img);
     }
+    if (account && getActiveUserId()) {
+      button.insertAdjacentHTML('beforeend', presenceDot(isAccountActive(account), t('common.activeNow'), t('common.offline'), account.id));
+    }
   }
   if (button) button.setAttribute('aria-label', name ? t('app.accountAria').replace('{name}', name) : t('nav.account'));
   if (!getActiveUserId()) document.getElementById('account-btn')?.setAttribute('hidden', '');
+}
+
+/** Keep every profile-photo dot in step with the saved account and network state. */
+function paintPresenceDots() {
+  const accounts = getDeviceAccounts();
+  document.querySelectorAll('.active-dot[data-presence-user]').forEach((dot) => {
+    const id = dot.dataset.presenceUser;
+    const account = accounts.find((entry) => entry.id === id);
+    const active = Boolean(id) && isAccountActive(account);
+    dot.classList.toggle('is-online', active);
+    dot.classList.toggle('is-offline', !active);
+    const label = active ? t('common.activeNow') : t('common.offline');
+    dot.title = label;
+    dot.setAttribute('aria-label', label);
+  });
 }
 
 /** Short relative time, e.g. "4 min ago". */

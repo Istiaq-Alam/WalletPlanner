@@ -64,12 +64,21 @@ function newOtpId() {
   return `otp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 }
 
+/** Delete used codes and codes past their expiry. Safe to run at any time. */
+export async function cleanupOtps(env, now = Date.now()) {
+  const result = await env.DB.prepare(
+    'DELETE FROM otp_codes WHERE used_at IS NOT NULL OR expires_at <= ?'
+  ).bind(now).run();
+  return Number(result?.meta?.changes || 0);
+}
+
 /**
  * Create and mail a fresh code.
  * Returns { ok: true, devFallback } or { ok: false, retryAfter } while cooling down.
  */
 export async function issueOtp(env, { user, purpose, force = false }) {
   const email = String(user.email).toLowerCase();
+  await cleanupOtps(env).catch((error) => console.error('OTP cleanup failed:', error?.message));
   if (!force) {
     const last = await env.DB.prepare(
       `SELECT created_at FROM otp_codes WHERE email = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1`
@@ -112,6 +121,8 @@ export async function consumeOtp(env, { email, purpose, code }) {
   ).bind(cleanEmail, purpose).first();
   if (!row) return { ok: false, reason: 'no_code', message: 'Send a new code to continue.' };
   if (Number(row.expires_at) <= Date.now()) {
+    await env.DB.prepare('DELETE FROM otp_codes WHERE id = ? OR expires_at <= ?')
+      .bind(row.id, Date.now()).run();
     return { ok: false, reason: 'expired', message: 'That code has expired. Send a new one.' };
   }
   if (Number(row.attempts) >= OTP_MAX_ATTEMPTS) {
@@ -129,9 +140,9 @@ export async function consumeOtp(env, { email, purpose, code }) {
     };
   }
 
-  await env.DB.prepare('UPDATE otp_codes SET used_at = ? WHERE id = ?').bind(Date.now(), row.id).run();
-  await env.DB.prepare('DELETE FROM otp_codes WHERE email = ? AND purpose = ? AND id != ?')
-    .bind(cleanEmail, purpose, row.id).run();
+  // A used code leaves D1 at once, together with other codes for this task.
+  await env.DB.prepare('DELETE FROM otp_codes WHERE email = ? AND purpose = ?')
+    .bind(cleanEmail, purpose).run();
   return { ok: true };
 }
 

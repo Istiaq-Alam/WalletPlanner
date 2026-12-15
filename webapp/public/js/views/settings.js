@@ -10,7 +10,7 @@ import {
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
   parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue,
-  WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency,
+  WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency, isAccountActive, presenceDot,
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
@@ -221,9 +221,12 @@ export async function render(root) {
     <p class="settings-section-title">${t('settings.sectionAccount')}</p>
     <div class="list-card">
       <div class="setting-row">
-        ${accountPhoto
-          ? `<img class="setting-icon setting-icon-photo" src="${escapeHtml(accountPhoto)}" alt="" referrerpolicy="no-referrer" />`
-          : `<span class="setting-icon setting-icon-mint">${escapeHtml(((account?.name || account?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
+        <span class="profile-avatar-wrap">
+          ${accountPhoto
+            ? `<img class="setting-icon setting-icon-photo" src="${escapeHtml(accountPhoto)}" alt="" referrerpolicy="no-referrer" />`
+            : `<span class="setting-icon setting-icon-mint">${escapeHtml(((account?.name || account?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
+          ${presenceDot(isAccountActive(account), t('common.activeNow'), t('common.offline'), account?.id || '')}
+        </span>
         <span class="setting-main">
           <span class="setting-title">${escapeHtml(account?.name || t('settings.signedIn'))}</span>
           <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>

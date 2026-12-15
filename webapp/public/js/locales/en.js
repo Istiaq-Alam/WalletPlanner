@@ -52,6 +52,8 @@ export default {
     wallets: 'wallets',
     entry: 'entry',
     entries: 'entries',
+    activeNow: 'Active now',
+    offline: 'Offline',
   },
   nav: {
     skipLink: 'Skip to content',

@@ -196,6 +196,16 @@ export async function softDeleteRow(table, id, { queue = true } = {}) {
 }
 
 /** Rows written by a sync pull must not be queued again. */
+/** Remove a row after the server reports a tombstone, and drop queued edits for it. */
+export async function removeLocalRow(table, id) {
+  await tx(table, 'readwrite', (store) => store.delete(id));
+  const items = await getAll('outbox');
+  const seqs = items
+    .filter((item) => item.table === table && (item.data?.id === id || item.id === id))
+    .map((item) => item.seq);
+  await removeOutbox(seqs);
+}
+
 export async function mergeServerRow(table, row) {
   const pending = await pendingIds(table);
   if (pending.has(row.id)) return false;
