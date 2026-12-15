@@ -294,6 +294,14 @@ export async function render(root) {
           <span class="setting-sub">${t('settings.aboutSub')}</span>
         </span>
       </div>
+      <a class="setting-row" href="/docs/walletplanner-user-manual-${currentLanguage() === 'bn' ? 'bn' : 'en'}.pdf" data-user-manual>
+        <span class="setting-icon setting-icon-blue">${icon('book', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.userManual')}</span>
+          <span class="setting-sub">${t('settings.userManualSub')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>
       <a class="setting-row" href="/info" target="_blank" rel="noopener">
         <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
         <span class="setting-main">

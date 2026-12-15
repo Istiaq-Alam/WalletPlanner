@@ -150,6 +150,8 @@ export default {
     sectionAbout: 'About',
     aboutTitle: 'WalletPlanner {version}',
     aboutSub: 'Offline first. Entries save in this browser and back up to your account when you are online.',
+    userManual: 'User manual',
+    userManualSub: 'Easy guide with pictures and steps',
     aboutInstall: 'About & install app',
     aboutInstallSub: 'Features, screenshots and the install steps for this device',
     aboutBuilt: 'Built on the data model of the Budget Planner Android app. Money is kept in {currency} minor units.',

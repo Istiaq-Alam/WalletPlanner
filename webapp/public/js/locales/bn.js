@@ -150,6 +150,8 @@ export default {
     sectionAbout: 'সম্পর্কে',
     aboutTitle: 'WalletPlanner {version}',
     aboutSub: 'অফলাইন প্রথম। হিসাব এই ব্রাউজারে সংরক্ষিত হয় এবং অনলাইনে থাকলে আপনার অ্যাকাউন্টে ব্যাকআপ হয়।',
+    userManual: 'ব্যবহারবিধি',
+    userManualSub: 'ছবি ও সহজ ধাপে ব্যবহারের নির্দেশনা',
     aboutInstall: 'অ্যাপ সম্পর্কে ও ইনস্টল',
     aboutInstallSub: 'বৈশিষ্ট্য, স্ক্রিনশট ও এই ডিভাইসে ইনস্টলের ধাপ',
     aboutBuilt: 'Budget Planner Android অ্যাপের ডেটা মডেলের ভিত্তিতে তৈরি। টাকা {currency} এর ক্ষুদ্র এককে রাখা হয়।',
