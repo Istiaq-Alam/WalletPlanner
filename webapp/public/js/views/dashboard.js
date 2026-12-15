@@ -243,7 +243,7 @@ function wire(root, data) {
       const scan = await scanMrtCard();
       const result = await applyMrtScanResult(scan, data);
       toast(t('mrt.scanSaved', {
-        balance: fmtWalletMoney(result.balance, 'MRT'),
+        balance: fmtWalletMoney(result.balance),
         imported: localizeDigits(result.imported),
       }));
       render(root);
@@ -450,7 +450,7 @@ function metroCardHtml(wallet, balance) {
         </div>
         <div class="metro-mid">
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
-          <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, 'MRT'))}</p>
+          <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance))}</p>
           ${lastSync ? `<div class="metro-tags"><span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span></div>` : ''}
         </div>
         <div class="metro-actions">

@@ -33,9 +33,9 @@ function passTypeLabel(type) {
 const RIDE_DEFAULT_FROM = 'motijheel';
 const RIDE_DEFAULT_TO = 'uttara_north';
 
-/** Whole-taka text with the MRT symbol, digits in the current language. */
+/** Whole-taka text with the base currency symbol, digits in the current language. */
 function taka(whole) {
-  return `${currencySymbol('MRT')}${localizeDigits(Math.max(0, Math.round(Number(whole) || 0)))}`;
+  return `${currencySymbol()}${localizeDigits(Math.max(0, Math.round(Number(whole) || 0)))}`;
 }
 
 /** Station name through the locale so it follows the app language. */
@@ -50,10 +50,10 @@ function stationOptions(selectedId) {
   }).join('');
 }
 
-/** Balance of one wallet row in the loaded data, in its own currency. */
+/** Balance of one wallet row in the loaded data, in whole base-currency units. */
 function cardBalance(data, walletId) {
   const row = walletBalances(data).find((item) => item.wallet.id === walletId);
-  return row ? row.balance : 0;
+  return row ? row.balance / 10 ** currencyInfo(data.settings.currency).decimals : 0;
 }
 
 function finish(onDone, message, type = 'success') {
@@ -175,7 +175,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
           await createManualMrtWallet({
             name: sheet.querySelector('#mrt-name').value.trim(),
             cardType: passType,
-            balanceBdt: parseAmountToMinor(rawBalance, 'MRT'),
+            balanceMinor: parseAmountToMinor(rawBalance),
             cardSerial: sheet.querySelector('#mrt-serial').value.trim(),
           });
           finish(onDone, t('mrt.cardAdded'));
@@ -363,7 +363,8 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
   // Only wallets in the base currency can pay for a top-up: the expense is in
   // taka and the card receives the same number of whole taka.
   const base = data.settings.currency;
-  const sources = walletBalances(data).filter((row) => row.wallet.id && row.wallet.id !== card.id && walletCurrency(row.wallet) === base);
+  const sources = walletBalances(data).filter((row) => row.wallet.id && row.wallet.id !== card.id
+    && !row.isMetro && walletCurrency(row.wallet) === base);
   if (!sources.length) {
     toast(t('mrt.errors.noSourceWallet'), 'error');
     return;
@@ -419,7 +420,7 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
       });
       customInput.addEventListener('input', () => {
         chips.forEach((item) => item.setAttribute('aria-pressed', 'false'));
-        setAmount(parseAmountToMinor(customInput.value, 'MRT'));
+        setAmount(parseAmountToMinor(customInput.value));
       });
 
       const saveButton = sheet.querySelector('[data-act="topup"]');
@@ -432,7 +433,7 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
         const source = sources.find((row) => row.wallet.id === sheet.querySelector('#mrt-topup-source').value) || defaultSource;
         setBusy(saveButton, true);
         try {
-          const minor = amountBdt * 10 ** currencyInfo(walletCurrency(source.wallet)).decimals;
+          const minor = amountBdt * 10 ** currencyInfo(data.settings.currency).decimals;
           const tx = await putRow('transactions', {
             type: 'expense',
             category_id: MRT_RECHARGE_CATEGORY,
@@ -500,9 +501,9 @@ export async function openMrtReconcileSheet({ wallet = null, root = null, onDone
         }
         setBusy(saveButton, true);
         try {
-          const target = parseAmountToMinor(raw, 'MRT');
+          const target = parseAmountToMinor(raw);
           await reconcileMrtBalance(card, target, data);
-          finish(onDone, t('mrt.reconciled', { balance: taka(target) }));
+          finish(onDone, t('mrt.reconciled', { balance: taka(target / 10 ** currencyInfo(data.settings.currency).decimals) }));
         } catch (error) {
           setBusy(saveButton, false);
           errorBox.textContent = t('common.couldNotSave', { message: error.message });

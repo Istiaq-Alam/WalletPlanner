@@ -166,6 +166,9 @@ export async function render(root) {
       ${balances.map(({ wallet, balance, currency }) => `
         <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
           ${(() => {
+            if (isMetroWallet(wallet)) {
+              return `<span class="setting-icon setting-icon-art"><img class="wallet-logo" src="/img/metro.svg" width="40" height="40" alt="" decoding="async" draggable="false" /></span>`;
+            }
             const meta = walletTypeMeta(wallet.type);
             return `<span class="setting-icon ${meta.art ? 'setting-icon-art' : 'setting-icon-logo'}">${walletBadge(wallet.type, meta.art ? 40 : 24)}</span>`;
           })()}
@@ -177,7 +180,7 @@ export async function render(root) {
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </button>`).join('')}
       <button class="setting-row" type="button" data-add-mrt>
-        <span class="setting-icon setting-icon-art"><img class="wallet-logo" src="/img/metro.svg" width="40" height="40" alt="" decoding="async" draggable="false" /></span>
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>

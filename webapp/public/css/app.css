@@ -905,7 +905,7 @@
 }
 
 .tx-amount.income { color: var(--income-color); }
-.tx-amount.expense { color: var(--text-primary); }
+.tx-amount.expense { color: var(--expense-color); }
 
 .search-wrap {
   position: relative;
