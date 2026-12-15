@@ -8,6 +8,8 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.accent = raw.accent || 'teal';
     document.documentElement.dataset.skin = raw.skin || 'classic';
+    // Set the language before first paint so Bangla text never flashes in English.
+    document.documentElement.lang = raw.lang === 'bn' ? 'bn' : 'en';
   } catch (e) { /* defaults are already in the markup */ }
   // The launch screen plays once per session; reloads skip it before paint.
   try {

@@ -105,7 +105,7 @@
   --radius-pill: 999px;
 
   /* Type */
-  --font-sans: 'Manrope', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Manrope', 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', 'Kalpurush', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fs-app-title: 22px;
   --fs-hero: 36px;
   --fs-ring: 28px;
@@ -197,6 +197,14 @@
 *,
 *::before,
 *::after { box-sizing: border-box; }
+
+/* Bangla: Bengali glyphs in Hind Siliguri, and taller line height so matras do not clip.
+   The html:root selector outranks the skin rules in skins.css. */
+html:root[lang='bn'] {
+  --font-sans: 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', 'Kalpurush', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --lh-body: 1.58;
+  --lh-tight: 1.25;
+}
 
 html {
   -webkit-text-size-adjust: 100%;

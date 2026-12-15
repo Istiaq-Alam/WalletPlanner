@@ -20,11 +20,12 @@ import {
   clearActiveUser,
 } from '../db-offline.js';
 import { toast, openSheet, icon, escapeHtml } from '../ui.js';
+import { t, currentLanguage } from '../i18n.js';
 
 const ITERATIONS = 100000;
 const enc = new TextEncoder();
-// hl=en keeps Google's own label in English, like the rest of the page.
-const GIS_SRC = 'https://accounts.google.com/gsi/client?hl=en';
+// hl follows the page language so Google's label matches the rest of the page.
+const gisSrc = () => `https://accounts.google.com/gsi/client?hl=${currentLanguage()}`;
 
 const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 const bytes = (text) => Uint8Array.from(text.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) || []);
@@ -64,7 +65,7 @@ async function api(path, payload, options = {}) {
     data = await response.json();
   } catch { /* empty body */ }
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Request failed (${response.status})`);
+    throw new Error(data?.error?.message || t('auth.requestFailed', { status: response.status }));
   }
   return data?.data || {};
 }
@@ -124,7 +125,7 @@ function loadGoogleScript() {
   if (!gisPromise) {
     gisPromise = new Promise((resolve) => {
       const script = document.createElement('script');
-      script.src = GIS_SRC;
+      script.src = gisSrc();
       script.async = true;
       script.defer = true;
       script.onload = () => resolve(Boolean(window.google?.accounts?.id));
@@ -159,13 +160,13 @@ export async function render(root) {
       <div class="auth-brand">
         <img class="auth-logo" src="/icons/logo-128.png" width="56" height="56" alt="" aria-hidden="true" />
         <h1 class="auth-title">WalletPlanner</h1>
-        <p class="auth-sub">Your ledger, only yours. Sign in to open it on this device.</p>
+        <p class="auth-sub">${t('auth.sub')}</p>
       </div>
 
       <div class="card auth-card">
-        <div class="segmented auth-tabs" role="tablist" aria-label="Sign in or create an account">
-          <button class="segment" type="button" role="tab" data-mode="signin">Sign in</button>
-          <button class="segment" type="button" role="tab" data-mode="signup">Create account</button>
+        <div class="segmented auth-tabs" role="tablist" aria-label="${t('auth.tabsAria')}">
+          <button class="segment" type="button" role="tab" data-mode="signin">${t('auth.signIn')}</button>
+          <button class="segment" type="button" role="tab" data-mode="signup">${t('auth.createAccount')}</button>
         </div>
 
         <p class="auth-note" data-auth-note hidden></p>
@@ -174,92 +175,92 @@ export async function render(root) {
         <section data-panel="form">
           <div class="auth-linked" data-google-linked hidden>
             <span class="auth-linked-dot" aria-hidden="true"></span>
-            <span>Connected with Google</span>
-            <button class="auth-link" type="button" data-google-clear>Use another email</button>
+            <span>${t('auth.connectedGoogle')}</span>
+            <button class="auth-link" type="button" data-google-clear>${t('auth.useAnotherEmail')}</button>
           </div>
 
           <form id="auth-form" novalidate>
             <div class="field" data-field="name">
-              <label class="label" for="auth-name">Name</label>
-              <input class="input" id="auth-name" name="name" type="text" autocomplete="name" placeholder="Your name" />
+              <label class="label" for="auth-name">${t('auth.name')}</label>
+              <input class="input" id="auth-name" name="name" type="text" autocomplete="name" placeholder="${t('auth.yourName')}" />
             </div>
             <div class="field">
-              <label class="label" for="auth-email">Email</label>
-              <input class="input" id="auth-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required />
+              <label class="label" for="auth-email">${t('auth.email')}</label>
+              <input class="input" id="auth-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="${t('auth.emailPlaceholder')}" required />
             </div>
             <div class="field">
-              <label class="label" for="auth-password">Password</label>
-              <input class="input" id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8" />
-              <p class="field-hint" data-password-hint>8 characters or more.</p>
+              <label class="label" for="auth-password">${t('auth.password')}</label>
+              <input class="input" id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="${t('auth.passwordPlaceholder')}" required minlength="8" />
+              <p class="field-hint" data-password-hint>${t('auth.passwordHintShort')}</p>
             </div>
             <p class="auth-error" id="auth-error" role="alert" hidden></p>
-            <button class="btn primary lg block" type="submit" data-submit>Sign in</button>
-            <button class="auth-link auth-link-center" type="button" data-forgot>Forgot password?</button>
+            <button class="btn primary lg block" type="submit" data-submit>${t('auth.signIn')}</button>
+            <button class="auth-link auth-link-center" type="button" data-forgot>${t('auth.forgotLink')}</button>
           </form>
 
-          <p class="auth-or" data-google-or hidden><span>or</span></p>
+          <p class="auth-or" data-google-or hidden><span>${t('auth.or')}</span></p>
           <div class="auth-google-slot" data-google-slot hidden></div>
         </section>
 
         <!-- Email code -->
         <section data-panel="otp" hidden>
-          <h2 class="auth-step-title">Check your email</h2>
-          <p class="auth-step-sub">We sent a 6-digit code to <strong data-otp-email></strong>. It works for 10 minutes.</p>
-          <div class="otp-grid" data-otp-grid role="group" aria-label="6-digit code">
+          <h2 class="auth-step-title">${t('auth.otpTitle')}</h2>
+          <p class="auth-step-sub">${t('auth.otpSub').replace('{email}', '<strong data-otp-email></strong>')}</p>
+          <div class="otp-grid" data-otp-grid role="group" aria-label="${t('auth.otpGridAria')}">
             ${[0, 1, 2, 3, 4, 5].map((index) => `
               <input class="otp-box" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1"
-                     aria-label="Digit ${index + 1}" data-otp-input="${index}" />`).join('')}
+                     aria-label="${t('auth.digitAria', { n: index + 1 })}" data-otp-input="${index}" />`).join('')}
           </div>
           <p class="auth-error" id="otp-error" role="alert" hidden></p>
-          <p class="auth-dev" data-otp-dev hidden>Dev mode: the code is printed in the server console.</p>
-          <button class="btn primary lg block" type="button" data-otp-submit>Verify code</button>
+          <p class="auth-dev" data-otp-dev hidden>${t('auth.otpDev')}</p>
+          <button class="btn primary lg block" type="button" data-otp-submit>${t('auth.verifyCode')}</button>
           <div class="auth-otp-links">
-            <button class="auth-link" type="button" data-resend>Send a new code</button>
+            <button class="auth-link" type="button" data-resend>${t('auth.sendNewCode')}</button>
             <span class="auth-dot" aria-hidden="true">·</span>
-            <button class="auth-link" type="button" data-change-email>Change email</button>
+            <button class="auth-link" type="button" data-change-email>${t('auth.changeEmail')}</button>
           </div>
-          <p class="auth-help">No code after a minute? Check spam, or write to <a data-support href="mailto:istiaq.dev@gmail.com">support</a>.</p>
+          <p class="auth-help">${t('auth.noCodeHelp').replace('{link}', `<a data-support href="mailto:istiaq.dev@gmail.com">${t('auth.support')}</a>`)}</p>
         </section>
 
         <!-- Forgot password -->
         <section data-panel="forgot" hidden>
-          <h2 class="auth-step-title">Reset your password</h2>
+          <h2 class="auth-step-title">${t('auth.resetTitle')}</h2>
           <form id="forgot-form" novalidate>
             <div data-forgot-step="ask">
-              <p class="auth-step-sub">Enter your email. We send a code to prove it is you.</p>
+              <p class="auth-step-sub">${t('auth.resetSub')}</p>
               <div class="field">
-                <label class="label" for="forgot-email">Email</label>
-                <input class="input" id="forgot-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required />
+                <label class="label" for="forgot-email">${t('auth.email')}</label>
+                <input class="input" id="forgot-email" type="email" inputmode="email" autocomplete="email" placeholder="${t('auth.emailPlaceholder')}" required />
               </div>
               <p class="auth-error" id="forgot-error" role="alert" hidden></p>
-              <button class="btn primary lg block" type="submit" data-forgot-send>Send code</button>
+              <button class="btn primary lg block" type="submit" data-forgot-send>${t('auth.sendCode')}</button>
             </div>
             <div data-forgot-step="reset" hidden>
-              <p class="auth-step-sub">We sent a code to <strong data-forgot-to></strong>.</p>
-              <div class="otp-grid" data-forgot-grid role="group" aria-label="6-digit code">
+              <p class="auth-step-sub">${t('auth.codeSentTo').replace('{email}', '<strong data-forgot-to></strong>')}</p>
+              <div class="otp-grid" data-forgot-grid role="group" aria-label="${t('auth.otpGridAria')}">
                 ${[0, 1, 2, 3, 4, 5].map((index) => `
                   <input class="otp-box" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1"
-                         aria-label="Digit ${index + 1}" data-forgot-input="${index}" />`).join('')}
+                         aria-label="${t('auth.digitAria', { n: index + 1 })}" data-forgot-input="${index}" />`).join('')}
               </div>
               <div class="field">
-                <label class="label" for="forgot-password">New password</label>
-                <input class="input" id="forgot-password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required />
+                <label class="label" for="forgot-password">${t('auth.newPassword')}</label>
+                <input class="input" id="forgot-password" type="password" autocomplete="new-password" placeholder="${t('auth.passwordPlaceholder')}" minlength="8" required />
               </div>
               <p class="auth-error" id="forgot-reset-error" role="alert" hidden></p>
-              <button class="btn primary lg block" type="submit" data-forgot-reset>Save new password</button>
-              <button class="auth-link auth-link-center" type="button" data-forgot-again>Send a new code</button>
+              <button class="btn primary lg block" type="submit" data-forgot-reset>${t('auth.saveNewPassword')}</button>
+              <button class="auth-link auth-link-center" type="button" data-forgot-again>${t('auth.sendNewCode')}</button>
             </div>
           </form>
-          <button class="auth-link auth-link-center" type="button" data-forgot-back>Back to sign in</button>
+          <button class="auth-link auth-link-center" type="button" data-forgot-back>${t('auth.backToSignIn')}</button>
         </section>
 
         <div class="auth-accounts" data-accounts hidden>
-          <p class="auth-divider"><span>Saved on this device</span></p>
+          <p class="auth-divider"><span>${t('auth.savedOnDevice')}</span></p>
           <div data-account-list></div>
         </div>
       </div>
 
-      <p class="auth-foot">Offline entries stay on this device until you sync. <a href="/help">How it works</a> · <a href="/info" target="_blank" rel="noopener">About &amp; install app</a></p>
+      <p class="auth-foot">${t('auth.offlineNote')} <a href="/help">${t('auth.howItWorks')}</a> · <a href="/info" target="_blank" rel="noopener">${t('auth.aboutInstall')}</a></p>
     </div>`;
 
   const $ = (selector) => root.querySelector(selector);
@@ -342,7 +343,7 @@ export async function render(root) {
     const resend = $('[data-resend]');
     const left = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
     resend.disabled = left > 0;
-    resend.textContent = left > 0 ? `Send a new code (${left}s)` : 'Send a new code';
+    resend.textContent = left > 0 ? t('auth.sendNewCodeCountdown', { seconds: left }) : t('auth.sendNewCode');
     if (left === 0 && resendTimer) {
       clearInterval(resendTimer);
       resendTimer = 0;
@@ -367,11 +368,11 @@ export async function render(root) {
       form.hidden = mode === 'unlock';
       accountBox.hidden = !getDeviceAccounts().length;
       nameField.hidden = mode !== 'signup';
-      submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+      submit.textContent = mode === 'signup' ? t('auth.createAccount') : t('auth.signIn');
       $('#auth-password').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
       $('[data-password-hint]').textContent = mode === 'signup'
-        ? '8 characters or more. We email a code to verify your address.'
-        : '8 characters or more. Your device keeps a local check so you can open it offline.';
+        ? t('auth.passwordHintSignup')
+        : t('auth.passwordHintSignin');
       $('[data-forgot]').hidden = mode !== 'signin';
       paintAccounts();
     } else {
@@ -441,7 +442,7 @@ export async function render(root) {
     loadGoogleScript().then((ready) => {
       if (!ready) {
         googleSlots.forEach((slot) => {
-          slot.innerHTML = '<p class="auth-google-failed">Google sign-in did not load. Use your email below, or reload the page.</p>';
+          slot.innerHTML = `<p class="auth-google-failed">${escapeHtml(t('auth.googleDidNotLoad'))}</p>`;
         });
         setGoogleVisible(true);
         return;
@@ -464,8 +465,8 @@ export async function render(root) {
           text: 'continue_with',
           shape: 'pill',
           logo_alignment: 'left',
-          // The page is in English, so keep Google's label in English too.
-          locale: 'en',
+          // Match Google's label to the page language.
+          locale: currentLanguage(),
           width: Math.max(200, Math.min(400, Math.round(slot.clientWidth) || 320)),
         });
       });
@@ -495,7 +496,7 @@ export async function render(root) {
       await commitSession(data, '');
       await afterSignIn();
     } catch (failure) {
-      showError(error, failure.message || 'Google sign-in failed.');
+      showError(error, failure.message || t('auth.googleFailed'));
     }
   }
 
@@ -533,11 +534,11 @@ export async function render(root) {
 
   async function submitOtp() {
     const code = boxesValue(otpInputs);
-    if (code.length !== 6) return showError(otpError, 'Enter all 6 digits.');
+    if (code.length !== 6) return showError(otpError, t('auth.enterAllDigits'));
     hideErrors();
     const button = $('[data-otp-submit]');
     button.disabled = true;
-    button.textContent = 'Checking…';
+    button.textContent = t('auth.checking');
     try {
       const data = await api('/api/auth/verify-otp', {
         email: pending.email,
@@ -547,12 +548,12 @@ export async function render(root) {
       await commitSession(data, pending.password);
       await afterSignIn();
     } catch (failure) {
-      showError(otpError, failure.message || 'That code did not work.');
+      showError(otpError, failure.message || t('auth.otpInvalid'));
       clearBoxes(otpInputs);
       otpInputs[0].focus();
     } finally {
       button.disabled = false;
-      button.textContent = 'Verify code';
+      button.textContent = t('auth.verifyCode');
     }
   }
 
@@ -564,21 +565,21 @@ export async function render(root) {
       const data = await api('/api/auth/resend-otp', { email: pending.email, purpose: pending.purpose });
       $('[data-otp-dev]').hidden = !data.dev_fallback;
       startResend(data.retry_after);
-      toast('A new code is on its way.');
+      toast(t('auth.resendToast'));
     } catch (failure) {
-      showError(otpError, failure.message || 'Could not send a new code.');
+      showError(otpError, failure.message || t('auth.resendFailed'));
       startResend(30);
     }
   });
 
   async function sendForgotCode(email) {
     const target = String(email || $('#forgot-email').value || '').trim().toLowerCase();
-    if (!target) return showError($('#forgot-error'), 'Enter your email.');
+    if (!target) return showError($('#forgot-error'), t('auth.enterEmail'));
     forgotEmail = target;
     hideErrors();
     const button = $('[data-forgot-send]');
     button.disabled = true;
-    button.textContent = 'Sending…';
+    button.textContent = t('auth.sending');
     try {
       await api('/api/auth/forgot-password', { email: target });
       $('[data-forgot-to]').textContent = target;
@@ -586,33 +587,33 @@ export async function render(root) {
       $('[data-forgot-step="reset"]').hidden = false;
       clearBoxes(forgotInputs);
       forgotInputs[0].focus();
-      toast('If that email has an account, a code is on its way.');
+      toast(t('auth.forgotToast'));
     } catch (failure) {
-      showError($('#forgot-error'), failure.message || 'Could not send a code.');
+      showError($('#forgot-error'), failure.message || t('auth.sendCodeFailed'));
     } finally {
       button.disabled = false;
-      button.textContent = 'Send code';
+      button.textContent = t('auth.sendCode');
     }
   }
 
   async function resetPassword() {
     const code = boxesValue(forgotInputs);
     const password = $('#forgot-password').value;
-    if (code.length !== 6) return showError($('#forgot-reset-error'), 'Enter all 6 digits.');
-    if (password.length < 8) return showError($('#forgot-reset-error'), 'Use at least 8 characters.');
+    if (code.length !== 6) return showError($('#forgot-reset-error'), t('auth.enterAllDigits'));
+    if (password.length < 8) return showError($('#forgot-reset-error'), t('auth.minPassword'));
     hideErrors();
     const button = $('[data-forgot-reset]');
     button.disabled = true;
-    button.textContent = 'Saving…';
+    button.textContent = t('auth.saving');
     try {
       const data = await api('/api/auth/reset-password', { email: forgotEmail, code, password });
       await commitSession(data, password);
       await afterSignIn();
     } catch (failure) {
-      showError($('#forgot-reset-error'), failure.message || 'That code did not work.');
+      showError($('#forgot-reset-error'), failure.message || t('auth.otpInvalid'));
     } finally {
       button.disabled = false;
-      button.textContent = 'Save new password';
+      button.textContent = t('auth.saveNewPassword');
     }
   }
 
@@ -629,17 +630,17 @@ export async function render(root) {
     const name = $('#auth-name').value.trim();
 
     if (mode === 'signup') {
-      if (name.length < 2) return showError(error, 'Enter your name.');
-      if (!email) return showError(error, 'Enter your email.');
-      if (password.length < 8) return showError(error, 'Use at least 8 characters.');
+      if (name.length < 2) return showError(error, t('auth.enterName'));
+      if (!email) return showError(error, t('auth.enterEmail'));
+      if (password.length < 8) return showError(error, t('auth.minPassword'));
       pending.password = password;
     } else {
-      if (!email || !password) return showError(error, 'Email and password are required.');
-      if (password.length < 8) return showError(error, 'Use at least 8 characters.');
+      if (!email || !password) return showError(error, t('auth.emailPasswordRequired'));
+      if (password.length < 8) return showError(error, t('auth.minPassword'));
     }
 
     submit.disabled = true;
-    submit.textContent = mode === 'signup' ? 'Creating account…' : 'Signing in…';
+    submit.textContent = mode === 'signup' ? t('auth.creatingAccount') : t('auth.signingIn');
     error.hidden = true;
     setNote('');
 
@@ -662,14 +663,14 @@ export async function render(root) {
       const saved = getDeviceAccounts().find((entry) => (entry.email || '').toLowerCase() === email);
       if (mode === 'signin' && saved && await checkPassword(saved, password)) {
         await useAccount(saved.id);
-        toast('Offline. Opened your saved copy.');
+        toast(t('auth.offlineOpened'));
         await afterSignIn(saved);
         return;
       }
-      showError(error, failure.message || 'Could not sign in.');
+      showError(error, failure.message || t('auth.couldNotSignIn'));
     } finally {
       submit.disabled = false;
-      submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+      submit.textContent = mode === 'signup' ? t('auth.createAccount') : t('auth.signIn');
     }
   });
 
@@ -694,8 +695,8 @@ export async function render(root) {
     $('#auth-email').value = account.email || '';
     $('#auth-password').value = '';
     setNote(account.verifier
-      ? 'Your session ended. Enter your password to sign in again.'
-      : 'Your session ended. Use the Google button to sign in again.');
+      ? t('auth.sessionEndedPassword')
+      : t('auth.sessionEndedGoogle'));
     ($('#auth-password')).focus();
   }
 
@@ -705,8 +706,8 @@ export async function render(root) {
   if (expired && navigator.onLine) {
     $('#auth-email').value = expired.email || '';
     setNote(expired.verifier
-      ? 'Your session ended. Enter your password to sign in again.'
-      : 'Your session ended. Use the Google button to sign in again.');
+      ? t('auth.sessionEndedPassword')
+      : t('auth.sessionEndedGoogle'));
   }
 
   // Config drives the Google button; the screens work without it.
@@ -736,13 +737,13 @@ export function openAccountSheet() {
   const active = getActiveUserId();
 
   openSheet({
-    title: 'Your account',
+    title: t('auth.sheetTitle'),
     render: (close) => {
       const current = accounts.find((entry) => entry.id === active);
       return `
         <div class="sheet-head">
-          <h2 class="sheet-title">Your account</h2>
-          <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+          <h2 class="sheet-title">${t('auth.sheetTitle')}</h2>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
         </div>
         <div class="sheet-body sheet-body-tight">
         <div class="account-head">
@@ -750,13 +751,13 @@ export function openAccountSheet() {
             ? `<img class="account-avatar account-avatar-photo" src="${escapeHtml(current.avatar)}" alt="" referrerpolicy="no-referrer">`
             : `<span class="account-avatar" aria-hidden="true">${escapeHtml(((current?.name || current?.email) || '?').trim().charAt(0).toUpperCase())}</span>`}
           <div>
-            <p class="account-name">${escapeHtml(current?.name || 'Signed out')}</p>
-            <p class="account-mail">${escapeHtml(current?.email || '')}${current?.role === 'admin' ? ' · Admin' : ''}</p>
+            <p class="account-name">${escapeHtml(current?.name || t('auth.signedOut'))}</p>
+            <p class="account-mail">${escapeHtml(current?.email || '')}${current?.role === 'admin' ? ` · ${t('auth.adminBadge')}` : ''}</p>
           </div>
         </div>
 
         ${accounts.length > 1 ? `
-          <p class="sheet-label">Switch account</p>
+          <p class="sheet-label">${t('auth.switchAccount')}</p>
           ${accounts.filter((entry) => entry.id !== active).map((entry) => `
             <button class="row-btn pressable" type="button" data-switch="${escapeHtml(entry.id)}">
               <span class="row-btn-main"><strong>${escapeHtml(entry.name || entry.email)}</strong><small>${escapeHtml(entry.email || '')}</small></span>
@@ -764,17 +765,17 @@ export function openAccountSheet() {
             </button>`).join('')}` : ''}
 
         <a class="row-btn pressable" href="/auth" data-add-account>
-          <span class="row-btn-main"><strong>Add another account</strong><small>Separate ledger, same device</small></span>
+          <span class="row-btn-main"><strong>${t('auth.addAccount')}</strong><small>${t('auth.addAccountSub')}</small></span>
           ${icon('plus', 18)}
         </a>
         ${current?.role === 'admin' ? `
           <a class="row-btn pressable" href="/admin" data-full-reload>
-            <span class="row-btn-main"><strong>Admin console</strong><small>Users, roles and usage</small></span>
+            <span class="row-btn-main"><strong>${t('auth.adminConsole')}</strong><small>${t('auth.adminConsoleSub')}</small></span>
             ${icon('grid', 18)}
           </a>` : ''}
 
         <button class="row-btn pressable danger" type="button" data-signout>
-          <span class="row-btn-main"><strong>Sign out</strong><small>Entry data stays on this device</small></span>
+          <span class="row-btn-main"><strong>${t('auth.signOut')}</strong><small>${t('auth.signOutSub')}</small></span>
         </button>
         </div>`;
     },

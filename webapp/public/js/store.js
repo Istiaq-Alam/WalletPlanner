@@ -6,7 +6,7 @@
  */
 
 import { getAll, getSettings } from './db-offline.js';
-import { monthBounds, sumBy } from './ui.js';
+import { monthBounds, sumBy, walletCurrency } from './ui.js';
 
 export function live(rows) {
   return (rows || []).filter((row) => !row.deleted_at);
@@ -75,15 +75,17 @@ export function totals(transactions) {
   };
 }
 
-/** Balance = opening balances + income - expenses, across every wallet. */
+/** Balance = opening balances + income - expenses, per wallet, with the wallet currency. */
 export function walletBalances(data) {
+  const base = data.settings.currency;
   const byWallet = new Map(data.wallets.map((wallet) => [wallet.id, {
     wallet,
+    currency: walletCurrency(wallet),
     opening: Number(wallet.opening_balance_minor) || 0,
     income: 0,
     expense: 0,
   }]));
-  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, opening: 0, income: 0, expense: 0 };
+  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, opening: 0, income: 0, expense: 0 };
   for (const tx of data.transactions) {
     const bucket = byWallet.get(tx.wallet_id) || unassigned;
     if (tx.type === 'income') bucket.income += Number(tx.amount_minor) || 0;
@@ -91,11 +93,18 @@ export function walletBalances(data) {
   }
   const rows = [...byWallet.values()];
   if (unassigned.income || unassigned.expense) rows.push(unassigned);
-  return rows.map((row) => ({ ...row, balance: row.opening + row.income - row.expense }));
+  return rows.map((row) => ({
+    ...row,
+    balance: row.opening + row.income - row.expense,
+    inBaseCurrency: row.currency === base,
+  }));
 }
 
+/** Total sums only wallets that hold the base currency. */
 export function totalBalance(data) {
-  return walletBalances(data).reduce((sum, row) => sum + row.balance, 0);
+  return walletBalances(data)
+    .filter((row) => row.inBaseCurrency)
+    .reduce((sum, row) => sum + row.balance, 0);
 }
 
 export function findOverallBudget(data, year, month) {

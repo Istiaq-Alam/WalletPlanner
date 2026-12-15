@@ -7,6 +7,7 @@ import {
   escapeHtml, fmtMoney, fmtDate, fmtDayLabel, icon, openSheet, closeSheet, toast, sumBy,
 } from '../ui.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
+import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 
 const state = {
   query: '',
@@ -31,23 +32,27 @@ export async function render(root) {
   root.innerHTML = `
     <div class="page-head">
       <div class="page-head-main">
-        <h1 class="page-title">Activity</h1>
-        <p class="page-sub">${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'} · ${fmtMoney(income)} in · ${fmtMoney(expense)} out</p>
+        <h1 class="page-title">${t('transactions.title')}</h1>
+        <p class="page-sub">${escapeHtml(t('transactions.summary', {
+          count: `${localizeDigits(filtered.length)} ${t(filtered.length === 1 ? 'common.entry' : 'common.entries')}`,
+          income: fmtMoney(income),
+          expense: fmtMoney(expense),
+        }))}</p>
       </div>
-      <button class="btn primary" type="button" data-add>${icon('plus', 18)} Add</button>
+      <button class="btn primary" type="button" data-add>${icon('plus', 18)} ${t('transactions.add')}</button>
     </div>
 
     <div class="search-wrap">
       ${icon('search', 18)}
-      <input class="input" type="search" id="tx-search" placeholder="Search titles and notes"
-        value="${escapeHtml(state.query)}" aria-label="Search transactions" autocomplete="off" />
+      <input class="input" type="search" id="tx-search" placeholder="${t('transactions.searchPlaceholder')}"
+        value="${escapeHtml(state.query)}" aria-label="${t('transactions.searchAria')}" autocomplete="off" />
     </div>
 
-    <div class="chips" role="group" aria-label="Filter by type">
-      ${[['all', 'All'], ['expense', 'Expenses'], ['income', 'Income']].map(([value, label]) => `
+    <div class="chips" role="group" aria-label="${t('transactions.filterByType')}">
+      ${[['all', t('transactions.all')], ['expense', t('transactions.expenses')], ['income', t('dashboard.income')]].map(([value, label]) => `
         <button class="chip" type="button" data-type="${value}" aria-pressed="${state.type === value}">${label}</button>`).join('')}
       <button class="chip" type="button" data-filters aria-pressed="${activeFilters > 0}">
-        ${icon('filter', 16)} Filters${activeFilters ? ` (${activeFilters})` : ''}
+        ${icon('filter', 16)} ${t('transactions.filters')}${activeFilters ? ` (${localizeDigits(activeFilters)})` : ''}
       </button>
     </div>
 
@@ -94,13 +99,11 @@ export async function render(root) {
   function emptyState(noData) {
     return `<div class="empty">
       <div class="empty-icon">${icon(noData ? 'inbox' : 'search', 24)}</div>
-      <h3>${noData ? 'No transactions yet' : 'No matches'}</h3>
-      <p>${noData
-        ? 'Add an expense or income entry and it appears here, newest first.'
-        : 'Try a shorter search, another wallet, or clear the filters.'}</p>
+      <h3>${noData ? t('transactions.noTransactions') : t('transactions.noMatches')}</h3>
+      <p>${noData ? t('transactions.noTransactionsSub') : t('transactions.noMatchesSub')}</p>
       ${noData
-        ? '<button class="btn primary" type="button" data-add>Add an expense</button>'
-        : '<button class="btn" type="button" data-clear>Clear filters</button>'}
+        ? `<button class="btn primary" type="button" data-add>${t('transactions.addExpense')}</button>`
+        : `<button class="btn" type="button" data-clear>${t('transactions.clearFilters')}</button>`}
     </div>`;
   }
 
@@ -138,10 +141,10 @@ export async function render(root) {
     const category = categories.get(tx.category_id);
     const wallet = wallets.get(tx.wallet_id);
     const color = category?.color_hex || '#7b857f';
-    const categoryName = category?.name || 'Uncategorised';
+    const categoryName = category ? translateCategoryName(category) : t('transactions.uncategorised');
     // The title already shows the category when there is no note, so the meta
     // line keeps only the wallet then.
-    const meta = [tx.note ? categoryName : null, wallet?.name].filter(Boolean).join(' · ');
+    const meta = [tx.note ? categoryName : null, wallet ? translateWalletName(wallet) : null].filter(Boolean).join(' · ');
     return `
       <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
         <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
@@ -175,39 +178,39 @@ function filterRows(rows, filters) {
 function openFilters(data, root) {
   const draft = { ...state };
   openSheet({
-    title: 'Filter activity',
+    title: t('transactions.filterTitle'),
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">Filter activity</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      <div class="sheet-head"><h2 class="sheet-title">${t('transactions.filterTitle')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <div class="field">
-          <label class="label" for="f-wallet">Wallet</label>
+          <label class="label" for="f-wallet">${t('transactions.wallet')}</label>
           <select class="select" id="f-wallet">
-            <option value="all">All wallets</option>
-            ${data.wallets.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${draft.wallet === wallet.id ? 'selected' : ''}>${escapeHtml(wallet.name)}</option>`).join('')}
+            <option value="all">${t('transactions.allWallets')}</option>
+            ${data.wallets.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${draft.wallet === wallet.id ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))}</option>`).join('')}
           </select>
         </div>
         <div class="field">
-          <label class="label" for="f-category">Category</label>
+          <label class="label" for="f-category">${t('transactions.category')}</label>
           <select class="select" id="f-category">
-            <option value="all">All categories</option>
-            ${data.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${draft.category === category.id ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('')}
+            <option value="all">${t('transactions.allCategories')}</option>
+            ${data.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${draft.category === category.id ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('')}
           </select>
         </div>
         <div class="form-row">
           <div class="field">
-            <label class="label" for="f-from">From</label>
+            <label class="label" for="f-from">${t('transactions.from')}</label>
             <input class="input" id="f-from" type="date" value="${escapeHtml(draft.from)}" />
           </div>
           <div class="field">
-            <label class="label" for="f-to">To</label>
+            <label class="label" for="f-to">${t('transactions.to')}</label>
             <input class="input" id="f-to" type="date" value="${escapeHtml(draft.to)}" />
           </div>
         </div>
         <div class="sheet-actions">
-          <button class="btn" type="button" data-act="reset">Reset</button>
-          <button class="btn primary" type="button" data-act="apply">Apply filters</button>
+          <button class="btn" type="button" data-act="reset">${t('transactions.reset')}</button>
+          <button class="btn primary" type="button" data-act="apply">${t('transactions.applyFilters')}</button>
         </div>
       </div>`,
     mount: (sheet, close) => {
@@ -216,7 +219,7 @@ function openFilters(data, root) {
         const from = sheet.querySelector('#f-from').value;
         const to = sheet.querySelector('#f-to').value;
         if (from && to && from > to) {
-          toast('The start date is after the end date.', 'error');
+          toast(t('transactions.dateOrderError'), 'error');
           return;
         }
         state.wallet = sheet.querySelector('#f-wallet').value;

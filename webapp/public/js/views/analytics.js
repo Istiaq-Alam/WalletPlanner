@@ -10,13 +10,9 @@ import {
   sumBy,
 } from '../ui.js';
 import { animateMoneyIn, animateRings, staggerIn } from '../animate.js';
+import { t, localizeDigits, translateCategoryName } from '../i18n.js';
 
-const PERIODS = [
-  { id: 'month', label: 'This month' },
-  { id: 'last', label: 'Last month' },
-  { id: 'quarter', label: '3 months' },
-  { id: 'year', label: 'This year' },
-];
+const PERIODS = ['month', 'last', 'quarter', 'year'];
 
 const CHART_W = 300;
 const CHART_H = 160;
@@ -46,25 +42,25 @@ export async function render(root) {
   root.innerHTML = `
     <section class="hero hero-compact" aria-labelledby="insight-balance">
       <div class="hero-top">
-        <p class="hero-label" id="insight-balance">Your balance</p>
+        <p class="hero-label" id="insight-balance">${t('dashboard.yourBalance')}</p>
         <span class="month-pill month-pill-static">${icon('calendar', 14)}<span>${escapeHtml(fmtMonth(now.year, now.month))}</span></span>
       </div>
       <p class="hero-amount hero-amount-sm"><span data-money-minor="${balance}">${escapeHtml(fmtMoney(balance))}</span></p>
     </section>
 
-    <div class="chips chips-periods" role="group" aria-label="Choose period">
-      ${PERIODS.map((item) => `<button class="chip pressable" type="button" data-period="${item.id}" aria-pressed="${period === item.id}">${item.label}</button>`).join('')}
+    <div class="chips chips-periods" role="group" aria-label="${t('analytics.choosePeriod')}">
+      ${PERIODS.map((id) => `<button class="chip pressable" type="button" data-period="${id}" aria-pressed="${period === id}">${t(`analytics.periods.${id}`)}</button>`).join('')}
     </div>
 
     <div class="stat-grid">
       <div class="card stat">
         <span class="stat-icon stat-icon-income">${icon('arrowDown', 16)}</span>
-        <p class="stat-label">Total Income</p>
+        <p class="stat-label">${t('analytics.totalIncome')}</p>
         <p class="stat-value income" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
       </div>
       <div class="card stat">
         <span class="stat-icon stat-icon-expense">${icon('arrowUp', 16)}</span>
-        <p class="stat-label">Total Expense</p>
+        <p class="stat-label">${t('analytics.totalExpense')}</p>
         <p class="stat-value expense" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
       </div>
     </div>
@@ -72,36 +68,36 @@ export async function render(root) {
     ${rows.length ? `
       <section class="card chart-card" aria-labelledby="trend-title">
         <div class="chart-head">
-          <p class="card-title" id="trend-title">Trend</p>
-          <div class="segmented-pill" role="group" aria-label="Series">
-            <button class="seg ${series === 'income' ? 'is-on seg-income' : ''}" type="button" data-series="income" aria-pressed="${series === 'income'}">Income</button>
-            <button class="seg ${series === 'expense' ? 'is-on seg-expense' : ''}" type="button" data-series="expense" aria-pressed="${series === 'expense'}">Expense</button>
+          <p class="card-title" id="trend-title">${t('analytics.trend')}</p>
+          <div class="segmented-pill" role="group" aria-label="${t('analytics.series')}">
+            <button class="seg ${series === 'income' ? 'is-on seg-income' : ''}" type="button" data-series="income" aria-pressed="${series === 'income'}">${t('dashboard.income')}</button>
+            <button class="seg ${series === 'expense' ? 'is-on seg-expense' : ''}" type="button" data-series="expense" aria-pressed="${series === 'expense'}">${t('dashboard.expense')}</button>
           </div>
         </div>
         <div class="spline" data-spline></div>
       </section>
 
       <section class="card chart-card">
-        <p class="card-title">Category breakdown</p>
+        <p class="card-title">${t('analytics.categoryBreakdown')}</p>
         ${stats.expense > 0 ? `
           <div class="donut-wrap">
             ${donutChart(split.slice(0, 6).map((row) => ({ value: row.value, color: row.category.color_hex })), {
-              centerLabel: 'Spent', centerValue: fmtMoney(stats.expense, { compact: true }),
+              centerLabel: t('common.spent'), centerValue: fmtMoney(stats.expense, { compact: true }),
             })}
             <div class="legend">
               ${split.slice(0, 6).map((row) => `
                 <div class="legend-row">
                   <span class="legend-dot" style="background:${escapeHtml(row.category.color_hex)}"></span>
-                  <span class="legend-name">${escapeHtml(row.category.name)}</span>
-                  <span class="legend-value">${fmtMoney(row.value)} · ${Math.round((row.value / stats.expense) * 100)}%</span>
+                  <span class="legend-name">${escapeHtml(translateCategoryName(row.category))}</span>
+                  <span class="legend-value">${escapeHtml(fmtMoney(row.value))} · ${escapeHtml(localizeDigits(Math.round((row.value / stats.expense) * 100)))}%</span>
                 </div>`).join('')}
             </div>
           </div>
-          ${split.length > 6 ? `<p class="field-hint">Top 6 categories shown. ${split.length - 6} more account for ${fmtMoney(sumBy(split.slice(6), (row) => row.value))}.</p>` : ''}
-        ` : `<div class="empty"><div class="empty-icon">${icon('chart', 24)}</div><h3>No spending here</h3><p>Income came in but nothing went out in this period.</p></div>`}
+          ${split.length > 6 ? `<p class="field-hint">${escapeHtml(t('analytics.topSix', { more: split.length - 6, amount: fmtMoney(sumBy(split.slice(6), (row) => row.value)) }))}</p>` : ''}
+        ` : `<div class="empty"><div class="empty-icon">${icon('chart', 24)}</div><h3>${t('analytics.noSpending')}</h3><p>${t('analytics.noSpendingSub')}</p></div>`}
       </section>
 
-      <div class="section-head"><h2 class="section-title">What stands out</h2></div>
+      <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2></div>
       <div class="stack-sm insight-list">
         ${insights({ stats, previousStats, split, days, saved }).map((text) => `
           <div class="card insight-row">
@@ -112,9 +108,9 @@ export async function render(root) {
     ` : `
       <div class="empty">
         <div class="empty-icon">${icon('chart', 24)}</div>
-        <h3>Nothing to chart yet</h3>
-        <p>${escapeHtml(range.label)} has no entries. Add a transaction or switch the period.</p>
-        <a class="btn primary" href="/transactions" data-route="/transactions">Go to activity</a>
+        <h3>${t('analytics.nothingToChart')}</h3>
+        <p>${escapeHtml(t('analytics.nothingToChartSub', { range: range.label }))}</p>
+        <a class="btn primary" href="/transactions" data-route="/transactions">${t('analytics.goToActivity')}</a>
       </div>`}`;
 
   staggerIn(root, ':scope > *', 60);
@@ -171,7 +167,7 @@ function paintChart(root) {
   const labelEvery = Math.max(1, Math.ceil(points.length / 5));
 
   host.innerHTML = `
-    <div class="spline-plot" tabindex="0" role="application" aria-label="${series === 'income' ? 'Income' : 'Spending'} by day. Drag or use arrow keys to inspect.">
+    <div class="spline-plot" tabindex="0" role="application" aria-label="${escapeHtml(t('analytics.chartAria', { series: series === 'income' ? t('dashboard.income') : t('analytics.spending') }))}">
       <div class="spline-yaxis">${ticks.map((tick) => `<span>${escapeHtml(fmtMoney(tick, { compact: true }))}</span>`).join('')}</div>
       <div class="spline-area">
         <svg class="spline-svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" aria-hidden="true">
@@ -283,7 +279,7 @@ function niceMax(value) {
 }
 
 function dayNumber(ms) {
-  return String(new Date(ms).getDate());
+  return localizeDigits(String(new Date(ms).getDate()));
 }
 
 /** Catmull-Rom through the points, converted to cubic Bezier segments. */
@@ -311,12 +307,12 @@ function periodRange(id, previous = false) {
   if (id === 'month') {
     const target = previous ? shiftMonthBy(thisMonth, -1) : thisMonth;
     const bounds = monthBounds(target.year, target.month);
-    return { ...bounds, label: previous ? 'Previous month' : fmtMonth(target.year, target.month) };
+    return { ...bounds, label: previous ? t('analytics.previousMonth') : fmtMonth(target.year, target.month) };
   }
   if (id === 'last') {
     const target = previous ? shiftMonthBy(thisMonth, -2) : shiftMonthBy(thisMonth, -1);
     const bounds = monthBounds(target.year, target.month);
-    return { ...bounds, label: previous ? 'Two months ago' : fmtMonth(target.year, target.month) };
+    return { ...bounds, label: previous ? t('analytics.twoMonthsAgo') : fmtMonth(target.year, target.month) };
   }
   if (id === 'quarter') {
     const endMonth = previous ? -1 : 0;
@@ -325,14 +321,14 @@ function periodRange(id, previous = false) {
     return {
       start: startDate.getTime(),
       end: endDate.getTime(),
-      label: previous ? 'Previous 3 months' : 'Last 3 months',
+      label: previous ? t('analytics.previous3Months') : t('analytics.last3Months'),
     };
   }
   const targetYear = previous ? now.getFullYear() - 1 : now.getFullYear();
   return {
     start: new Date(targetYear, 0, 1).getTime(),
     end: new Date(targetYear, 11, 31, 23, 59, 59, 999).getTime(),
-    label: String(targetYear),
+    label: localizeDigits(String(targetYear)),
   };
 }
 
@@ -345,23 +341,27 @@ function insights({ stats, previousStats, split, days, saved }) {
   const out = [];
   if (split.length && stats.expense > 0) {
     const top = split[0];
-    out.push(`<strong>${escapeHtml(top.category.name)}</strong> takes the largest share: ${fmtMoney(top.value)}, or ${Math.round((top.value / stats.expense) * 100)}% of spending.`);
+    out.push(t('analytics.topShare', {
+      name: escapeHtml(translateCategoryName(top.category)),
+      amount: fmtMoney(top.value),
+      percent: Math.round((top.value / stats.expense) * 100),
+    }));
   }
   if (previousStats.expense > 0) {
     const change = ((stats.expense - previousStats.expense) / previousStats.expense) * 100;
     out.push(comparisonLine(change));
   }
-  out.push(`You spend about <strong>${fmtMoney(Math.round(stats.expense / days))}</strong> a day across this period.`);
+  out.push(t('analytics.dailyAvg', { amount: fmtMoney(Math.round(stats.expense / days)) }));
   if (saved >= 0 && stats.income > 0) {
-    out.push(`Income covered spending with <strong>${fmtMoney(saved)}</strong> left over.`);
+    out.push(t('analytics.covered', { amount: fmtMoney(saved) }));
   } else if (saved < 0) {
-    out.push(`Spending passed income by <strong>${fmtMoney(-saved)}</strong>. Check the caps in Budgets.`);
+    out.push(t('analytics.passed', { amount: fmtMoney(-saved) }));
   }
   return out.slice(0, 3);
 }
 
 function comparisonLine(change) {
-  if (!Number.isFinite(change) || Math.abs(change) < 3) return 'Spending is level with the previous period.';
-  if (change > 0) return `Spending is up <strong>${Math.round(change)}%</strong> on the period before.`;
-  return `Spending is down <strong>${Math.round(Math.abs(change))}%</strong> on the period before.`;
+  if (!Number.isFinite(change) || Math.abs(change) < 3) return t('analytics.level');
+  if (change > 0) return t('analytics.up', { percent: Math.round(change) });
+  return t('analytics.down', { percent: Math.round(Math.abs(change)) });
 }

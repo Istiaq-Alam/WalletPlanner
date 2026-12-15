@@ -8,6 +8,7 @@ import {
   currentMonth, shiftMonth, parseAmountToMinor, currencySymbol, currencyInfo,
 } from '../ui.js';
 import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import { t, localizeDigits, dateLocale, translateCategoryName } from '../i18n.js';
 import { animateRings, animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 
 let month = currentMonth();
@@ -45,12 +46,12 @@ export async function render(root) {
 
     <section class="card ring-card" aria-labelledby="ring-title">
       <div class="ring-card-head">
-        <div class="month-pill month-pill-light" role="group" aria-label="Change month">
-          <button type="button" data-month="-1" aria-label="Previous month">${icon('arrowLeft', 14)}</button>
+        <div class="month-pill month-pill-light" role="group" aria-label="${t('dashboard.changeMonth')}">
+          <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
           <span id="ring-title">${escapeHtml(monthLabel)}</span>
-          <button type="button" data-month="1" aria-label="Next month" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
+          <button type="button" data-month="1" aria-label="${t('dashboard.nextMonth')}" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
         </div>
-        <button class="icon-btn icon-btn-mint pressable" type="button" data-edit-overall aria-label="Edit month budget">${icon('edit', 16)}</button>
+        <button class="icon-btn icon-btn-mint pressable" type="button" data-edit-overall aria-label="${t('budgets.editMonthBudget')}">${icon('edit', 16)}</button>
       </div>
 
       <div class="ring-wrap">
@@ -62,34 +63,34 @@ export async function render(root) {
           label: `
             <span class="ring-icon">${icon('wallet', 26)}</span>
             <span class="ring-amount tnum" data-money-minor="${overallRow ? remaining : monthSpent}">${escapeHtml(fmtMoney(overallRow ? remaining : monthSpent))}</span>
-            <span class="ring-sub">${overallRow ? (overall.over ? 'Over budget' : 'Left to spend') : 'Spent · no cap set'}</span>`,
+            <span class="ring-sub">${overallRow ? (overall.over ? t('budgets.overBudget') : t('budgets.leftToSpend')) : t('budgets.spentNoCap')}</span>`,
         })}
       </div>
 
       <div class="ring-footer">
         <div>
-          <p class="ring-foot-label">Spent</p>
+          <p class="ring-foot-label">${t('budgets.spent')}</p>
           <p class="ring-foot-value text-expense tnum">${escapeHtml(fmtMoney(monthSpent))}</p>
         </div>
         <div class="ring-foot-right">
-          <p class="ring-foot-label">Monthly</p>
+          <p class="ring-foot-label">${t('budgets.monthly')}</p>
           <p class="ring-foot-value tnum">${escapeHtml(overallRow ? fmtMoney(overall.amount) : '—')}</p>
         </div>
       </div>
 
       ${overallRow ? `
-        <p class="ring-meta">${Math.round(overall.percent)}% used${overallRow.is_every_month ? ' · repeats every month' : ''}${overall.over ? ` · <span class="over">over by ${escapeHtml(fmtMoney(-overall.remaining))}</span>` : ''}</p>
-        <button class="btn ghost block" type="button" data-delete-overall>Remove month budget</button>
+        <p class="ring-meta">${escapeHtml(t('budgets.usedPercent', { percent: Math.round(overall.percent) }))}${overallRow.is_every_month ? t('budgets.repeats') : ''}${overall.over ? t('budgets.overBySpan', { amount: fmtMoney(-overall.remaining) }) : ''}</p>
+        <button class="btn ghost block" type="button" data-delete-overall>${t('budgets.removeMonthBudget')}</button>
       ` : `
-        <button class="btn mint block" type="button" data-edit-overall>${icon('plus', 16)} Set month budget</button>
+        <button class="btn mint block" type="button" data-edit-overall>${icon('plus', 16)} ${t('budgets.setMonthBudget')}</button>
       `}
     </section>
 
     <div class="section-head">
-      <h2 class="section-title">Categories</h2>
+      <h2 class="section-title">${t('budgets.categories')}</h2>
       <button class="split-pill pressable" type="button" data-add-category ${availableCount ? '' : 'disabled'}>
         <span class="split-plus">${icon('plus', 16)}</span>
-        <span class="split-label">Add New</span>
+        <span class="split-label">${t('budgets.addNew')}</span>
       </button>
     </div>
 
@@ -101,12 +102,12 @@ export async function render(root) {
       )).join('') : `
         <div class="empty">
           <div class="empty-icon">${icon('budget', 24)}</div>
-          <h3>No expense categories yet</h3>
-          <p>Add a category in Settings, then cap it here.</p>
+          <h3>${t('budgets.noExpenseCategories')}</h3>
+          <p>${t('budgets.noExpenseCategoriesSub')}</p>
         </div>`}
     </div>
 
-    <p class="card-foot-note">Safe to spend takes your wallet balance (or the month cap when that is lower), divides it by the days left in the month, and updates after every entry. Income you add raises the balance.</p>`;
+    <p class="card-foot-note">${t('budgets.footNote')}</p>`;
 
   staggerIn(root, '.category-list > *', 50);
   animateRings(root);
@@ -132,7 +133,7 @@ function wire(root, ctx) {
     if (!overallRow) return;
     await softDeleteRow('budgets', overallRow.id);
     window.dispatchEvent(new Event('wp:changed'));
-    toast('Month budget removed.');
+    toast(t('budgets.monthBudgetRemoved'));
     render(root);
   });
   root.querySelectorAll('[data-add-category]').forEach((button) => {
@@ -163,20 +164,20 @@ function categoryCard(category, row, monthSpent = 0) {
       <div class="cat-top">
         <span class="tile" style="background:${color}">${icon(category.icon_key || 'tag', 22)}</span>
         <div class="cat-main">
-          <p class="cat-name">${escapeHtml(category.name)}</p>
-          <p class="budget-values tnum">${row ? `${escapeHtml(fmtMoney(row.amount))} cap` : 'No cap set'}</p>
+          <p class="cat-name">${escapeHtml(translateCategoryName(category))}</p>
+          <p class="budget-values tnum">${row ? escapeHtml(t('budgets.capValue', { amount: fmtMoney(row.amount) })) : t('budgets.noCapSet')}</p>
         </div>
         <button class="pill-mint pressable" type="button" data-set-category="${escapeHtml(category.id)}"
-          aria-label="${row ? 'Edit' : 'Set'} budget for ${escapeHtml(category.name)}">
-          ${row ? 'Edit Budget' : 'Set Budget'}
+          aria-label="${escapeHtml(t(row ? 'budgets.editBudgetAria' : 'budgets.setBudgetAria', { name: translateCategoryName(category) }))}">
+          ${row ? t('budgets.editBudget') : t('budgets.setBudget')}
         </button>
       </div>
       <div class="cat-foot">
-        <span class="budget-values">Spent: <span class="text-expense tnum">${escapeHtml(fmtMoney(spent))}</span></span>
-        ${row ? `<span class="budget-values ${row.over ? 'over' : ''}">${row.over ? `Over by ${escapeHtml(fmtMoney(-row.remaining))}` : `${escapeHtml(fmtMoney(row.remaining))} left`}</span>` : ''}
+        <span class="budget-values">${t('dashboard.spent')} <span class="text-expense tnum">${escapeHtml(fmtMoney(spent))}</span></span>
+        ${row ? `<span class="budget-values ${row.over ? 'over' : ''}">${row.over ? escapeHtml(t('budgets.overBy', { amount: fmtMoney(-row.remaining) })) : escapeHtml(t('dashboard.left', { amount: fmtMoney(row.remaining) }))}</span>` : ''}
       </div>
       ${row ? `
-        <div class="bar" role="img" aria-label="${escapeHtml(category.name)}: ${Math.round(row.percent)} percent used">
+        <div class="bar" role="img" aria-label="${escapeHtml(t('dashboard.categoryUsed', { name: translateCategoryName(category), percent: Math.round(row.percent) }))}">
           <div class="bar-fill ${tone}" data-fill="${percent}"></div>
         </div>` : ''}
     </article>`;
@@ -185,7 +186,7 @@ function categoryCard(category, row, monthSpent = 0) {
 function shortMonth({ year, month }) {
   const date = new Date(year, month - 1, 1);
   try {
-    return new Intl.DateTimeFormat(getSettings().locale, { month: 'short' }).format(date);
+    return localizeDigits(new Intl.DateTimeFormat(dateLocale(getSettings().locale), { month: 'short' }).format(date));
   } catch {
     return fmtMonth(year, month);
   }
@@ -195,32 +196,32 @@ function openOverallSheet(existing, root) {
   const settingsMinor = existing?.amount_minor ?? 0;
   const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
   openSheet({
-    title: 'Month budget',
+    title: t('budgets.monthBudget'),
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">Month budget</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      <div class="sheet-head"><h2 class="sheet-title">${t('budgets.monthBudget')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <div class="field">
-          <label class="label" for="b-amount">Cap for ${escapeHtml(fmtMonth(month.year, month.month))}</label>
+          <label class="label" for="b-amount">${t('budgets.capFor', { month: fmtMonth(month.year, month.month) })}</label>
           <div class="amount-box amount-box-compact">
             <div class="amount-type"><span>${escapeHtml(currencySymbol())}</span><span>${escapeHtml(fmtMonth(month.year, month.month))}</span></div>
             <input class="input amount-input" id="b-amount" inputmode="decimal" autocomplete="off"
-              value="${settingsMinor ? (settingsMinor / decimals).toFixed(2) : ''}" placeholder="0.00" aria-describedby="b-amount-hint" />
+              value="${settingsMinor ? localizeDigits((settingsMinor / decimals).toFixed(2)) : ''}" placeholder="0.00" aria-describedby="b-amount-hint" />
           </div>
-          <p class="field-hint" id="b-amount-hint">Spending above this cap shows as over budget.</p>
-          <p class="field-error" id="b-error" hidden>Enter an amount greater than zero.</p>
+          <p class="field-hint" id="b-amount-hint">${t('budgets.capHint')}</p>
+          <p class="field-error" id="b-error" hidden>${t('dashboard.amountPositiveError')}</p>
         </div>
         <label class="setting-row setting-row-plain">
           <span class="setting-main">
-            <span class="setting-title">Repeat every month</span>
-            <span class="setting-sub">Applies to new months too.</span>
+            <span class="setting-title">${t('budgets.repeatEveryMonth')}</span>
+            <span class="setting-sub">${t('budgets.repeatSub')}</span>
           </span>
           <button class="switch" type="button" role="switch" aria-checked="${existing?.is_every_month ? 'true' : 'false'}" data-repeat></button>
         </label>
         <div class="sheet-actions">
-          <button class="btn" type="button" data-act="close">Cancel</button>
-          <button class="btn primary" type="button" data-act="save">Save budget</button>
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+          <button class="btn primary" type="button" data-act="save">${t('budgets.saveBudget')}</button>
         </div>
       </div>`,
     mount: (sheet, close) => {
@@ -234,7 +235,7 @@ function openOverallSheet(existing, root) {
           sheet.querySelector('#b-error').hidden = false;
           return;
         }
-        setBusy(save, true, 'Saving');
+        setBusy(save, true);
         try {
           await putRow('budgets', {
             ...(existing || {}),
@@ -245,11 +246,11 @@ function openOverallSheet(existing, root) {
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
-          toast('Month budget saved.');
+          toast(t('budgets.monthBudgetSaved'));
           render(root);
         } catch (error) {
           setBusy(save, false);
-          toast(`Could not save. ${error.message}`, 'error');
+          toast(t('common.couldNotSave', { message: error.message }), 'error');
         }
       });
     },
@@ -260,31 +261,31 @@ function openCategorySheet({ row, categories = [], root }) {
   const isEdit = Boolean(row);
   const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
   openSheet({
-    title: isEdit ? 'Edit category cap' : 'Add category cap',
+    title: isEdit ? t('budgets.editCategoryCap') : t('budgets.addCategoryCap'),
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">${isEdit ? 'Edit category cap' : 'Add category cap'}</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      <div class="sheet-head"><h2 class="sheet-title">${isEdit ? t('budgets.editCategoryCap') : t('budgets.addCategoryCap')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         ${isEdit ? `
-          <div class="field"><span class="label">Category</span>
-            <p class="cat-name cat-name-row">${icon(row.category.icon_key, 18)} ${escapeHtml(row.category.name)}</p>
+          <div class="field"><span class="label">${t('budgets.category')}</span>
+            <p class="cat-name cat-name-row">${icon(row.category.icon_key, 18)} ${escapeHtml(translateCategoryName(row.category))}</p>
           </div>` : `
           <div class="field">
-            <label class="label" for="c-category">Category</label>
+            <label class="label" for="c-category">${t('budgets.category')}</label>
             <select class="select" id="c-category">
-              ${categories.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`).join('')}
+              ${categories.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(translateCategoryName(category))}</option>`).join('')}
             </select>
           </div>`}
         <div class="field">
-          <label class="label" for="c-amount">Cap amount</label>
+          <label class="label" for="c-amount">${t('budgets.capAmount')}</label>
           <input class="input" id="c-amount" inputmode="decimal" autocomplete="off"
-            value="${row ? (row.detail.amount_minor / decimals).toFixed(2) : ''}" placeholder="0.00" />
-          <p class="field-error" id="c-error" hidden>Enter an amount greater than zero.</p>
+            value="${row ? localizeDigits((row.detail.amount_minor / decimals).toFixed(2)) : ''}" placeholder="0.00" />
+          <p class="field-error" id="c-error" hidden>${t('dashboard.amountPositiveError')}</p>
         </div>
         <div class="sheet-actions">
-          ${isEdit ? '<button class="btn danger" type="button" data-act="delete">Remove</button>' : ''}
-          <button class="btn primary" type="button" data-act="save">Save</button>
+          ${isEdit ? `<button class="btn danger" type="button" data-act="delete">${t('common.remove')}</button>` : ''}
+          <button class="btn primary" type="button" data-act="save">${t('common.save')}</button>
         </div>
       </div>`,
     mount: (sheet, close) => {
@@ -296,7 +297,7 @@ function openCategorySheet({ row, categories = [], root }) {
           sheet.querySelector('#c-error').hidden = false;
           return;
         }
-        setBusy(save, true, 'Saving');
+        setBusy(save, true);
         try {
           const categoryId = isEdit ? row.category.id : sheet.querySelector('#c-category').value;
           await putRow('budget_details', {
@@ -308,18 +309,18 @@ function openCategorySheet({ row, categories = [], root }) {
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
-          toast('Category cap saved.');
+          toast(t('budgets.categoryCapSaved'));
           render(root);
         } catch (error) {
           setBusy(save, false);
-          toast(`Could not save. ${error.message}`, 'error');
+          toast(t('common.couldNotSave', { message: error.message }), 'error');
         }
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('budget_details', row.detail.id);
         window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
-        toast('Category cap removed.');
+        toast(t('budgets.categoryCapRemoved'));
         render(root);
       });
     },

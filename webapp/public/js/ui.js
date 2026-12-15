@@ -3,6 +3,7 @@
  */
 
 import { getSettings } from './db-offline.js';
+import { t, currentLanguage, numberLocale, dateLocale, normalizeDigits, localizeDigits } from './i18n.js';
 
 export const CURRENCIES = [
   { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka', locale: 'en-BD', decimals: 2 },
@@ -23,13 +24,23 @@ export function currencyInfo(code) {
   return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
 }
 
-/** minor units (cents) -> display string */
-export function fmtMoney(minor, { compact = false } = {}) {
+/** minor units (cents) -> display string. `currency` overrides the base currency. */
+export function fmtMoney(minor, { compact = false, currency = null } = {}) {
   const settings = getSettings();
-  const info = currencyInfo(settings.currency);
+  const info = currencyInfo(currency || settings.currency);
   const value = (Number(minor) || 0) / 10 ** info.decimals;
+  if (currentLanguage() === 'bn') {
+    // Bangla digits, and the symbol of the chosen currency in front.
+    const sign = value < 0 ? '-' : '';
+    const body = new Intl.NumberFormat(numberLocale(), {
+      minimumFractionDigits: compact ? 0 : info.decimals,
+      maximumFractionDigits: compact ? 0 : info.decimals,
+      notation: compact ? 'compact' : 'standard',
+    }).format(Math.abs(value));
+    return `${sign}${info.symbol}${localizeDigits(body)}`;
+  }
   try {
-    return new Intl.NumberFormat(settings.locale || info.locale, {
+    return new Intl.NumberFormat(currency ? info.locale : (settings.locale || info.locale), {
       style: 'currency',
       currency: info.code,
       minimumFractionDigits: compact ? 0 : info.decimals,
@@ -42,30 +53,39 @@ export function fmtMoney(minor, { compact = false } = {}) {
 }
 
 /** minor units (cents) -> short string with the symbol only, e.g. "৳451.60" */
-export function fmtMoneyShort(minor) {
+export function fmtMoneyShort(minor, currency = null) {
   const settings = getSettings();
-  const info = currencyInfo(settings.currency);
+  const info = currencyInfo(currency || settings.currency);
   const value = (Number(minor) || 0) / 10 ** info.decimals;
   let body;
   try {
-    body = new Intl.NumberFormat(settings.locale || info.locale, {
+    body = new Intl.NumberFormat(numberLocale(settings.locale || info.locale), {
       minimumFractionDigits: info.decimals,
       maximumFractionDigits: info.decimals,
     }).format(value);
   } catch {
     body = value.toFixed(info.decimals);
   }
-  return `${info.symbol}${body}`;
+  return `${info.symbol}${localizeDigits(body)}`;
 }
 
-export function currencySymbol() {
-  return currencyInfo(getSettings().currency).symbol;
+export function currencySymbol(currency = null) {
+  return currencyInfo(currency || getSettings().currency).symbol;
+}
+
+/** Effective currency of a wallet. Only bank and card wallets can hold another currency. */
+export function walletCurrency(wallet) {
+  const base = getSettings().currency;
+  if (wallet && (wallet.type === 'bank' || wallet.type === 'card') && wallet.currency) {
+    return wallet.currency;
+  }
+  return base;
 }
 
 /** "12.34" | "$12.34" -> minor units integer */
-export function parseAmountToMinor(text) {
-  const info = currencyInfo(getSettings().currency);
-  const cleaned = String(text ?? '')
+export function parseAmountToMinor(text, currency = null) {
+  const info = currencyInfo(currency || getSettings().currency);
+  const cleaned = normalizeDigits(text)
     .replace(/[^\d.,-]/g, '')
     .replace(/,/g, '.');
   // Keep only the last decimal separator: "1.234.56" -> "1234.56"
@@ -82,10 +102,10 @@ export function fmtDate(ms, style = 'short') {
   const settings = getSettings();
   const date = new Date(Number(ms) || Date.now());
   try {
-    return new Intl.DateTimeFormat(settings.locale, {
+    return localizeDigits(new Intl.DateTimeFormat(dateLocale(settings.locale), {
       day: '2-digit', month: style === 'long' ? 'long' : 'short',
       year: style === 'long' ? 'numeric' : undefined,
-    }).format(date);
+    }).format(date));
   } catch {
     return date.toISOString().slice(0, 10);
   }
@@ -97,8 +117,8 @@ export function fmtDayLabel(ms) {
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
   const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(date, today)) return 'Today';
-  if (sameDay(date, yesterday)) return 'Yesterday';
+  if (sameDay(date, today)) return t('common.today');
+  if (sameDay(date, yesterday)) return t('common.yesterday');
   return fmtDate(ms, 'short');
 }
 
@@ -132,7 +152,7 @@ export function spinner() {
 }
 
 /** Toggle a button's busy state: keeps its label and width stable. */
-export function setBusy(button, busy, label = 'Saving') {
+export function setBusy(button, busy, label = t('common.saving')) {
   if (!button) return;
   if (busy) {
     button.dataset.label = button.innerHTML;
@@ -161,7 +181,7 @@ export function skeletonList(rows = 3) {
 }
 
 /** Donut chart from [{label, value, color}]. Pure SVG, no library. */
-export function donutChart(segments, { centerLabel = 'Spent', centerValue = '' } = {}) {
+export function donutChart(segments, { centerLabel = t('common.spent'), centerValue = '' } = {}) {
   const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
@@ -174,7 +194,7 @@ export function donutChart(segments, { centerLabel = 'Spent', centerValue = '' }
     offset += length;
     return arc;
   }).join('');
-  return `<svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Spending split by category">
+  return `<svg class="donut" viewBox="0 0 120 120" role="img" aria-label="${escapeHtml(t('common.spendingSplit'))}">
     <circle cx="60" cy="60" r="${radius}" fill="none" stroke="var(--surface-muted)" stroke-width="16" />
     <g transform="rotate(-90 60 60)">${total > 0 ? arcs : ''}</g>
     <text class="donut-center-value" x="60" y="58" text-anchor="middle">${escapeHtml(centerValue)}</text>
@@ -207,7 +227,7 @@ export function progressRing(ratio, { size = 210, stroke = 24, color = 'currentC
 export function fmtMonth(year, month) {
   const date = new Date(year, month - 1, 1);
   try {
-    return new Intl.DateTimeFormat(getSettings().locale, { month: 'long', year: 'numeric' }).format(date);
+    return localizeDigits(new Intl.DateTimeFormat(dateLocale(getSettings().locale), { month: 'long', year: 'numeric' }).format(date));
   } catch {
     return `${year}-${String(month).padStart(2, '0')}`;
   }
@@ -301,6 +321,7 @@ const ICON_PATHS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m5.2 5.2 1.4 1.4"/><path d="m17.4 17.4 1.4 1.4"/><path d="m18.8 5.2-1.4 1.4"/><path d="m6.6 17.4-1.4 1.4"/>',
   chevronLeft: '<path d="m15 5-7 7 7 7"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/>',
 };
 
 /** Wallet kinds shown in Settings. Order is the order of the picker. */
@@ -331,7 +352,7 @@ export function walletBadge(type, size = 20) {
 }
 
 export function walletTypeLabel(type) {
-  return walletTypeMeta(type).label;
+  return t(`walletTypes.${walletTypeMeta(type).id}`);
 }
 
 export function icon(name, size = 20) {
@@ -504,7 +525,7 @@ function sheetDrag(sheet, backdrop, close) {
   sheet.addEventListener('pointercancel', finish, { passive: true });
 }
 
-export function confirmSheet({ title, message, confirmLabel = 'Confirm', danger = false }) {
+export function confirmSheet({ title, message, confirmLabel = t('common.confirm'), danger = false }) {
   return new Promise((resolve) => {
     let answered = false;
     const answer = (value) => {
@@ -519,7 +540,7 @@ export function confirmSheet({ title, message, confirmLabel = 'Confirm', danger 
         <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(title)}</h2></div>
         <p class="sheet-message">${escapeHtml(message)}</p>
         <div class="sheet-actions">
-          <button class="btn" data-act="cancel" type="button">Cancel</button>
+          <button class="btn" data-act="cancel" type="button">${escapeHtml(t('common.cancel'))}</button>
           <button class="btn ${danger ? 'danger' : 'primary'}" data-act="ok" type="button">${escapeHtml(confirmLabel)}</button>
         </div>`,
       mount: (sheet, close) => {

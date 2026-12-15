@@ -2172,6 +2172,9 @@ body.is-onboarding .view {
 
 .onboard-skip[hidden] { display: none; }
 
+.onboard-top-right { display: flex; align-items: center; gap: 10px; }
+.onboard-lang button { padding: 0 10px; }
+
 /* `clip` on the x axis keeps the slide-in movement inside the page,
    `visible` on y lets tall slides push the layout as before. */
 .slides { flex: 1; display: grid; overflow-x: clip; overflow-y: visible; }

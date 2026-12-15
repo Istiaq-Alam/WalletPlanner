@@ -72,7 +72,7 @@ const TABLES = {
     required: ['id', 'name', 'type'],
   },
   wallets: {
-    columns: ['id', 'user_id', 'name', 'type', 'opening_balance_minor', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'name', 'type', 'currency', 'opening_balance_minor', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'type'],
   },
   transactions: {
@@ -242,6 +242,7 @@ async function upsertRow(env, table, input, now, userId) {
   if (table === 'categories' && !row.color_hex) row.color_hex = '#2f9e6e';
   if (table === 'wallets' && !row.color_hex) row.color_hex = '#0f6f5c';
   if (table === 'wallets' && row.opening_balance_minor == null) row.opening_balance_minor = 0;
+  if (table === 'wallets' && row.type !== 'bank' && row.type !== 'card') row.currency = null;
   if (table === 'recurring_transactions') {
     if (row.repeat_week_days == null) row.repeat_week_days = '';
     if (row.repeat_month_days == null) row.repeat_month_days = '';
@@ -288,6 +289,13 @@ async function checkRules(env, table, row, previous, userId) {
   }
   if (table === 'wallets' && !row.name) {
     throw Object.assign(new Error('A wallet needs a name'), { status: 422 });
+  }
+  if (table === 'wallets') {
+    const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'JPY', 'IDR', 'PHP', 'NGN', 'BRL', 'AUD', 'CAD'];
+    if (row.currency && !currencies.includes(row.currency)) {
+      throw Object.assign(new Error('Unknown currency'), { status: 422 });
+    }
+    if (row.type !== 'bank' && row.type !== 'card') row.currency = null;
   }
   if (table === 'goals') {
     if (Number(row.target_amount_minor) <= 0) {

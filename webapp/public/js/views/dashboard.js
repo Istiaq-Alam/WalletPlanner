@@ -4,7 +4,7 @@
  */
 
 import {
-  loadAll, totalBalance, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
+  loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
@@ -12,6 +12,7 @@ import {
   currencyInfo,
 } from '../ui.js';
 import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 
@@ -30,7 +31,7 @@ function topCategoryName(list, categoryMap) {
   for (const [id, total] of byCategory) {
     if (total > best) { best = total; bestId = id; }
   }
-  return categoryMap.get(bestId)?.name || '';
+  return translateCategoryName(categoryMap.get(bestId)) || '';
 }
 
 function withCategory(label, categoryName) {
@@ -64,83 +65,86 @@ export async function render(root) {
       ${install ? `
         <div class="install-banner">
           <div class="main">
-            <strong>Keep WalletPlanner on your home screen</strong>
-            <span>Opens full screen and works with no connection.</span>
+            <strong>${t('dashboard.installTitle')}</strong>
+            <span>${t('dashboard.installBody')}</span>
           </div>
-          <button class="btn sm primary" type="button" data-install>Install</button>
-          <button class="icon-btn" type="button" data-install-dismiss aria-label="Not now">${icon('close', 18)}</button>
+          <button class="btn sm primary" type="button" data-install>${t('common.install')}</button>
+          <button class="icon-btn" type="button" data-install-dismiss aria-label="${t('common.notNow')}">${icon('close', 18)}</button>
         </div>` : ''}
 
       <section class="hero" aria-labelledby="balance-label">
         <div class="hero-top">
-          <div class="month-pill" role="group" aria-label="Change month">
-            <button type="button" data-month="-1" aria-label="Previous month">${icon('arrowLeft', 14)}</button>
+          <div class="month-pill" role="group" aria-label="${t('dashboard.changeMonth')}">
+            <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
             <span>${escapeHtml(fmtMonth(month.year, month.month))}</span>
-            <button type="button" data-month="1" aria-label="Next month" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
+            <button type="button" data-month="1" aria-label="${t('dashboard.nextMonth')}" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
           </div>
           <button class="glass-btn pressable" type="button" data-toggle-balance aria-pressed="${hidden}"
-            aria-label="${hidden ? 'Show balance' : 'Hide balance'}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
+            aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
         </div>
-        <p class="hero-label" id="balance-label">Your balance</p>
+        <p class="hero-label" id="balance-label">${t('dashboard.yourBalance')}</p>
         <p class="hero-amount ${hidden ? 'is-masked' : ''}">
           <span class="balance-real" data-money-minor="${total}">${escapeHtml(fmtMoney(total))}</span>
           <span class="balance-mask" aria-hidden="true">${escapeHtml(symbol)}••••••</span>
         </p>
-        <p class="hero-note">${data.wallets.length} ${data.wallets.length === 1 ? 'wallet' : 'wallets'} · ${monthTx.length} ${monthTx.length === 1 ? 'entry' : 'entries'} this month</p>
+        <p class="hero-note">${escapeHtml(t('dashboard.thisMonth', {
+          wallets: `${localizeDigits(data.wallets.length)} ${t(data.wallets.length === 1 ? 'common.wallet' : 'common.wallets')}`,
+          entries: `${localizeDigits(monthTx.length)} ${t(monthTx.length === 1 ? 'common.entry' : 'common.entries')}`,
+        }))}</p>
         <div class="hero-split ${hidden ? 'is-masked' : ''}">
           <div class="hero-half">
             <span class="glass-circle">${icon('arrowDown', 16)}</span>
             <div>
-              <p class="hero-sub">${withCategory('Income', topIncome)}</p>
+              <p class="hero-sub">${withCategory(t('dashboard.income'), topIncome)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
             </div>
           </div>
           <div class="hero-half">
             <span class="glass-circle">${icon('arrowUp', 16)}</span>
             <div>
-              <p class="hero-sub">${withCategory('Expense', topExpense)}</p>
+              <p class="hero-sub">${withCategory(t('dashboard.expense'), topExpense)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
             </div>
           </div>
         </div>
       </section>
 
-      <a class="budget-strip card pressable" href="/budgets" data-route="/budgets" aria-label="Open budgets">
+      <a class="budget-strip card pressable" href="/budgets" data-route="/budgets" aria-label="${t('dashboard.openBudgets')}">
         <span class="tile tile-teal">${icon('budget', 22)}</span>
         <span class="strip-main">
-          <span class="strip-title">Monthly Budget</span>
+          <span class="strip-title">${t('dashboard.monthlyBudget')}</span>
           <span class="strip-sub">
             ${budgets.overall
-              ? `Spent: <span class="text-expense">${escapeHtml(fmtMoneyShort(budgets.overall.spent))}</span> / ${escapeHtml(fmtMoneyShort(budgets.overall.amount))}`
-              : `Spent: ${escapeHtml(fmtMoneyShort(stats.expense))} · no cap set`}
+              ? `${t('dashboard.spent')} <span class="text-expense">${escapeHtml(fmtMoneyShort(budgets.overall.spent))}</span> / ${escapeHtml(fmtMoneyShort(budgets.overall.amount))}`
+              : `${t('dashboard.spent')} ${escapeHtml(fmtMoneyShort(stats.expense))} · ${t('dashboard.noCapSet')}`}
           </span>
         </span>
         <span class="strip-end">
           ${budgets.overall
-            ? `<span class="${budgets.overall.over ? 'over' : 'strip-left'}">${budgets.overall.over ? `Over by ${escapeHtml(fmtMoneyShort(-budgets.overall.remaining))}` : `${escapeHtml(fmtMoneyShort(Math.max(budgets.overall.remaining, 0)))} left`}</span>`
-            : `<span class="strip-left">Set a cap</span>`}
+            ? `<span class="${budgets.overall.over ? 'over' : 'strip-left'}">${budgets.overall.over ? t('dashboard.overBy', { amount: fmtMoneyShort(-budgets.overall.remaining) }) : t('dashboard.left', { amount: fmtMoneyShort(Math.max(budgets.overall.remaining, 0)) })}</span>`
+            : `<span class="strip-left">${t('dashboard.setCap')}</span>`}
           ${icon('chevronRight', 16)}
         </span>
       </a>
 
       <div class="section-head">
-        <h2 class="section-title">My Goals</h2>
-        ${goals.length ? `<button class="pill-action" type="button" data-add-goal>${icon('plus', 14)} Add Goal</button>` : ''}
+        <h2 class="section-title">${t('dashboard.myGoals')}</h2>
+        ${goals.length ? `<button class="pill-action" type="button" data-add-goal>${icon('plus', 14)} ${t('dashboard.addGoal')}</button>` : ''}
       </div>
       ${goals.length ? `
         <div class="goal-list">
           ${goals.map((item) => goalCard(item)).join('')}
         </div>` : `
         <div class="card empty-goal">
-          <span class="empty-goal-icon" role="img" aria-label="Goal"></span>
-          <h3 class="empty-goal-title">Add your first goal</h3>
-          <p class="empty-goal-sub">Save for something meaningful</p>
-          <button class="btn mint block" type="button" data-add-goal>${icon('plus', 16)} Add Goal</button>
+          <span class="empty-goal-icon" role="img" aria-label="${t('dashboard.goal')}"></span>
+          <h3 class="empty-goal-title">${t('dashboard.firstGoal')}</h3>
+          <p class="empty-goal-sub">${t('dashboard.firstGoalSub')}</p>
+          <button class="btn mint block" type="button" data-add-goal>${icon('plus', 16)} ${t('dashboard.addGoal')}</button>
         </div>`}
 
       <div class="section-head">
-        <h2 class="section-title">Recent Transaction</h2>
-        <a class="link-btn" href="/transactions" data-route="/transactions">View All ${icon('chevronRight', 14)}</a>
+        <h2 class="section-title">${t('dashboard.recent')}</h2>
+        <a class="link-btn" href="/transactions" data-route="/transactions">${t('dashboard.viewAll')} ${icon('chevronRight', 14)}</a>
       </div>
       ${firstRun ? firstRunCard() : recent.length ? `
         <div class="tx-list">
@@ -148,39 +152,39 @@ export async function render(root) {
         </div>` : `
         <div class="empty">
           <div class="empty-icon">${icon('inbox', 24)}</div>
-          <h3>Nothing recorded in ${escapeHtml(fmtMonth(month.year, month.month))}</h3>
-          <p>Add one small expense. A single entry is enough to see how the month tracks.</p>
-          <button class="btn primary" type="button" data-add="expense">Add an expense</button>
+          <h3>${t('dashboard.nothingRecorded', { month: fmtMonth(month.year, month.month) })}</h3>
+          <p>${t('dashboard.emptyBody')}</p>
+          <button class="btn primary" type="button" data-add="expense">${t('dashboard.addExpense')}</button>
         </div>`}
     </div>
 
     <aside class="col-side">
       <section class="card safe-card" aria-labelledby="safe-title">
-        <p class="card-title" id="safe-title">Safe to spend</p>
-        <p class="safe-amount">${escapeHtml(fmtMoney(Math.max(safe.daily, 0)))}<span class="field-hint"> / day</span></p>
+        <p class="card-title" id="safe-title">${t('dashboard.safeToSpend')}</p>
+        <p class="safe-amount">${escapeHtml(fmtMoney(Math.max(safe.daily, 0)))}<span class="field-hint"> ${t('dashboard.perDay')}</span></p>
         <p class="safe-hint ${safe.over ? 'bad' : ''}">${escapeHtml(safeCopy(safe, isCurrent))}</p>
         ${safe.plan > 0 ? `
-          <div class="bar" role="img" aria-label="${Math.round(safe.percent)} percent of the plan used">
+          <div class="bar" role="img" aria-label="${t('dashboard.planUsed', { percent: Math.round(safe.percent) })}">
             <div class="bar-fill ${safe.over ? 'bad' : safe.percent > 85 ? 'warn' : ''}" data-fill="${Math.min(safe.percent, 100) / 100}"></div>
-          </div>` : `<a class="btn sm block" href="/settings" data-route="/settings">Set monthly income</a>`}
+          </div>` : `<a class="btn sm block" href="/settings" data-route="/settings">${t('dashboard.setIncome')}</a>`}
       </section>
 
       <section class="card">
-        <p class="card-title">Wallets</p>
+        <p class="card-title">${t('dashboard.wallets')}</p>
         <div class="stack-sm">${walletLines(data)}</div>
-        <a class="link-btn" href="/settings" data-route="/settings">Manage wallets ${icon('chevronRight', 14)}</a>
+        <a class="link-btn" href="/settings" data-route="/settings">${t('dashboard.manageWallets')} ${icon('chevronRight', 14)}</a>
       </section>
 
       ${budgets.categories.length ? `
         <section class="card">
-          <p class="card-title">Category caps</p>
+          <p class="card-title">${t('dashboard.categoryCaps')}</p>
           ${budgets.categories.slice(0, 4).map((row) => `
             <div class="budget-row">
               <div class="budget-line">
-                <span class="budget-name"><span class="dot" style="background:${escapeHtml(row.category.color_hex)}"></span>${escapeHtml(row.category.name)}</span>
+                <span class="budget-name"><span class="dot" style="background:${escapeHtml(row.category.color_hex)}"></span>${escapeHtml(translateCategoryName(row.category))}</span>
                 <span class="budget-values">${escapeHtml(fmtMoney(row.spent))} / ${escapeHtml(fmtMoney(row.amount))}</span>
               </div>
-              <div class="bar" role="img" aria-label="${escapeHtml(row.category.name)}: ${Math.round(row.percent)} percent used">
+              <div class="bar" role="img" aria-label="${escapeHtml(t('dashboard.categoryUsed', { name: translateCategoryName(row.category), percent: Math.round(row.percent) }))}">
                 <div class="bar-fill ${row.over ? 'bad' : row.percent > 85 ? 'warn' : ''}" data-fill="${Math.min(row.percent, 100) / 100}"></div>
               </div>
             </div>`).join('')}
@@ -206,7 +210,7 @@ function wire(root, data) {
     const hidden = localStorage.getItem(HIDE_KEY) !== '1';
     localStorage.setItem(HIDE_KEY, hidden ? '1' : '0');
     button.setAttribute('aria-pressed', String(hidden));
-    button.setAttribute('aria-label', hidden ? 'Show balance' : 'Hide balance');
+    button.setAttribute('aria-label', hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance'));
     button.innerHTML = icon(hidden ? 'eyeOff' : 'eye', 18);
     root.querySelector('.hero-split')?.classList.toggle('is-masked', hidden);
     root.querySelector('.hero-amount')?.classList.toggle('is-masked', hidden);
@@ -265,41 +269,42 @@ function goalCard({ goal, saved, target, ratio, done }) {
         <span class="tile tile-${escapeHtml(goal.color_key || 'teal')}">${icon(goal.icon_key || 'target', 20)}</span>
         <div class="goal-main">
           <p class="card-title">${escapeHtml(goal.name)}</p>
-          <p class="budget-values">${escapeHtml(fmtMoney(saved))} of ${escapeHtml(fmtMoney(target))}${done ? ' · <span class="text-income">Reached</span>' : ''}</p>
+          <p class="budget-values">${t('dashboard.goalOf', { saved: fmtMoney(saved), target: fmtMoney(target) })}${done ? ` · <span class="text-income">${t('dashboard.reached')}</span>` : ''}</p>
         </div>
-        <button class="icon-btn" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="Edit ${escapeHtml(goal.name)}">${icon('edit', 16)}</button>
+        <button class="icon-btn" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="${escapeHtml(t('dashboard.editGoalAria', { name: goal.name }))}">${icon('edit', 16)}</button>
       </div>
-      <div class="bar" role="img" aria-label="${Math.round(ratio * 100)} percent saved">
+      <div class="bar" role="img" aria-label="${t('dashboard.percentSaved', { percent: Math.round(ratio * 100) })}">
         <div class="bar-fill ${done ? 'good' : ''}" data-fill="${ratio}"></div>
       </div>
-      <button class="btn mint sm block" type="button" data-fund-goal="${escapeHtml(goal.id)}" ${done ? 'disabled' : ''}>${icon('plus', 14)} Add Funds</button>
+      <button class="btn mint sm block" type="button" data-fund-goal="${escapeHtml(goal.id)}" ${done ? 'disabled' : ''}>${icon('plus', 14)} ${t('dashboard.addFunds')}</button>
     </article>`;
 }
 
 function openGoalSheet({ item, root }) {
   const goal = item?.goal || null;
   const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
+  const title = goal ? t('dashboard.editGoal') : t('dashboard.addGoalTitle');
   openSheet({
-    title: goal ? 'Edit goal' : 'Add goal',
+    title,
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">${goal ? 'Edit goal' : 'Add goal'}</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      <div class="sheet-head"><h2 class="sheet-title">${title}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <div class="field">
-          <label class="label" for="g-name">Name</label>
-          <input class="input" id="g-name" maxlength="60" autocomplete="off" placeholder="New laptop" value="${escapeHtml(goal?.name || '')}" />
-          <p class="field-error" id="g-name-error" hidden>Give the goal a name.</p>
+          <label class="label" for="g-name">${t('common.name')}</label>
+          <input class="input" id="g-name" maxlength="60" autocomplete="off" placeholder="${t('dashboard.goalNameHint')}" value="${escapeHtml(goal?.name || '')}" />
+          <p class="field-error" id="g-name-error" hidden>${t('dashboard.goalNameError')}</p>
         </div>
         <div class="field">
-          <label class="label" for="g-target">Target amount</label>
+          <label class="label" for="g-target">${t('dashboard.targetAmount')}</label>
           <input class="input" id="g-target" inputmode="decimal" autocomplete="off" placeholder="0.00"
-            value="${goal ? (Number(goal.target_amount_minor) / decimals).toFixed(2) : ''}" />
-          <p class="field-error" id="g-target-error" hidden>Enter an amount greater than zero.</p>
+            value="${goal ? localizeDigits((Number(goal.target_amount_minor) / decimals).toFixed(2)) : ''}" />
+          <p class="field-error" id="g-target-error" hidden>${t('dashboard.amountPositiveError')}</p>
         </div>
         <div class="sheet-actions">
-          ${goal ? '<button class="btn danger" type="button" data-act="delete">Remove</button>' : ''}
-          <button class="btn primary" type="button" data-act="save">Save goal</button>
+          ${goal ? `<button class="btn danger" type="button" data-act="delete">${t('common.remove')}</button>` : ''}
+          <button class="btn primary" type="button" data-act="save">${t('dashboard.saveGoal')}</button>
         </div>
       </div>`,
     mount: (sheet, close) => {
@@ -312,7 +317,7 @@ function openGoalSheet({ item, root }) {
         if (!name || !target || target <= 0) return;
         const saved = item ? item.saved : 0;
         const save = event.currentTarget;
-        setBusy(save, true, 'Saving');
+        setBusy(save, true);
         try {
           await putRow('goals', {
             ...(goal || {}),
@@ -325,18 +330,18 @@ function openGoalSheet({ item, root }) {
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
-          toast('Goal saved.');
+          toast(t('dashboard.goalSaved'));
           render(root);
         } catch (error) {
           setBusy(save, false);
-          toast(`Could not save. ${error.message}`, 'error');
+          toast(t('common.couldNotSave', { message: error.message }), 'error');
         }
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
         await softDeleteRow('goals', goal.id);
         window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
-        toast('Goal removed.');
+        toast(t('dashboard.goalRemoved'));
         render(root);
       });
     },
@@ -348,22 +353,22 @@ function openFundSheet({ item, root }) {
   const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
   const remaining = Math.max(target - saved, 0);
   openSheet({
-    title: 'Add funds',
+    title: t('dashboard.addFundsTitle'),
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">Add funds to ${escapeHtml(goal.name)}</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="Close">${icon('close')}</button>
+      <div class="sheet-head"><h2 class="sheet-title">${t('dashboard.addFundsTo', { name: goal.name })}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <div class="field">
-          <label class="label" for="f-amount">Amount</label>
+          <label class="label" for="f-amount">${t('common.amount')}</label>
           <input class="input" id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0.00"
-            value="${remaining ? (remaining / decimals).toFixed(2) : ''}" />
-          <p class="field-hint">${escapeHtml(fmtMoney(remaining))} left to reach the target.</p>
-          <p class="field-error" id="f-error" hidden>Enter an amount greater than zero.</p>
+            value="${remaining ? localizeDigits((remaining / decimals).toFixed(2)) : ''}" />
+          <p class="field-hint">${escapeHtml(t('dashboard.leftToTarget', { amount: fmtMoney(remaining) }))}</p>
+          <p class="field-error" id="f-error" hidden>${t('dashboard.amountPositiveError')}</p>
         </div>
         <div class="sheet-actions">
-          <button class="btn" type="button" data-act="close">Cancel</button>
-          <button class="btn primary" type="button" data-act="save">Add funds</button>
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+          <button class="btn primary" type="button" data-act="save">${t('dashboard.addFundsTitle')}</button>
         </div>
       </div>`,
     mount: (sheet, close) => {
@@ -375,7 +380,7 @@ function openFundSheet({ item, root }) {
           return;
         }
         const save = event.currentTarget;
-        setBusy(save, true, 'Saving');
+        setBusy(save, true);
         try {
           const nextSaved = saved + amount;
           await putRow('goal_details', {
@@ -391,11 +396,11 @@ function openFundSheet({ item, root }) {
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
-          toast('Funds added.');
+          toast(t('dashboard.fundsAdded'));
           render(root);
         } catch (error) {
           setBusy(save, false);
-          toast(`Could not save. ${error.message}`, 'error');
+          toast(t('common.couldNotSave', { message: error.message }), 'error');
         }
       });
     },
@@ -403,24 +408,24 @@ function openFundSheet({ item, root }) {
 }
 
 function safeCopy(safe, isCurrent) {
-  if (safe.over) return `Short by ${fmtMoney(-safe.remaining)}.`;
-  if (safe.remaining <= 0) return 'Add money to a wallet, or set a budget, to see a daily figure.';
-  if (!isCurrent) return `${fmtMoney(safe.remaining)} was left at the end of the month.`;
-  return `${fmtMoney(safe.remaining)} left for ${safe.daysLeft} ${safe.daysLeft === 1 ? 'day' : 'days'}.`;
+  if (safe.over) return t('dashboard.shortBy', { amount: fmtMoney(-safe.remaining) });
+  if (safe.remaining <= 0) return t('dashboard.safeEmpty');
+  if (!isCurrent) return t('dashboard.leftAtEnd', { amount: fmtMoney(safe.remaining) });
+  return t('dashboard.leftForDays', {
+    amount: fmtMoney(safe.remaining),
+    count: safe.daysLeft,
+    unit: t(safe.daysLeft === 1 ? 'common.day' : 'common.days'),
+  });
 }
 
 function walletLines(data) {
-  const byWallet = new Map(data.wallets.map((wallet) => [wallet.id, { wallet, total: Number(wallet.opening_balance_minor) || 0 }]));
-  for (const tx of data.transactions) {
-    const bucket = byWallet.get(tx.wallet_id);
-    if (!bucket) continue;
-    bucket.total += (tx.type === 'income' ? 1 : -1) * (Number(tx.amount_minor) || 0);
-  }
-  return [...byWallet.values()].map(({ wallet, total }) => `
-    <div class="budget-line">
-      <span class="budget-name"><span class="dot" style="background:${escapeHtml(wallet.color_hex)}"></span>${escapeHtml(wallet.name)}</span>
-      <span class="setting-value">${escapeHtml(fmtMoney(total))}</span>
-    </div>`).join('');
+  return walletBalances(data)
+    .filter(({ wallet }) => wallet.id)
+    .map(({ wallet, balance, currency }) => `
+      <div class="budget-line">
+        <span class="budget-name"><span class="dot" style="background:${escapeHtml(wallet.color_hex)}"></span>${escapeHtml(translateWalletName(wallet))}</span>
+        <span class="setting-value">${escapeHtml(currency)} ${escapeHtml(fmtMoney(balance, { currency }))}</span>
+      </div>`).join('');
 }
 
 function transactionRow(tx, categories) {
@@ -430,7 +435,7 @@ function transactionRow(tx, categories) {
     <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
       <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
       <span class="tx-main">
-        <span class="tx-title">${escapeHtml(tx.note || category?.name || 'Transaction')}</span>
+        <span class="tx-title">${escapeHtml(tx.note || translateCategoryName(category) || t('dashboard.transaction'))}</span>
         <span class="tx-meta">${escapeHtml(fmtDate(tx.transaction_at))}</span>
       </span>
       <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${escapeHtml(fmtMoney(tx.amount_minor))}</span>
@@ -441,9 +446,9 @@ function firstRunCard() {
   return `
     <div class="card empty-goal">
       <span class="tile tile-teal tile-lg">${icon('sparkles', 24)}</span>
-      <h3 class="card-title">One entry is enough to begin</h3>
-      <p class="page-sub">Record what you spent today. WalletPlanner keeps it on this device and shows where the month is heading.</p>
-      <button class="btn primary block" type="button" data-add="expense">Add your first expense</button>
-      <p class="field-hint">Set a monthly income in Settings, then a budget, and the daily figure appears here.</p>
+      <h3 class="card-title">${t('dashboard.oneEntryTitle')}</h3>
+      <p class="page-sub">${t('dashboard.oneEntryBody')}</p>
+      <button class="btn primary block" type="button" data-add="expense">${t('dashboard.firstExpense')}</button>
+      <p class="field-hint">${t('dashboard.firstExpenseHint')}</p>
     </div>`;
 }

@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v44';
+const VERSION = 'wallet-planner-v45';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -30,6 +30,9 @@ const SHELL = [
   '/js/api.js',
   '/js/db-offline.js',
   '/js/store.js',
+  '/js/i18n.js',
+  '/js/locales/en.js',
+  '/js/locales/bn.js',
   '/js/views/auth.js',
   '/js/views/onboarding.js',
   '/js/views/dashboard.js',

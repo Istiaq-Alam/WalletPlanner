@@ -12,6 +12,7 @@ import { startGestures } from './gestures.js';
 import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
 import { openAccountSheet } from './views/auth.js';
+import { t, applyTranslations } from './i18n.js';
 
 /**
  * Make the app feel like an installed mobile app: no pinch or double-tap zoom,
@@ -51,6 +52,7 @@ async function boot() {
   lockBrowserGestures();
   await seedDefaults();
   applyTheme();
+  applyTranslations(document);
   startRouter();
 
   const fab = document.getElementById('fab');
@@ -67,7 +69,7 @@ async function boot() {
   window.addEventListener('wp:auth-expired', () => {
     const account = getActiveAccount();
     if (account) updateDeviceAccount(account.id, { token: '' });
-    toast('Session expired. Sign in again.', 'error');
+    toast(t('app.sessionExpired'), 'error');
     navigate('/auth');
   });
   window.addEventListener('wp:auth-changed', () => reloadRoute());
@@ -85,31 +87,37 @@ async function boot() {
     const { pending, lastSync, online } = await syncFacts();
     if (!online) {
       toast(pending
-        ? `You are offline. ${pending} change${pending === 1 ? '' : 's'} saved here, they upload when you are back online.`
-        : 'You are offline. Everything is saved in this browser.');
+        ? t(pending === 1 ? 'app.offlinePendingOne' : 'app.offlinePendingMany', { count: pending })
+        : t('app.offlineSafe'));
       return;
     }
     if (!getActiveUserId()) {
-      toast('Sign in to back up your data.');
+      toast(t('app.signInToBackup'));
       return;
     }
-    toast(pending ? 'Sending your changes…' : 'Checking for new data…');
+    toast(pending ? t('app.sendingChanges') : t('app.checkingData'));
     const result = await syncNow({ force: true });
     if (!result || result.skipped || result.ok === false) {
-      toast(result?.error || 'Could not reach the server. Your data is safe here.', 'error');
+      toast(result?.error || t('app.unreachable'), 'error');
       return;
     }
     if (result.pending) {
-      toast(`${result.pending} change${result.pending === 1 ? '' : 's'} still uploading.`);
+      toast(t(result.pending === 1 ? 'app.stillUploadingOne' : 'app.stillUploadingMany', { count: result.pending }));
       return;
     }
-    toast(lastSync ? 'Up to date. Everything is synced.' : 'Synced. Your data is backed up.');
+    toast(lastSync ? t('app.upToDate') : t('app.syncedBackedUp'));
   }
 
   window.addEventListener('wp:changed', () => refresh());
   // A finished pull means other devices wrote rows: redraw what is on screen.
   window.addEventListener('wp:synced', () => refresh());
   window.addEventListener('wp:sync', paintSyncState);
+  window.addEventListener('wp:lang-changed', () => {
+    applyTranslations(document);
+    paintAccount();
+    paintSyncState();
+    refresh();
+  });
 
   window.addEventListener('online', () => {
     paintSyncState();
@@ -149,12 +157,12 @@ async function boot() {
   });
   document.addEventListener('wp:install-request', async () => {
     if (!installEvent) {
-      toast('Use your browser menu to add WalletPlanner to the home screen.');
+      toast(t('app.installMenu'));
       return;
     }
     installEvent.prompt();
     const choice = await installEvent.userChoice;
-    if (choice.outcome === 'accepted') toast('WalletPlanner installed.');
+    if (choice.outcome === 'accepted') toast(t('app.installed'));
     installEvent = null;
   });
 }
@@ -198,7 +206,7 @@ function paintAccount() {
       button.prepend(img);
     }
   }
-  if (button) button.setAttribute('aria-label', name ? `Account: ${name}` : 'Your account');
+  if (button) button.setAttribute('aria-label', name ? t('app.accountAria').replace('{name}', name) : t('nav.account'));
   if (!getActiveUserId()) document.getElementById('account-btn')?.setAttribute('hidden', '');
 }
 
@@ -233,19 +241,19 @@ async function paintSyncState() {
 
   if (!online) {
     chip.dataset.state = 'offline';
-    if (label) label.textContent = pending ? `${pending} queued` : 'Offline';
+    if (label) label.textContent = pending ? t('app.queued', { count: pending }) : t('sync.offline');
     chip.setAttribute('aria-label', pending
-      ? `Offline. ${pending} change${pending === 1 ? '' : 's'} waiting to upload.`
-      : 'Offline. Everything is saved in this browser.');
-    chip.title = 'Sync status: offline';
+      ? t(pending === 1 ? 'app.offlineWaitingOne' : 'app.offlineWaitingMany', { count: pending })
+      : t('app.offlineAllSaved'));
+    chip.title = t('app.syncStatusOffline');
     return;
   }
 
   chip.dataset.state = pending ? 'pending' : 'synced';
-  const text = pending ? `${pending} to sync` : lastSync ? 'Synced' : 'Online';
+  const text = pending ? t('app.toSync', { count: pending }) : lastSync ? t('sync.synced') : t('app.online');
   if (label) label.textContent = text;
-  chip.setAttribute('aria-label', `Sync status: ${text}. Tap for details.`);
-  chip.title = `Sync status: ${text}`;
+  chip.setAttribute('aria-label', t('app.syncStatus').replace('{text}', text));
+  chip.title = t('app.syncStatusTitle').replace('{text}', text);
 }
 
 boot().catch((error) => {
@@ -253,9 +261,9 @@ boot().catch((error) => {
   const main = document.getElementById('view');
   if (main) {
     main.innerHTML = `<div class="empty" style="margin-top:12vh">
-      <h1>WalletPlanner could not start</h1>
+      <h1>${t('app.startFailed')}</h1>
       <p></p>
-      <button class="btn primary" type="button" data-reload>Reload</button>
+      <button class="btn primary" type="button" data-reload>${t('common.retry')}</button>
     </div>`;
     // Text only: an error message must never become markup.
     main.querySelector('p').textContent = String(error.message || error);

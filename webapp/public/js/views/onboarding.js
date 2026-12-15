@@ -8,31 +8,27 @@
 
 import { icon, CURRENCIES, currencyInfo } from '../ui.js';
 import { getSettings, saveSettings as savePrefs } from '../db-offline.js';
+import { t, localizeDigits, currentLanguage, setLanguage } from '../i18n.js';
 
 const SLIDES = [
-  {
-    title: 'Every Taka & Dollar Accounted For',
-    body: 'Log an expense in three taps. Amount, category, done. Your balance updates as you type.',
-    art: artBalance,
-  },
-  {
-    title: 'Know What’s Safe to Spend',
-    body: 'Set a monthly cap or just your expected income. WalletPlanner divides what is left by the days remaining.',
-    art: artSafe,
-  },
-  {
-    title: 'Works Anywhere, Even Offline',
-    body: 'Entries save on this device first. No signal, no problem. Sync to your own server only when you want to.',
-    art: artOffline,
-  },
+  { title: 'onboarding.slide1Title', body: 'onboarding.slide1Body', art: artBalance },
+  { title: 'onboarding.slide2Title', body: 'onboarding.slide2Body', art: artSafe },
+  { title: 'onboarding.slide3Title', body: 'onboarding.slide3Body', art: artOffline },
+];
+
+const LANG_TABS = [
+  { code: 'en', label: 'EN' },
+  { code: 'bn', label: 'বাংলা' },
 ];
 
 const OUT_MS = 170;
 const IN_MS = 280;
 const SHIFT = 26;
+// Keep the current slide across a language change, which re-renders the view.
+let savedIndex = 0;
 
 export async function render(root) {
-  let index = 0;
+  let index = Math.min(savedIndex, SLIDES.length - 1);
   let busy = false;
   const settings = getSettings();
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -44,14 +40,19 @@ export async function render(root) {
     <div class="onboard">
       <div class="onboard-top">
         <span class="brand"><img class="brand-logo" src="/icons/logo-128.png" width="28" height="28" alt="" aria-hidden="true" /><span class="brand-name">WalletPlanner</span></span>
-        <button class="onboard-skip" type="button" data-skip>Skip</button>
+        <div class="onboard-top-right">
+          <div class="segmented onboard-lang" role="group" aria-label="${t('onboarding.languageAria')}">
+            ${LANG_TABS.map((tab) => `<button type="button" data-lang="${tab.code}" aria-pressed="${currentLanguage() === tab.code}">${tab.label}</button>`).join('')}
+          </div>
+          <button class="onboard-skip" type="button" data-skip>${t('common.skip')}</button>
+        </div>
       </div>
 
       <div class="slides" aria-live="polite"></div>
 
       <div class="onboard-foot">
         <div class="dots">
-          ${SLIDES.map((_, dot) => `<button class="dot-btn" type="button" data-dot="${dot}" aria-current="false" aria-label="Slide ${dot + 1}"><span></span></button>`).join('')}
+          ${SLIDES.map((_, dot) => `<button class="dot-btn" type="button" data-dot="${dot}" aria-current="false" aria-label="${escapeAttr(t('onboarding.slideAria', { number: dot + 1 }))}"><span></span></button>`).join('')}
         </div>
         <button class="btn primary lg block" type="button" data-next></button>
         <div data-second></div>
@@ -70,12 +71,12 @@ export async function render(root) {
     return `
       <section class="slide active">
         <div class="slide-art">${slide.art()}</div>
-        <p class="onboarding-step">Step ${at + 1} of ${SLIDES.length}</p>
-        <h1>${slide.title}</h1>
-        <p>${slide.body}</p>
+        <p class="onboarding-step">${t('onboarding.stepOf', { step: at + 1, total: SLIDES.length })}</p>
+        <h1>${t(slide.title)}</h1>
+        <p>${t(slide.body)}</p>
         ${last ? `
           <div class="field onboard-currency">
-            <label class="label" for="ob-currency">Currency</label>
+            <label class="label" for="ob-currency">${t('onboarding.currency')}</label>
             <select class="select" id="ob-currency">
               ${CURRENCIES.map((item) => `<option value="${item.code}" ${currency === item.code ? 'selected' : ''}>${item.code} · ${item.label}</option>`).join('')}
             </select>
@@ -86,12 +87,20 @@ export async function render(root) {
   const paint = () => {
     const chosen = root.querySelector('#ob-currency')?.value || settings.currency;
     layer.innerHTML = slideMarkup(index, chosen);
-    dots.forEach((dot, at) => dot.setAttribute('aria-current', String(at === index)));
+    dots.forEach((dot, at) => {
+      dot.setAttribute('aria-current', String(at === index));
+      dot.setAttribute('aria-label', t('onboarding.slideAria', { number: at + 1 }));
+    });
+    root.querySelectorAll('[data-lang]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.lang === currentLanguage()));
+    });
+    root.querySelector('.onboard-lang')?.setAttribute('aria-label', t('onboarding.languageAria'));
+    skip.textContent = t('common.skip');
     skip.hidden = index === SLIDES.length - 1;
-    next.innerHTML = `${index === SLIDES.length - 1 ? 'Start tracking' : 'Continue'} ${icon('arrowRight', 18)}`;
+    next.innerHTML = `${index === SLIDES.length - 1 ? t('onboarding.startTracking') : t('common.continue')} ${icon('arrowRight', 18)}`;
     second.innerHTML = index > 0
-      ? '<button class="btn ghost block" type="button" data-back>Back</button>'
-      : '<p class="field-hint onboard-note">No ads. Your data stays yours.</p>';
+      ? `<button class="btn ghost block" type="button" data-back>${t('common.back')}</button>`
+      : `<p class="field-hint onboard-note">${t('onboarding.noAds')}</p>`;
   };
 
   /** Swap the slide. delta > 0 goes forward (new card enters from the right). */
@@ -111,6 +120,7 @@ export async function render(root) {
     }
 
     index = target;
+    savedIndex = index;
     paint();
 
     if (!reduceMotion) {
@@ -142,6 +152,11 @@ export async function render(root) {
   };
 
   root.addEventListener('click', (event) => {
+    const langButton = event.target.closest('[data-lang]');
+    if (langButton) {
+      setLanguage(langButton.dataset.lang);
+      return;
+    }
     const dot = event.target.closest('[data-dot]');
     if (dot) {
       go(Number(dot.dataset.dot) - index);
@@ -164,8 +179,12 @@ export async function render(root) {
 
 /* ------------------------------- Inline art ------------------------------- */
 
+function escapeAttr(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function artBalance() {
-  return `<svg viewBox="0 0 240 200" role="img" aria-label="A ledger page with a coin being added">
+  return `<svg viewBox="0 0 240 200" role="img" aria-label="${escapeAttr(t('onboarding.art1Alt'))}">
     <defs><linearGradient id="ob1" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="var(--accent-primary)" stop-opacity=".16"/>
       <stop offset="1" stop-color="var(--accent-primary)" stop-opacity="0"/>
@@ -194,23 +213,23 @@ function artBalance() {
 }
 
 function artSafe() {
-  return `<svg viewBox="0 0 240 200" role="img" aria-label="A ring chart with a safe daily amount">
+  return `<svg viewBox="0 0 240 200" role="img" aria-label="${escapeAttr(t('onboarding.art2Alt'))}">
     <rect x="30" y="22" width="180" height="156" rx="18" fill="var(--surface-card)" stroke="var(--border-subtle)"/>
     <circle cx="86" cy="96" r="40" fill="none" stroke="var(--surface-muted)" stroke-width="16"/>
     <circle cx="86" cy="96" r="40" fill="none" stroke="var(--accent-primary)" stroke-width="16"
       stroke-dasharray="251" stroke-dashoffset="88" stroke-linecap="round" transform="rotate(-90 86 96)"/>
-    <text x="86" y="94" text-anchor="middle" font-size="11" fill="var(--text-secondary)">left</text>
-    <text x="86" y="110" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text-primary)">68%</text>
+    <text x="86" y="94" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${t('onboarding.artLeft')}</text>
+    <text x="86" y="110" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text-primary)">${localizeDigits('68')}%</text>
     <rect x="146" y="62" width="44" height="8" rx="4" fill="var(--text-tertiary)" opacity=".5"/>
     <rect x="146" y="80" width="30" height="8" rx="4" fill="var(--text-tertiary)" opacity=".3"/>
     <rect x="146" y="102" width="44" height="26" rx="8" fill="var(--accent-primary)" opacity=".14"/>
-    <text x="168" y="119" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent-primary)">per day</text>
+    <text x="168" y="119" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent-primary)">${t('onboarding.artPerDay')}</text>
     <path d="M146 144h44" stroke="var(--border-subtle)" stroke-width="6" stroke-linecap="round"/>
   </svg>`;
 }
 
 function artOffline() {
-  return `<svg viewBox="0 0 240 200" role="img" aria-label="A phone with a cloud and a check mark">
+  return `<svg viewBox="0 0 240 200" role="img" aria-label="${escapeAttr(t('onboarding.art3Alt'))}">
     <rect x="72" y="18" width="96" height="164" rx="18" fill="var(--surface-card)" stroke="var(--border-subtle)" stroke-width="2"/>
     <rect x="102" y="28" width="36" height="6" rx="3" fill="var(--border-subtle)"/>
     <rect x="84" y="46" width="72" height="34" rx="9" fill="var(--accent-primary)" opacity=".12"/>

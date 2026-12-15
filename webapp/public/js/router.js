@@ -5,14 +5,15 @@
 
 import { closeSheet } from './ui.js';
 import { getActiveUserId } from './db-offline.js';
+import { t } from './i18n.js';
 
 const ROUTES = {
-  '/auth': { view: () => import('./views/auth.js'), title: 'Sign in · WalletPlanner' },
-  '/': { view: () => import('./views/dashboard.js'), title: 'WalletPlanner · Home' },
-  '/transactions': { view: () => import('./views/transactions.js'), title: 'Activity · WalletPlanner' },
-  '/budgets': { view: () => import('./views/budgets.js'), title: 'Budgets · WalletPlanner' },
-  '/analytics': { view: () => import('./views/analytics.js'), title: 'Insights · WalletPlanner' },
-  '/settings': { view: () => import('./views/settings.js'), title: 'Settings · WalletPlanner' },
+  '/auth': { view: () => import('./views/auth.js'), title: 'titles.signIn' },
+  '/': { view: () => import('./views/dashboard.js'), title: 'titles.home' },
+  '/transactions': { view: () => import('./views/transactions.js'), title: 'titles.activity' },
+  '/budgets': { view: () => import('./views/budgets.js'), title: 'titles.budgets' },
+  '/analytics': { view: () => import('./views/analytics.js'), title: 'titles.insights' },
+  '/settings': { view: () => import('./views/settings.js'), title: 'titles.settings' },
 };
 
 let current = null;
@@ -141,7 +142,7 @@ async function paintRoute(path) {
     document.body.classList.remove('is-onboarding');
     if (path !== '/auth') history.replaceState({}, '', '/auth');
     current = '/auth';
-    document.title = 'Sign in · WalletPlanner';
+    document.title = t('titles.signIn');
     const { render } = await import('./views/auth.js');
     if (token !== renderToken) return;
     await render(main);
@@ -150,7 +151,7 @@ async function paintRoute(path) {
   }
 
   if (!onboarded()) {
-    document.title = 'Welcome · WalletPlanner';
+    document.title = t('titles.welcome');
     const { render } = await import('./views/onboarding.js');
     if (token !== renderToken) return;
     await render(main);
@@ -160,7 +161,7 @@ async function paintRoute(path) {
 
   const route = ROUTES[path];
   if (!route) {
-    document.title = 'Page not found · WalletPlanner';
+    document.title = t('titles.notFound');
     const { render } = await import('./views/not-found.js');
     if (token !== renderToken) return;
     await render(main);
@@ -168,7 +169,7 @@ async function paintRoute(path) {
     return;
   }
 
-  document.title = route.title;
+  document.title = t(route.title);
   try {
     const { render } = await route.view();
     if (token !== renderToken) return;
@@ -179,9 +180,9 @@ async function paintRoute(path) {
     console.error('View failed to render', error);
     main.innerHTML = `
       <div class="empty">
-        <h1>Something went wrong</h1>
-        <p>The view could not load. Reloading usually fixes it.</p>
-        <button class="btn primary" type="button" data-reload>Reload</button>
+        <h1>${t('common.error')}</h1>
+        <p>${t('common.errorBody')}</p>
+        <button class="btn primary" type="button" data-reload>${t('common.retry')}</button>
       </div>`;
     main.querySelector('[data-reload]')?.addEventListener('click', () => window.location.reload());
     main.removeAttribute('aria-busy');
