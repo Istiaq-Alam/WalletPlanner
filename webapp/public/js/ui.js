@@ -24,6 +24,32 @@ export function currencyInfo(code) {
   return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
 }
 
+/** Localized currency name, e.g. "US Dollar" or "মার্কিন ডলার". */
+export function currencyName(code) {
+  const info = currencyInfo(code);
+  const key = `currencies.${info.code}`;
+  const name = t(key);
+  return name === key ? info.label : name;
+}
+
+/** Wallet card format: "BDT 2,950.00৳", "USD 244.00$". */
+export function fmtWalletMoney(minor, currency = null) {
+  const settings = getSettings();
+  const info = currencyInfo(currency || settings.currency);
+  const value = (Number(minor) || 0) / 10 ** info.decimals;
+  const sign = value < 0 ? '-' : '';
+  let body;
+  try {
+    body = new Intl.NumberFormat(
+      currentLanguage() === 'bn' ? numberLocale() : (info.locale || settings.locale),
+      { minimumFractionDigits: info.decimals, maximumFractionDigits: info.decimals },
+    ).format(Math.abs(value));
+  } catch {
+    body = Math.abs(value).toFixed(info.decimals);
+  }
+  return `${sign}${info.code} ${localizeDigits(body)}${info.symbol}`;
+}
+
 /** minor units (cents) -> display string. `currency` overrides the base currency. */
 export function fmtMoney(minor, { compact = false, currency = null } = {}) {
   const settings = getSettings();

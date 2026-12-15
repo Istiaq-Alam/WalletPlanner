@@ -8,8 +8,8 @@ import {
   loadAll, walletBalances, defaultWallet,
 } from '../store.js';
 import {
-  escapeHtml, fmtMoney, icon, openSheet, closeSheet, toast, setBusy,
-  parseAmountToMinor, currencyInfo, CURRENCIES, todayInputValue,
+  escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
+  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue,
   WALLET_TYPES, walletBadge, walletIcon, walletTypeLabel, walletTypeMeta, walletCurrency,
 } from '../ui.js';
 import {
@@ -119,7 +119,7 @@ export async function render(root) {
           <span class="setting-sub">${t('settings.currencySub')}</span>
         </span>
         <select class="select select-inline" id="currency" aria-label="${t('settings.currency')}">
-          ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${item.code} ${item.symbol}</option>`).join('')}
+          ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
         </select>
       </label>
     </div>
@@ -170,7 +170,7 @@ export async function render(root) {
             <span class="setting-title">${escapeHtml(translateWalletName(wallet))}</span>
             <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}</span>
           </span>
-          <span class="setting-value">${escapeHtml(currency)} ${fmtMoney(balance, { currency })}</span>
+          <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </button>`).join('')}
       <button class="setting-row" type="button" data-add-wallet>
@@ -299,7 +299,7 @@ export async function render(root) {
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </a>
       <div class="setting-row">
-        <span class="setting-main"><span class="setting-sub">${escapeHtml(t('settings.aboutBuilt', { currency: currencyInfo(settings.currency).label }))}</span></span>
+        <span class="setting-main"><span class="setting-sub">${escapeHtml(t('settings.aboutBuilt', { currency: currencyName(settings.currency) }))}</span></span>
       </div>
     </div>
 
@@ -499,7 +499,7 @@ function openWalletSheet(wallet, walletCount, root) {
         <div class="field" id="w-currency-field" ${supportsCurrency(wallet?.type || 'cash') ? '' : 'hidden'}>
           <label class="label" for="w-currency">${t('settings.walletCurrency')}</label>
           <select class="select" id="w-currency">
-            ${CURRENCIES.map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${item.code} ${item.symbol}</option>`).join('')}
+            ${CURRENCIES.map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
           </select>
           <p class="field-hint">${escapeHtml(t('settings.walletCurrencyHint', { currency: baseCurrency }))}</p>
         </div>

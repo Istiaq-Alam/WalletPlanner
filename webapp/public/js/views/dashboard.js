@@ -7,7 +7,7 @@ import {
   loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
 } from '../store.js';
 import {
-  escapeHtml, fmtMoney, fmtMoneyShort, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
+  escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
   currentMonth, shiftMonth, openSheet, closeSheet, toast, setBusy, parseAmountToMinor,
   currencyInfo,
 } from '../ui.js';
@@ -424,7 +424,7 @@ function walletLines(data) {
     .map(({ wallet, balance, currency }) => `
       <div class="budget-line">
         <span class="budget-name"><span class="dot" style="background:${escapeHtml(wallet.color_hex)}"></span>${escapeHtml(translateWalletName(wallet))}</span>
-        <span class="setting-value">${escapeHtml(currency)} ${escapeHtml(fmtMoney(balance, { currency }))}</span>
+        <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
       </div>`).join('');
 }
 

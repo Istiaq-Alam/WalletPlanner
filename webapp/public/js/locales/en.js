@@ -1,5 +1,10 @@
 /* English strings. Keys are grouped by area. Every key here must exist in bn.js. */
 export default {
+  currencies: {
+    BDT: 'Bangladeshi Taka', USD: 'US Dollar', EUR: 'Euro', GBP: 'British Pound',
+    INR: 'Indian Rupee', JPY: 'Japanese Yen', IDR: 'Indonesian Rupiah', PHP: 'Philippine Peso',
+    NGN: 'Nigerian Naira', BRL: 'Brazilian Real', AUD: 'Australian Dollar', CAD: 'Canadian Dollar',
+  },
   common: {
     appName: 'WalletPlanner',
     save: 'Save',

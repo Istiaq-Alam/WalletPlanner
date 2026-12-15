@@ -6,7 +6,7 @@
  * inside `.slides`, so the old card slides out and the new one slides in.
  */
 
-import { icon, CURRENCIES, currencyInfo } from '../ui.js';
+import { escapeHtml, icon, CURRENCIES, currencyInfo, currencyName } from '../ui.js';
 import { getSettings, saveSettings as savePrefs } from '../db-offline.js';
 import { t, localizeDigits, currentLanguage, setLanguage } from '../i18n.js';
 
@@ -78,7 +78,7 @@ export async function render(root) {
           <div class="field onboard-currency">
             <label class="label" for="ob-currency">${t('onboarding.currency')}</label>
             <select class="select" id="ob-currency">
-              ${CURRENCIES.map((item) => `<option value="${item.code}" ${currency === item.code ? 'selected' : ''}>${item.code} · ${item.label}</option>`).join('')}
+              ${CURRENCIES.map((item) => `<option value="${item.code}" ${currency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
             </select>
           </div>` : ''}
       </section>`;

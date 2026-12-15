@@ -1,5 +1,10 @@
 /* Bangla strings. Keys mirror en.js. Keep the wording natural, not word-for-word. */
 export default {
+  currencies: {
+    BDT: 'বাংলাদেশি টাকা', USD: 'মার্কিন ডলার', EUR: 'ইউরো', GBP: 'ব্রিটিশ পাউন্ড',
+    INR: 'ভারতীয় রুপি', JPY: 'জাপানি ইয়েন', IDR: 'ইন্দোনেশীয় রুপিয়া', PHP: 'ফিলিপিন পেসো',
+    NGN: 'নাইজেরিয়ান নাইরা', BRL: 'ব্রাজিলীয় রিয়াল', AUD: 'অস্ট্রেলীয় ডলার', CAD: 'কানাডীয় ডলার',
+  },
   common: {
     appName: 'ওয়ালেটপ্ল্যানার',
     save: 'সংরক্ষণ করুন',
