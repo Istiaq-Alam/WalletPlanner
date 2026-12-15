@@ -243,8 +243,7 @@ async function upsertRow(env, table, input, now, userId) {
   if (table === 'wallets' && !row.color_hex) row.color_hex = '#0f6f5c';
   if (table === 'wallets' && row.opening_balance_minor == null) row.opening_balance_minor = 0;
   if (table === 'wallets') {
-    const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'JPY', 'IDR', 'PHP', 'NGN', 'BRL', 'AUD', 'CAD'];
-    if (row.currency && !currencies.includes(row.currency)) {
+    if (row.currency && !/^[A-Z]{3}$/.test(row.currency)) {
       throw Object.assign(new Error('Unknown currency'), { status: 422 });
     }
     if (row.type !== 'bank' && row.type !== 'card') row.currency = null;
@@ -297,8 +296,7 @@ async function checkRules(env, table, row, previous, userId) {
     throw Object.assign(new Error('A wallet needs a name'), { status: 422 });
   }
   if (table === 'wallets') {
-    const currencies = ['BDT', 'USD', 'EUR', 'GBP', 'INR', 'JPY', 'IDR', 'PHP', 'NGN', 'BRL', 'AUD', 'CAD'];
-    if (row.currency && !currencies.includes(row.currency)) {
+    if (row.currency && !/^[A-Z]{3}$/.test(row.currency)) {
       throw Object.assign(new Error('Unknown currency'), { status: 422 });
     }
     if (row.type !== 'bank' && row.type !== 'card') row.currency = null;

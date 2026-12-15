@@ -6,14 +6,63 @@ import { getSettings } from './db-offline.js';
 import { t, currentLanguage, numberLocale, dateLocale, normalizeDigits, localizeDigits } from './i18n.js';
 
 export const CURRENCIES = [
+  // South Asia
   { code: 'BDT', symbol: '৳', label: 'Bangladeshi Taka', locale: 'en-BD', decimals: 2 },
+  { code: 'INR', symbol: '₹', label: 'Indian Rupee', locale: 'en-IN', decimals: 2 },
+  { code: 'PKR', symbol: 'Rs', label: 'Pakistani Rupee', locale: 'en-PK', decimals: 2 },
+  { code: 'LKR', symbol: 'Rs', label: 'Sri Lankan Rupee', locale: 'si-LK', decimals: 2 },
+  { code: 'NPR', symbol: 'रू', label: 'Nepalese Rupee', locale: 'ne-NP', decimals: 2 },
+  { code: 'BTN', symbol: 'Nu.', label: 'Bhutanese Ngultrum', locale: 'dz-BT', decimals: 2 },
+  { code: 'MVR', symbol: 'Rf', label: 'Maldivian Rufiyaa', locale: 'dv-MV', decimals: 2 },
+  { code: 'AFN', symbol: '؋', label: 'Afghan Afghani', locale: 'fa-AF', decimals: 2 },
+  // East Asia
+  { code: 'CNY', symbol: '¥', label: 'Chinese Yuan', locale: 'zh-CN', decimals: 2 },
+  { code: 'JPY', symbol: '¥', label: 'Japanese Yen', locale: 'ja-JP', decimals: 0 },
+  { code: 'KRW', symbol: '₩', label: 'South Korean Won', locale: 'ko-KR', decimals: 0 },
+  { code: 'KPW', symbol: '₩', label: 'North Korean Won', locale: 'ko-KP', decimals: 2 },
+  { code: 'HKD', symbol: 'HK$', label: 'Hong Kong Dollar', locale: 'zh-HK', decimals: 2 },
+  { code: 'TWD', symbol: 'NT$', label: 'New Taiwan Dollar', locale: 'zh-TW', decimals: 2 },
+  { code: 'MNT', symbol: '₮', label: 'Mongolian Tugrik', locale: 'mn-MN', decimals: 2 },
+  // Southeast Asia
+  { code: 'IDR', symbol: 'Rp', label: 'Indonesian Rupiah', locale: 'id-ID', decimals: 0 },
+  { code: 'PHP', symbol: '₱', label: 'Philippine Peso', locale: 'en-PH', decimals: 2 },
+  { code: 'SGD', symbol: 'S$', label: 'Singapore Dollar', locale: 'en-SG', decimals: 2 },
+  { code: 'MYR', symbol: 'RM', label: 'Malaysian Ringgit', locale: 'ms-MY', decimals: 2 },
+  { code: 'THB', symbol: '฿', label: 'Thai Baht', locale: 'th-TH', decimals: 2 },
+  { code: 'VND', symbol: '₫', label: 'Vietnamese Dong', locale: 'vi-VN', decimals: 0 },
+  { code: 'KHR', symbol: '៛', label: 'Cambodian Riel', locale: 'km-KH', decimals: 2 },
+  { code: 'LAK', symbol: '₭', label: 'Lao Kip', locale: 'lo-LA', decimals: 2 },
+  { code: 'MMK', symbol: 'K', label: 'Myanmar Kyat', locale: 'my-MM', decimals: 2 },
+  { code: 'BND', symbol: 'B$', label: 'Brunei Dollar', locale: 'ms-BN', decimals: 2 },
+  // Central Asia
+  { code: 'KZT', symbol: '₸', label: 'Kazakhstani Tenge', locale: 'kk-KZ', decimals: 2 },
+  { code: 'KGS', symbol: 'сом', label: 'Kyrgyzstani Som', locale: 'ky-KG', decimals: 2 },
+  { code: 'TJS', symbol: 'SM', label: 'Tajikistani Somoni', locale: 'tg-TJ', decimals: 2 },
+  { code: 'TMT', symbol: 'm', label: 'Turkmenistani Manat', locale: 'tk-TM', decimals: 2 },
+  { code: 'UZS', symbol: "so'm", label: 'Uzbekistani Sum', locale: 'uz-UZ', decimals: 2 },
+  // West Asia / Middle East
+  { code: 'AED', symbol: 'د.إ', label: 'UAE Dirham', locale: 'ar-AE', decimals: 2 },
+  { code: 'SAR', symbol: 'SR', label: 'Saudi Riyal', locale: 'ar-SA', decimals: 2 },
+  { code: 'QAR', symbol: 'QR', label: 'Qatari Riyal', locale: 'ar-QA', decimals: 2 },
+  { code: 'KWD', symbol: 'KD', label: 'Kuwaiti Dinar', locale: 'ar-KW', decimals: 3 },
+  { code: 'BHD', symbol: 'BD', label: 'Bahraini Dinar', locale: 'ar-BH', decimals: 3 },
+  { code: 'OMR', symbol: 'RO', label: 'Omani Rial', locale: 'ar-OM', decimals: 3 },
+  { code: 'JOD', symbol: 'JD', label: 'Jordanian Dinar', locale: 'ar-JO', decimals: 3 },
+  { code: 'ILS', symbol: '₪', label: 'Israeli New Shekel', locale: 'he-IL', decimals: 2 },
+  { code: 'LBP', symbol: 'ل.ل', label: 'Lebanese Pound', locale: 'ar-LB', decimals: 2 },
+  { code: 'SYP', symbol: '£S', label: 'Syrian Pound', locale: 'ar-SY', decimals: 2 },
+  { code: 'IQD', symbol: 'ع.د', label: 'Iraqi Dinar', locale: 'ar-IQ', decimals: 3 },
+  { code: 'IRR', symbol: '﷼', label: 'Iranian Rial', locale: 'fa-IR', decimals: 2 },
+  { code: 'YER', symbol: '﷼', label: 'Yemeni Rial', locale: 'ar-YE', decimals: 2 },
+  { code: 'TRY', symbol: '₺', label: 'Turkish Lira', locale: 'tr-TR', decimals: 2 },
+  { code: 'AZN', symbol: '₼', label: 'Azerbaijani Manat', locale: 'az-AZ', decimals: 2 },
+  { code: 'AMD', symbol: '֏', label: 'Armenian Dram', locale: 'hy-AM', decimals: 2 },
+  { code: 'GEL', symbol: '₾', label: 'Georgian Lari', locale: 'ka-GE', decimals: 2 },
+  { code: 'RUB', symbol: '₽', label: 'Russian Ruble', locale: 'ru-RU', decimals: 2 },
+  // Other regions already in the list
   { code: 'USD', symbol: '$', label: 'US Dollar', locale: 'en-US', decimals: 2 },
   { code: 'EUR', symbol: '€', label: 'Euro', locale: 'de-DE', decimals: 2 },
   { code: 'GBP', symbol: '£', label: 'British Pound', locale: 'en-GB', decimals: 2 },
-  { code: 'INR', symbol: '₹', label: 'Indian Rupee', locale: 'en-IN', decimals: 2 },
-  { code: 'JPY', symbol: '¥', label: 'Japanese Yen', locale: 'ja-JP', decimals: 0 },
-  { code: 'IDR', symbol: 'Rp', label: 'Indonesian Rupiah', locale: 'id-ID', decimals: 0 },
-  { code: 'PHP', symbol: '₱', label: 'Philippine Peso', locale: 'en-PH', decimals: 2 },
   { code: 'NGN', symbol: '₦', label: 'Nigerian Naira', locale: 'en-NG', decimals: 2 },
   { code: 'BRL', symbol: 'R$', label: 'Brazilian Real', locale: 'pt-BR', decimals: 2 },
   { code: 'AUD', symbol: 'A$', label: 'Australian Dollar', locale: 'en-AU', decimals: 2 },
@@ -32,21 +81,13 @@ export function currencyName(code) {
   return name === key ? info.label : name;
 }
 
-/** Wallet card format: "BDT 2,950.00৳", "USD 244.00$". */
+/** Wallet card format, e.g. "BDT 2950.00৳" or "USD 244.00$". */
 export function fmtWalletMoney(minor, currency = null) {
   const settings = getSettings();
   const info = currencyInfo(currency || settings.currency);
   const value = (Number(minor) || 0) / 10 ** info.decimals;
   const sign = value < 0 ? '-' : '';
-  let body;
-  try {
-    body = new Intl.NumberFormat(
-      currentLanguage() === 'bn' ? numberLocale() : (info.locale || settings.locale),
-      { minimumFractionDigits: info.decimals, maximumFractionDigits: info.decimals },
-    ).format(Math.abs(value));
-  } catch {
-    body = Math.abs(value).toFixed(info.decimals);
-  }
+  const body = Math.abs(value).toFixed(info.decimals);
   return `${sign}${info.code} ${localizeDigits(body)}${info.symbol}`;
 }
 
@@ -340,6 +381,7 @@ const ICON_PATHS = {
   cloud: '<path d="M7 18h9.5a3.5 3.5 0 0 0 .3-7A5.5 5.5 0 0 0 6.4 9.6 4.2 4.2 0 0 0 7 18z"/>',
   cloudOff: '<path d="M3 3l18 18"/><path d="M8.2 5.6A5.5 5.5 0 0 1 17 10.9a3.5 3.5 0 0 1 1.6 6.1"/><path d="M6.4 9.6A4.2 4.2 0 0 0 7 18h9"/>',
   chevronRight: '<path d="m9 5 7 7-7 7"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   walletArrow: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M15 15h3"/>',
   file: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/>',
   repeat: '<path d="M4 9V7a3 3 0 0 1 3-3h9"/><path d="m13 1.5 3 2.5-3 2.5"/><path d="M20 15v2a3 3 0 0 1-3 3H8"/><path d="m11 22.5-3-2.5 3-2.5"/>',
@@ -549,6 +591,203 @@ function sheetDrag(sheet, backdrop, close) {
 
   sheet.addEventListener('pointerup', finish, { passive: true });
   sheet.addEventListener('pointercancel', finish, { passive: true });
+}
+
+/* ----------------------------- custom dropdowns -------------------------- */
+
+let selectMenuEl = null;
+let openSelect = null;
+
+function closeSelectMenu({ restoreFocus = false } = {}) {
+  if (!openSelect) return;
+  const { trigger, menu } = openSelect;
+  menu.hidden = true;
+  trigger.setAttribute('aria-expanded', 'false');
+  openSelect = null;
+  if (restoreFocus) trigger.focus();
+}
+
+function ensureSelectMenu() {
+  if (selectMenuEl) return selectMenuEl;
+  selectMenuEl = document.createElement('div');
+  selectMenuEl.className = 'cselect-menu';
+  selectMenuEl.setAttribute('role', 'listbox');
+  selectMenuEl.hidden = true;
+  document.body.appendChild(selectMenuEl);
+  return selectMenuEl;
+}
+
+function positionSelectMenu(trigger, menu) {
+  menu.style.minWidth = `${Math.round(trigger.getBoundingClientRect().width)}px`;
+  menu.style.maxWidth = `${Math.max(220, window.innerWidth - 16)}px`;
+  const rect = trigger.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom - 8;
+  const spaceAbove = rect.top - 8;
+  const placeAbove = spaceBelow < Math.min(menuRect.height, 260) && spaceAbove > spaceBelow;
+  const maxHeight = Math.max(140, Math.min(340, placeAbove ? spaceAbove - 8 : spaceBelow - 8));
+  menu.style.maxHeight = `${maxHeight}px`;
+  const width = Math.min(menu.offsetWidth, window.innerWidth - 16);
+  const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+  const top = placeAbove
+    ? Math.max(8, rect.top - Math.min(menuRect.height, maxHeight) - 6)
+    : Math.min(window.innerHeight - 8, rect.bottom + 6);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+function openSelectMenu(select, trigger) {
+  if (openSelect?.trigger === trigger) {
+    closeSelectMenu();
+    return;
+  }
+  closeSelectMenu();
+  const options = [...select.options];
+  if (!options.length) return;
+  const menu = ensureSelectMenu();
+  menu.innerHTML = '';
+  options.forEach((option, index) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'cselect-option';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(index === select.selectedIndex));
+    item.textContent = option.textContent;
+    item.disabled = option.disabled;
+    item.addEventListener('click', () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      closeSelectMenu({ restoreFocus: true });
+    });
+    menu.appendChild(item);
+  });
+  menu.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  positionSelectMenu(trigger, menu);
+  openSelect = { select, trigger, menu };
+  const selected = menu.querySelector('[aria-selected="true"]');
+  if (selected) {
+    menu.scrollTop = Math.max(0, selected.offsetTop - menu.clientHeight / 2 + selected.offsetHeight / 2);
+    selected.focus({ preventScroll: true });
+  }
+}
+
+export function enhanceSelect(select) {
+  if (!select || select.dataset.cselect === '1') return;
+  select.dataset.cselect = '1';
+  const wrapper = document.createElement('div');
+  wrapper.className = `cselect${select.classList.contains('select-inline') ? ' cselect-inline' : ''}`;
+  select.parentNode.insertBefore(wrapper, select);
+  wrapper.appendChild(select);
+  select.classList.add('cselect-native');
+  select.tabIndex = -1;
+  select.setAttribute('aria-hidden', 'true');
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'cselect-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  const labelEl = document.createElement('span');
+  labelEl.className = 'cselect-label';
+  const chevronEl = document.createElement('span');
+  chevronEl.className = 'cselect-chevron';
+  chevronEl.innerHTML = icon('chevronDown', 16);
+  trigger.append(labelEl, chevronEl);
+  wrapper.appendChild(trigger);
+  const sync = () => {
+    const option = select.options[select.selectedIndex];
+    labelEl.textContent = option ? option.textContent : '';
+    trigger.disabled = select.disabled || !select.options.length;
+  };
+  const aria = select.getAttribute('aria-label')
+    || (select.id ? document.querySelector(`label[for="${CSS.escape(select.id)}"]`)?.textContent.trim() : '')
+    || '';
+  if (aria) trigger.setAttribute('aria-label', aria);
+  sync();
+  select.addEventListener('change', sync);
+  new MutationObserver(sync).observe(select, { childList: true, subtree: true, characterData: true });
+  if (select.id) {
+    const label = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+    if (label) {
+      label.addEventListener('click', (event) => {
+        event.preventDefault();
+        trigger.focus();
+        trigger.click();
+      });
+    }
+  }
+  trigger.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!trigger.disabled) openSelectMenu(select, trigger);
+  });
+  trigger.addEventListener('keydown', (event) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      openSelectMenu(select, trigger);
+    }
+  });
+}
+
+function scanSelects(root = document) {
+  if (root.matches?.('select:not([data-cselect])')) enhanceSelect(root);
+  root.querySelectorAll?.('select:not([data-cselect])').forEach(enhanceSelect);
+}
+
+let selectObserver = null;
+
+function initCustomSelects() {
+  if (typeof document === 'undefined' || selectObserver) return;
+  scanSelects(document);
+  selectObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        scanSelects(node);
+      }
+    }
+  });
+  selectObserver.observe(document.documentElement || document, { childList: true, subtree: true });
+  document.addEventListener('pointerdown', (event) => {
+    if (!openSelect) return;
+    if (openSelect.menu.contains(event.target) || openSelect.trigger.contains(event.target)) return;
+    closeSelectMenu();
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (!openSelect) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSelectMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const items = [...openSelect.menu.querySelectorAll('.cselect-option:not(:disabled)')];
+      if (!items.length) return;
+      event.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : (index - 1 + items.length) % items.length;
+      items[next].focus();
+    }
+  });
+  window.addEventListener('scroll', (event) => {
+    if (!openSelect) return;
+    if (event.target instanceof Node && openSelect.menu.contains(event.target)) return;
+    const rect = openSelect.trigger.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      closeSelectMenu();
+      return;
+    }
+    positionSelectMenu(openSelect.trigger, openSelect.menu);
+  }, true);
+  window.addEventListener('resize', () => closeSelectMenu());
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initCustomSelects, { once: true });
+  else initCustomSelects();
 }
 
 export function confirmSheet({ title, message, confirmLabel = t('common.confirm'), danger = false }) {

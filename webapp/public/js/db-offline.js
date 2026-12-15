@@ -199,7 +199,17 @@ export async function softDeleteRow(table, id, { queue = true } = {}) {
 export async function mergeServerRow(table, row) {
   const pending = await pendingIds(table);
   if (pending.has(row.id)) return false;
-  await tx(table, 'readwrite', (store) => store.put(row));
+  let next = row;
+  // Older server rows have no wallet currency. Keep the value saved on this
+  // device and queue it again, so a failed sync never loses it.
+  if (table === 'wallets' && !row.currency && (row.type === 'bank' || row.type === 'card')) {
+    const local = await getRow('wallets', row.id);
+    if (local?.currency) {
+      next = { ...row, currency: local.currency };
+      await enqueue({ table: 'wallets', op: 'upsert', data: next });
+    }
+  }
+  await tx(table, 'readwrite', (store) => store.put(next));
   return true;
 }
 

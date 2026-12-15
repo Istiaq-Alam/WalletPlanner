@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Copy code · WalletPlanner</title>
+  <link rel="stylesheet" href="/css/info.css" />
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    .copy-card { width: min(420px, 100%); border: 1px solid var(--border, #dde5e1); border-radius: 18px; padding: 28px; background: var(--surface, #fff); text-align: center; }
+    .copy-code { font-family: ui-monospace, monospace; font-size: 38px; letter-spacing: 10px; color: #078a6e; margin: 18px 0; }
+    .copy-btn { border: 0; border-radius: 12px; padding: 12px 22px; background: #078a6e; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .copy-note { color: #4b5651; font-size: 14px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <main class="copy-card">
+    <h1>Your WalletPlanner code</h1>
+    <p class="copy-note" id="copy-status">Reading your code…</p>
+    <div class="copy-code" id="copy-code" aria-live="polite"></div>
+    <button class="copy-btn" id="copy-btn" type="button" hidden>Copy code</button>
+    <p class="copy-note" id="copy-expiry" hidden>This code works one time only and expires in 10 minutes.</p>
+  </main>
+  <script src="/js/copy-code.js" defer></script>
+</body>
+</html>

@@ -1,9 +1,22 @@
 /* English strings. Keys are grouped by area. Every key here must exist in bn.js. */
 export default {
   currencies: {
-    BDT: 'Bangladeshi Taka', USD: 'US Dollar', EUR: 'Euro', GBP: 'British Pound',
-    INR: 'Indian Rupee', JPY: 'Japanese Yen', IDR: 'Indonesian Rupiah', PHP: 'Philippine Peso',
-    NGN: 'Nigerian Naira', BRL: 'Brazilian Real', AUD: 'Australian Dollar', CAD: 'Canadian Dollar',
+    BDT: 'Bangladeshi Taka', INR: 'Indian Rupee', PKR: 'Pakistani Rupee', LKR: 'Sri Lankan Rupee',
+    NPR: 'Nepalese Rupee', BTN: 'Bhutanese Ngultrum', MVR: 'Maldivian Rufiyaa', AFN: 'Afghan Afghani',
+    CNY: 'Chinese Yuan', JPY: 'Japanese Yen', KRW: 'South Korean Won', KPW: 'North Korean Won',
+    HKD: 'Hong Kong Dollar', TWD: 'New Taiwan Dollar', MNT: 'Mongolian Tugrik',
+    IDR: 'Indonesian Rupiah', PHP: 'Philippine Peso', SGD: 'Singapore Dollar', MYR: 'Malaysian Ringgit',
+    THB: 'Thai Baht', VND: 'Vietnamese Dong', KHR: 'Cambodian Riel', LAK: 'Lao Kip',
+    MMK: 'Myanmar Kyat', BND: 'Brunei Dollar',
+    KZT: 'Kazakhstani Tenge', KGS: 'Kyrgyzstani Som', TJS: 'Tajikistani Somoni', TMT: 'Turkmenistani Manat',
+    UZS: 'Uzbekistani Sum',
+    AED: 'UAE Dirham', SAR: 'Saudi Riyal', QAR: 'Qatari Riyal', KWD: 'Kuwaiti Dinar', BHD: 'Bahraini Dinar',
+    OMR: 'Omani Rial', JOD: 'Jordanian Dinar', ILS: 'Israeli New Shekel', LBP: 'Lebanese Pound',
+    SYP: 'Syrian Pound', IQD: 'Iraqi Dinar', IRR: 'Iranian Rial', YER: 'Yemeni Rial',
+    TRY: 'Turkish Lira', AZN: 'Azerbaijani Manat', AMD: 'Armenian Dram', GEL: 'Georgian Lari',
+    RUB: 'Russian Ruble',
+    USD: 'US Dollar', EUR: 'Euro', GBP: 'British Pound', NGN: 'Nigerian Naira',
+    BRL: 'Brazilian Real', AUD: 'Australian Dollar', CAD: 'Canadian Dollar',
   },
   common: {
     appName: 'WalletPlanner',

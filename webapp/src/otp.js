@@ -185,7 +185,7 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
-function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
+function otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl }) {
   const reset = purpose === 'password_reset';
   const removal = purpose === 'admin_delete_user';
   const selfRemoval = purpose === 'account_delete';
@@ -203,27 +203,32 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
       : selfRemoval
         ? 'You asked to delete your WalletPlanner account. Use this code to confirm. It removes your wallets, entries, budgets, goals and receipts for good.'
         : 'Use this code to activate your WalletPlanner account.';
+  const warning = removal || selfRemoval
+    ? 'If you did not ask for this code, ignore this email. No account is deleted without it.'
+    : 'If you did not ask for this code, ignore this email. Nobody can open your ledger without it.';
   const action = reset ? 'Reset password' : removal ? 'Delete account' : selfRemoval ? 'Delete my account' : 'Activate account';
   const safeName = escapeHtml(toName || toEmail);
+  const copyUrl = `${appUrl}/copy-code.html#${encodeURIComponent(otpCode)}`;
   const html = `<!doctype html>
 <html lang="en"><body style="margin:0;padding:0;background:#F6F8F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F8F7;padding:28px 12px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #E3E8E5;border-radius:20px;overflow:hidden;">
-        <tr><td style="background:linear-gradient(135deg,#078A6E,#00C698);padding:22px 26px;color:#FFFFFF;">
+        <tr><td style="background:#078A6E;padding:22px 26px;color:#FFFFFF;">
           <div style="font-size:18px;font-weight:800;letter-spacing:-0.01em;">WalletPlanner</div>
           <div style="font-size:13px;opacity:.85;margin-top:2px;">${action}</div>
         </td></tr>
         <tr><td style="padding:26px;">
           <p style="margin:0 0 10px;font-size:15px;color:#111413;">Hello ${safeName},</p>
           <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#4B5651;">${lead}</p>
-          <div style="text-align:center;margin:0 0 20px;">
+          <div style="text-align:center;margin:0 0 16px;">
             <div style="display:inline-block;padding:16px 24px;border-radius:14px;background:#F1F5F3;border:1px solid #DDE5E1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#078A6E;">${escapeHtml(otpCode)}</div>
           </div>
+          <div style="text-align:center;margin:0 0 20px;">
+            <a href="${escapeHtml(copyUrl)}" target="_blank" rel="noopener" style="display:inline-block;padding:11px 22px;border-radius:10px;background:#078A6E;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">Copy OTP</a>
+          </div>
           <p style="margin:0 0 6px;font-size:13px;color:#4B5651;">This code expires in 10 minutes. It works one time only.</p>
-          <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">${removal || selfRemoval
-            ? 'If you did not ask for this code, ignore this email. No account is deleted without it.'
-            : 'If you did not ask for this code, ignore this email. Nobody can open your ledger without it.'}</p>
+          <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">${warning}</p>
           <hr style="border:none;border-top:1px solid #E3E8E5;margin:0 0 16px;" />
           <p style="margin:0;font-size:12px;color:#6C7873;">Need help? Contact ${escapeHtml(support)}</p>
         </td></tr>
@@ -232,47 +237,62 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
     </td></tr>
   </table>
 </body></html>`;
+  const text = [
+    `Hello ${toName || toEmail},`,
+    '',
+    lead,
+    '',
+    `Your WalletPlanner verification code: ${otpCode}`,
+    '',
+    'This code expires in 10 minutes. It works one time only.',
+    warning,
+    '',
+    `Need help? Contact ${support}`,
+    '',
+    'You received this email because a verification code was requested for your WalletPlanner account.',
+    'WalletPlanner - your ledger, only yours',
+  ].join('\r\n');
 
-  return { subject, html };
+  return { subject, html, text };
 }
 
-/**
- * Plain-text version of an HTML mail. Mail filters score a message with only
- * HTML lower than one that also has a text part (multipart/alternative).
- */
-function htmlToText(html) {
-  return String(html)
-    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/(p|div|tr|h\d)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n\s*\n+/g, '\n\n')
-    .trim();
+function base64Lines(text) {
+  let binary = '';
+  const bytes = encoder.encode(text);
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return (btoa(binary).match(/.{1,76}/g) || ['']).join('\r\n');
 }
 
-/** RFC 2822 message, base64url encoded for the Gmail API. */
-function rawMessage({ from, replyTo, to, subject, html }) {
+/** RFC 2822 multipart/alternative message, base64url encoded for the Gmail API. */
+function rawMessage({ from, replyTo, to, subject, html, text }) {
   const boundary = `wp-alt-${crypto.randomUUID()}`;
+  const plain = text || html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const lines = [
     `From: WalletPlanner <${from}>`,
     `Reply-To: ${replyTo}`,
     `To: ${to}`,
     `Subject: ${subject}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@walletplanner.pages.dev>`,
+    `X-Entity-Ref-ID: ${crypto.randomUUID()}`,
+    'Auto-Submitted: auto-generated',
+    'X-Auto-Response-Suppress: All',
+    'Organization: WalletPlanner',
+    'Content-Language: en',
     'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',
     `--${boundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
-    'Content-Transfer-Encoding: 8bit',
+    'Content-Transfer-Encoding: base64',
     '',
-    htmlToText(html),
+    base64Lines(plain),
     '',
     `--${boundary}`,
     'Content-Type: text/html; charset="UTF-8"',
-    'Content-Transfer-Encoding: 8bit',
+    'Content-Transfer-Encoding: base64',
     '',
-    html,
+    base64Lines(html),
     '',
     `--${boundary}--`,
     '',
@@ -294,8 +314,9 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
     return { devFallback: true };
   }
   const support = supportEmail(env);
-  const { subject, html } = otpEmail({ toEmail, toName, otpCode, purpose, support });
-  const raw = rawMessage({ from: support, replyTo: support, to: toEmail, subject, html });
+  const appUrl = String(env.APP_URL || 'https://walletplanner.pages.dev').replace(/\/+$/, '');
+  const { subject, html, text } = otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl });
+  const raw = rawMessage({ from: support, replyTo: support, to: toEmail, subject, html, text });
 
   const token = await gmailAccessToken(env);
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

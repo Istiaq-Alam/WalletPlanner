@@ -198,6 +198,9 @@
 :root[data-skin='brutalist'] .segmented,
 :root[data-skin='brutalist'] .segmented button,
 :root[data-skin='brutalist'] .select,
+:root[data-skin='brutalist'] .cselect-trigger,
+:root[data-skin='brutalist'] .cselect-menu,
+:root[data-skin='brutalist'] .cselect-option,
 :root[data-skin='brutalist'] .input {
   border-radius: 0;
   text-transform: uppercase;
