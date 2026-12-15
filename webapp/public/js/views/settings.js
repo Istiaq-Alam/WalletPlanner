@@ -504,6 +504,9 @@ function walletDetailLine(wallet) {
   if (wallet.type === 'bank') {
     return [details.bankName, maskDigits(details.accountNumber)].filter(Boolean).join(' · ');
   }
+  if (wallet.type === 'bkash' || wallet.type === 'nagad') {
+    return maskDigits(details.mobile);
+  }
   return '';
 }
 
@@ -562,10 +565,17 @@ function openWalletSheet(wallet, walletCount, root) {
           <input class="input" id="w-card-number" inputmode="numeric" maxlength="23" autocomplete="off" value="${escapeHtml(details.cardNumber || '')}" />
           <label class="label" for="w-card-holder" style="margin-top:12px">${t('settings.cardHolder')}</label>
           <input class="input" id="w-card-holder" maxlength="60" autocomplete="off" value="${escapeHtml(details.cardHolder || '')}" />
-          <label class="label" for="w-card-expiry" style="margin-top:12px">${t('settings.cardExpiry')}</label>
-          <input class="input" id="w-card-expiry" placeholder="MM/YY" maxlength="5" autocomplete="off" value="${escapeHtml(details.expiry || '')}" />
-          <label class="label" for="w-card-network" style="margin-top:12px">${t('settings.cardNetwork')}</label>
-          <input class="input" id="w-card-network" maxlength="20" autocomplete="off" value="${escapeHtml(details.network || '')}" />
+          <div id="w-card-extra" ${initialCurrency === 'MRT' ? 'hidden' : ''}>
+            <label class="label" for="w-card-expiry" style="margin-top:12px">${t('settings.cardExpiry')}</label>
+            <input class="input" id="w-card-expiry" placeholder="MM/YY" maxlength="5" autocomplete="off" value="${escapeHtml(details.expiry || '')}" />
+            <label class="label" for="w-card-network" style="margin-top:12px">${t('settings.cardNetwork')}</label>
+            <input class="input" id="w-card-network" maxlength="20" autocomplete="off" value="${escapeHtml(details.network || '')}" />
+          </div>
+          <p class="field-hint">${escapeHtml(t('settings.detailsHint'))}</p>
+        </div>
+        <div class="field" id="w-mobile-fields" ${(wallet?.type === 'bkash' || wallet?.type === 'nagad') ? '' : 'hidden'}>
+          <label class="label" for="w-mobile-number">${t('settings.mobileNumber')}</label>
+          <input class="input" id="w-mobile-number" inputmode="tel" maxlength="20" autocomplete="off" value="${escapeHtml(details.mobile || '')}" />
           <p class="field-hint">${escapeHtml(t('settings.detailsHint'))}</p>
         </div>
         <div class="field"><label class="label" for="w-opening">${t('settings.openingBalance')}</label>
@@ -594,8 +604,13 @@ function openWalletSheet(wallet, walletCount, root) {
         currencyField.hidden = !supportsCurrency(selectedType);
         sheet.querySelector('#w-bank-fields').hidden = selectedType !== 'bank';
         sheet.querySelector('#w-card-fields').hidden = selectedType !== 'card';
+        sheet.querySelector('#w-mobile-fields').hidden = selectedType !== 'bkash' && selectedType !== 'nagad';
         nameInput.placeholder = walletTypeLabel(selectedType);
       }));
+      // A Metro card has no expiry date or network, so those fields stay hidden.
+      currencySelect.addEventListener('change', () => {
+        sheet.querySelector('#w-card-extra').hidden = currencySelect.value === 'MRT';
+      });
       const toggle = sheet.querySelector('[data-default]');
       toggle.addEventListener('click', () => toggle.setAttribute('aria-checked', String(toggle.getAttribute('aria-checked') !== 'true')));
       const save = sheet.querySelector('[data-act="save"]');
@@ -620,9 +635,13 @@ function openWalletSheet(wallet, walletCount, root) {
             : selectedType === 'card'
               ? {
                 cardNumber: read('#w-card-number'), cardHolder: read('#w-card-holder'),
-                expiry: read('#w-card-expiry'), network: read('#w-card-network'),
+                ...(currencySelect.value === 'MRT'
+                  ? {}
+                  : { expiry: read('#w-card-expiry'), network: read('#w-card-network') }),
               }
-              : {};
+              : selectedType === 'bkash' || selectedType === 'nagad'
+                ? { mobile: read('#w-mobile-number') }
+                : {};
           const kept = Object.fromEntries(Object.entries(typed).filter(([, value]) => value));
           await putRow('wallets', {
             ...(wallet || {}),

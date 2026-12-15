@@ -178,6 +178,7 @@ export default {
     cardHolder: 'Card holder',
     cardExpiry: 'Expiry (MM/YY)',
     cardNetwork: 'Card network',
+    mobileNumber: 'Mobile number',
     detailsHint: 'Saved with your account and synced to your devices.',
     openingBalance: 'Opening balance',
     useAsDefault: 'Use as default',

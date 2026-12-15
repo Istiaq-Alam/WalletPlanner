@@ -178,6 +178,7 @@ export default {
     cardHolder: 'কার্ডধারীর নাম',
     cardExpiry: 'মেয়াদ (MM/YY)',
     cardNetwork: 'কার্ড নেটওয়ার্ক',
+    mobileNumber: 'মোবাইল নম্বর',
     detailsHint: 'আপনার অ্যাকাউন্টের সাথে সংরক্ষিত হয় এবং সব ডিভাইসে সিঙ্ক হয়।',
     openingBalance: 'প্রারম্ভিক ব্যালেন্স',
     useAsDefault: 'ডিফল্ট হিসেবে ব্যবহার করুন',
