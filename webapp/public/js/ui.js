@@ -69,8 +69,13 @@ export const CURRENCIES = [
   { code: 'CAD', symbol: 'C$', label: 'Canadian Dollar', locale: 'en-CA', decimals: 2 },
 ];
 
+/** Currencies that only bank and card wallets can use. They are never the base currency. */
+export const WALLET_ONLY_CURRENCIES = [
+  { code: 'MRT', symbol: '৳', label: 'Metro Card', locale: 'bn-BD', decimals: 0 },
+];
+
 export function currencyInfo(code) {
-  return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
+  return [...CURRENCIES, ...WALLET_ONLY_CURRENCIES].find((c) => c.code === code) || CURRENCIES[0];
 }
 
 /** Localized currency name, e.g. "US Dollar" or "মার্কিন ডলার". */

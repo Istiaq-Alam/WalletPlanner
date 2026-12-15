@@ -24,6 +24,8 @@ import {
   allLocalRows,
   settingsRowFromLocal,
   adoptSettingsRow,
+  getSettings,
+  queueSettings,
 } from './db-offline.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
@@ -32,6 +34,9 @@ const SYNC_INTERVAL_MS = 60_000;
 /** Set once this device has offered its local rows to the account. */
 const SNAPSHOT_FLAG = 'full_push_v1';
 const SNAPSHOT_BATCH = 200;
+
+/** Set once this device has queued its shared settings (income) for the account. */
+const SETTINGS_FLAG = 'settings_push_v1';
 
 export function isOnline() {
   return navigator.onLine !== false;
@@ -136,6 +141,13 @@ export function syncNow({ force = false } = {}) {
         return { skipped: true, pending };
       }
       emitSync({ state: 'syncing', pending });
+      // One-time fix: income saved before settings sync existed stayed in this
+      // browser. Queue it once, before the push and the pull, so it reaches the
+      // account. A device with no income set does not overwrite the account.
+      if (!(await getMeta(SETTINGS_FLAG, false))) {
+        if (Number(getSettings().monthly_income_minor) > 0) await queueSettings();
+        await setMeta(SETTINGS_FLAG, true);
+      }
       const outbox = await getOutbox();
       if (outbox.length) {
         const ordered = outbox.slice().sort((a, b) => {
