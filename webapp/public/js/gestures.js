@@ -252,6 +252,8 @@ async function quickActions(id) {
         });
         if (!ok) return;
         await softDeleteRow('transactions', tx.id);
+        const { syncMrtCard } = await import('./mrt.js');
+        await syncMrtCard(tx, null);
         if (tx.receipt_key) await api.deleteReceipt(tx.receipt_key).catch(() => {});
         toast('Entry deleted.');
         window.dispatchEvent(new Event('wp:changed'));

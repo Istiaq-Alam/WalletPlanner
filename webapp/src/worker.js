@@ -73,7 +73,7 @@ const TABLES = {
     required: ['id', 'name', 'type'],
   },
   wallets: {
-    columns: ['id', 'user_id', 'name', 'type', 'currency', 'opening_balance_minor', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'name', 'type', 'currency', 'opening_balance_minor', 'details', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'type'],
   },
   transactions: {

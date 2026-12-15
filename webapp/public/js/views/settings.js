@@ -169,7 +169,7 @@ export async function render(root) {
           })()}
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(translateWalletName(wallet))}</span>
-            <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}</span>
+            <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}${walletDetailSuffix(wallet)}</span>
           </span>
           <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -480,9 +480,42 @@ function openIncomeSheet(currentMinor, root) {
   });
 }
 
+/** Bank and card details live in one JSON column on the wallet row. */
+function parseWalletDetails(wallet) {
+  try {
+    const value = JSON.parse(wallet?.details || '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keep the last four digits only, e.g. "•••• 4821". */
+function maskDigits(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : '';
+}
+
+function walletDetailLine(wallet) {
+  const details = parseWalletDetails(wallet);
+  if (wallet.type === 'card') {
+    return [details.network, maskDigits(details.cardNumber)].filter(Boolean).join(' · ');
+  }
+  if (wallet.type === 'bank') {
+    return [details.bankName, maskDigits(details.accountNumber)].filter(Boolean).join(' · ');
+  }
+  return '';
+}
+
+function walletDetailSuffix(wallet) {
+  const line = walletDetailLine(wallet);
+  return line ? escapeHtml(` · ${line}`) : '';
+}
+
 function openWalletSheet(wallet, walletCount, root) {
   const baseCurrency = getSettings().currency;
   const initialCurrency = walletCurrency(wallet);
+  const details = parseWalletDetails(wallet);
   const supportsCurrency = (type) => type === 'bank' || type === 'card';
   openSheet({
     title: wallet ? t('settings.editWallet') : t('settings.addWallet'),
@@ -512,6 +545,29 @@ function openWalletSheet(wallet, walletCount, root) {
           </select>
           <p class="field-hint">${escapeHtml(t('settings.walletCurrencyHint', { currency: baseCurrency }))}</p>
         </div>
+        <div class="field" id="w-bank-fields" ${(wallet?.type === 'bank') ? '' : 'hidden'}>
+          <label class="label" for="w-bank-name">${t('settings.bankName')}</label>
+          <input class="input" id="w-bank-name" maxlength="60" autocomplete="off" value="${escapeHtml(details.bankName || '')}" />
+          <label class="label" for="w-account-name" style="margin-top:12px">${t('settings.accountName')}</label>
+          <input class="input" id="w-account-name" maxlength="60" autocomplete="off" value="${escapeHtml(details.accountName || '')}" />
+          <label class="label" for="w-account-number" style="margin-top:12px">${t('settings.accountNumber')}</label>
+          <input class="input" id="w-account-number" inputmode="numeric" maxlength="30" autocomplete="off" value="${escapeHtml(details.accountNumber || '')}" />
+          <label class="label" for="w-branch" style="margin-top:12px">${t('settings.branch')}</label>
+          <input class="input" id="w-branch" maxlength="60" autocomplete="off" value="${escapeHtml(details.branch || '')}" />
+          <label class="label" for="w-routing" style="margin-top:12px">${t('settings.routingNumber')}</label>
+          <input class="input" id="w-routing" inputmode="numeric" maxlength="30" autocomplete="off" value="${escapeHtml(details.routingNumber || '')}" />
+        </div>
+        <div class="field" id="w-card-fields" ${(wallet?.type === 'card') ? '' : 'hidden'}>
+          <label class="label" for="w-card-number">${t('settings.cardNumber')}</label>
+          <input class="input" id="w-card-number" inputmode="numeric" maxlength="23" autocomplete="off" value="${escapeHtml(details.cardNumber || '')}" />
+          <label class="label" for="w-card-holder" style="margin-top:12px">${t('settings.cardHolder')}</label>
+          <input class="input" id="w-card-holder" maxlength="60" autocomplete="off" value="${escapeHtml(details.cardHolder || '')}" />
+          <label class="label" for="w-card-expiry" style="margin-top:12px">${t('settings.cardExpiry')}</label>
+          <input class="input" id="w-card-expiry" placeholder="MM/YY" maxlength="5" autocomplete="off" value="${escapeHtml(details.expiry || '')}" />
+          <label class="label" for="w-card-network" style="margin-top:12px">${t('settings.cardNetwork')}</label>
+          <input class="input" id="w-card-network" maxlength="20" autocomplete="off" value="${escapeHtml(details.network || '')}" />
+          <p class="field-hint">${escapeHtml(t('settings.detailsHint'))}</p>
+        </div>
         <div class="field"><label class="label" for="w-opening">${t('settings.openingBalance')}</label>
           <input class="input" id="w-opening" inputmode="decimal"
             value="${wallet ? (wallet.opening_balance_minor / 10 ** currencyInfo(initialCurrency).decimals).toFixed(currencyInfo(initialCurrency).decimals) : '0.00'}" />
@@ -536,6 +592,8 @@ function openWalletSheet(wallet, walletCount, root) {
         selectedType = button.dataset.typeOption;
         typeButtons.forEach((other) => other.setAttribute('aria-checked', String(other === button)));
         currencyField.hidden = !supportsCurrency(selectedType);
+        sheet.querySelector('#w-bank-fields').hidden = selectedType !== 'bank';
+        sheet.querySelector('#w-card-fields').hidden = selectedType !== 'card';
         nameInput.placeholder = walletTypeLabel(selectedType);
       }));
       const toggle = sheet.querySelector('[data-default]');
@@ -553,11 +611,25 @@ function openWalletSheet(wallet, walletCount, root) {
             }
           }
           const currency = supportsCurrency(selectedType) ? currencySelect.value : null;
+          const read = (id) => sheet.querySelector(id)?.value.trim() || '';
+          const typed = selectedType === 'bank'
+            ? {
+              bankName: read('#w-bank-name'), accountName: read('#w-account-name'), accountNumber: read('#w-account-number'),
+              branch: read('#w-branch'), routingNumber: read('#w-routing'),
+            }
+            : selectedType === 'card'
+              ? {
+                cardNumber: read('#w-card-number'), cardHolder: read('#w-card-holder'),
+                expiry: read('#w-card-expiry'), network: read('#w-card-network'),
+              }
+              : {};
+          const kept = Object.fromEntries(Object.entries(typed).filter(([, value]) => value));
           await putRow('wallets', {
             ...(wallet || {}),
             name,
             type: selectedType,
             currency,
+            details: Object.keys(kept).length ? JSON.stringify(kept) : null,
             opening_balance_minor: parseAmountToMinor(sheet.querySelector('#w-opening').value || '0', currency || baseCurrency),
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
             color_hex: wallet?.color_hex || walletTypeMeta(selectedType).color,
