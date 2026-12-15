@@ -519,23 +519,26 @@ function wireCardDeck(root) {
   };
   openBtn?.addEventListener('click', () => setFlipped(true));
   closeBtn?.addEventListener('click', () => setFlipped(false));
-  // Double-click on the hero opens the card, except on its own buttons.
+  // Double-click flips the deck both ways, except on the card's own buttons.
+  let lastTouchFlip = 0;
   deck.addEventListener('dblclick', (event) => {
+    if (Date.now() - lastTouchFlip < 700) return;
     if (event.target.closest('button, a, input')) return;
-    setFlipped(true);
+    setFlipped(!deck.classList.contains('is-flipped'));
   });
   // Touch browsers do not send dblclick reliably; two quick taps do the same.
   let lastTap = 0;
   let lastX = 0;
   let lastY = 0;
   deck.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'mouse' || !event.target.closest('.card-face-front')) return;
-    if (event.target.closest('button, a, input')) return;
+    if (event.pointerType === 'mouse' || !event.target.closest('.card-face')) return;
+    if (event.target.closest('button, a, input, [inert]')) return;
     const now = Date.now();
     const near = Math.abs(event.clientX - lastX) <= 32 && Math.abs(event.clientY - lastY) <= 32;
     if (now - lastTap <= 420 && near) {
       lastTap = 0;
-      setFlipped(true);
+      lastTouchFlip = now;
+      setFlipped(!deck.classList.contains('is-flipped'));
       return;
     }
     lastTap = now;
