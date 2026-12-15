@@ -7,12 +7,15 @@
 
 import { getAll, getSettings } from './db-offline.js';
 import { monthBounds, sumBy, walletCurrency } from './ui.js';
+import { isMetroWallet, migrateLegacyMrtWallets } from './mrt.js';
 
 export function live(rows) {
   return (rows || []).filter((row) => !row.deleted_at);
 }
 
 export async function loadAll() {
+  // Old builds kept Metro cards in a separate MRT currency; convert first.
+  await migrateLegacyMrtWallets();
   const [categories, wallets, transactions, budgets, budgetDetails, recurring, goals, goalDetails] = await Promise.all([
     getAll('categories'),
     getAll('wallets'),
@@ -81,11 +84,12 @@ export function walletBalances(data) {
   const byWallet = new Map(data.wallets.map((wallet) => [wallet.id, {
     wallet,
     currency: walletCurrency(wallet),
+    isMetro: isMetroWallet(wallet),
     opening: Number(wallet.opening_balance_minor) || 0,
     income: 0,
     expense: 0,
   }]));
-  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, opening: 0, income: 0, expense: 0 };
+  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, isMetro: false, opening: 0, income: 0, expense: 0 };
   for (const tx of data.transactions) {
     const bucket = byWallet.get(tx.wallet_id) || unassigned;
     if (tx.type === 'income') bucket.income += Number(tx.amount_minor) || 0;
@@ -100,10 +104,10 @@ export function walletBalances(data) {
   }));
 }
 
-/** Total sums only wallets that hold the base currency. */
+/** Total sums base-currency wallets except the separate Metro Card. */
 export function totalBalance(data) {
   return walletBalances(data)
-    .filter((row) => row.inBaseCurrency)
+    .filter((row) => row.inBaseCurrency && !row.isMetro)
     .reduce((sum, row) => sum + row.balance, 0);
 }
 

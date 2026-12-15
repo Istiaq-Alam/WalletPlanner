@@ -8,7 +8,6 @@
  * Pass and Rapid Pass, so the table stores the undiscounted base fare.
  */
 
-export const MRT_CURRENCY_CODE = 'MRT';
 export const MRT_MIN_FARE_BDT = 20;
 export const MRT_MAX_FARE_BDT = 100;
 export const MRT_PASS_DISCOUNT = 0.1;

@@ -451,10 +451,7 @@ function metroCardHtml(wallet, balance) {
         <div class="metro-mid">
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
           <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, 'MRT'))}</p>
-          <div class="metro-tags">
-            <span class="metro-tag">${escapeHtml(t('mrt.separatePill'))}</span>
-            ${lastSync ? `<span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span>` : ''}
-          </div>
+          ${lastSync ? `<div class="metro-tags"><span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span></div>` : ''}
         </div>
         <div class="metro-actions">
           <button class="metro-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>

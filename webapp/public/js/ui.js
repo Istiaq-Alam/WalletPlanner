@@ -69,21 +69,8 @@ export const CURRENCIES = [
   { code: 'CAD', symbol: 'C$', label: 'Canadian Dollar', locale: 'en-CA', decimals: 2 },
 ];
 
-/** Currencies that only bank and card wallets can use. They are never the base currency. */
-export const WALLET_ONLY_CURRENCIES = [
-  { code: 'MRT', symbol: '৳', label: 'Metro Card', locale: 'bn-BD', decimals: 0 },
-];
-
-/** Currencies a bank or card wallet can use, with the wallet-only ones after BDT. */
-export function walletCurrencyList() {
-  const list = [...CURRENCIES];
-  const at = list.findIndex((item) => item.code === 'BDT');
-  list.splice(at < 0 ? 0 : at + 1, 0, ...WALLET_ONLY_CURRENCIES);
-  return list;
-}
-
 export function currencyInfo(code) {
-  return [...CURRENCIES, ...WALLET_ONLY_CURRENCIES].find((c) => c.code === code) || CURRENCIES[0];
+  return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
 }
 
 /** Localized currency name, e.g. "US Dollar" or "মার্কিন ডলার". */

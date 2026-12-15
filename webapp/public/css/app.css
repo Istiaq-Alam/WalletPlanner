@@ -3529,9 +3529,11 @@ a,
   opacity: 0.85;
 }
 
+/* Balance sits in the centre, like the hero card on the front face. */
 .metro-mid {
   margin-top: 8px;
   margin-bottom: 10px;
+  text-align: center;
 }
 
 .metro-label {
@@ -3556,6 +3558,7 @@ a,
 .metro-tags {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
   margin-top: 6px;
 }

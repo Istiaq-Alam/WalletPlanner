@@ -9,7 +9,7 @@ import {
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
-  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, walletCurrencyList, todayInputValue,
+  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue,
   WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency, isAccountActive, presenceDot,
 } from '../ui.js';
 import {
@@ -23,6 +23,7 @@ import {
 import { APP_VERSION } from '../version.js';
 import { request } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
+import { isMetroWallet, mrtCardType } from '../mrt.js';
 
 const ACCENTS = [
   { id: 'teal', color: '#0f6f5c' },
@@ -175,14 +176,14 @@ export async function render(root) {
           <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </button>`).join('')}
+      <button class="setting-row" type="button" data-add-mrt>
+        <span class="setting-icon setting-icon-art"><img class="wallet-logo" src="/img/metro.svg" width="40" height="40" alt="" decoding="async" draggable="false" /></span>
+        <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
       <button class="setting-row" type="button" data-add-wallet>
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
-      <button class="setting-row" type="button" data-add-mrt>
-        <span class="setting-icon setting-icon-soft">${icon('bus', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
@@ -526,7 +527,9 @@ function openWalletSheet(wallet, walletCount, root) {
   const baseCurrency = getSettings().currency;
   const initialCurrency = walletCurrency(wallet);
   const details = parseWalletDetails(wallet);
-  const supportsCurrency = (type) => type === 'bank' || type === 'card';
+  const metro = isMetroWallet(wallet);
+  // Metro cards always use the base currency (BDT).
+  const supportsCurrency = (type) => !metro && (type === 'bank' || type === 'card');
   openSheet({
     title: wallet ? t('settings.editWallet') : t('settings.addWallet'),
     render: () => `
@@ -551,7 +554,7 @@ function openWalletSheet(wallet, walletCount, root) {
         <div class="field" id="w-currency-field" ${supportsCurrency(wallet?.type || 'cash') ? '' : 'hidden'}>
           <label class="label" for="w-currency">${t('settings.walletCurrency')}</label>
           <select class="select" id="w-currency">
-            ${walletCurrencyList().map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
+            ${CURRENCIES.map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
           </select>
           <p class="field-hint">${escapeHtml(t('settings.walletCurrencyHint', { currency: baseCurrency }))}</p>
         </div>
@@ -572,7 +575,7 @@ function openWalletSheet(wallet, walletCount, root) {
           <input class="input" id="w-card-number" inputmode="numeric" maxlength="23" autocomplete="off" value="${escapeHtml(details.cardNumber || '')}" />
           <label class="label" for="w-card-holder" style="margin-top:12px">${t('settings.cardHolder')}</label>
           <input class="input" id="w-card-holder" maxlength="60" autocomplete="off" value="${escapeHtml(details.cardHolder || '')}" />
-          <div id="w-card-extra" ${initialCurrency === 'MRT' ? 'hidden' : ''}>
+          <div id="w-card-extra" ${metro ? 'hidden' : ''}>
             <label class="label" for="w-card-expiry" style="margin-top:12px">${t('settings.cardExpiry')}</label>
             <input class="input" id="w-card-expiry" placeholder="MM/YY" maxlength="5" autocomplete="off" value="${escapeHtml(details.expiry || '')}" />
             <label class="label" for="w-card-network" style="margin-top:12px">${t('settings.cardNetwork')}</label>
@@ -614,10 +617,6 @@ function openWalletSheet(wallet, walletCount, root) {
         sheet.querySelector('#w-mobile-fields').hidden = selectedType !== 'bkash' && selectedType !== 'nagad';
         nameInput.placeholder = walletTypeLabel(selectedType);
       }));
-      // A Metro card has no expiry date or network, so those fields stay hidden.
-      currencySelect.addEventListener('change', () => {
-        sheet.querySelector('#w-card-extra').hidden = currencySelect.value === 'MRT';
-      });
       const toggle = sheet.querySelector('[data-default]');
       toggle.addEventListener('click', () => toggle.setAttribute('aria-checked', String(toggle.getAttribute('aria-checked') !== 'true')));
       const save = sheet.querySelector('[data-act="save"]');
@@ -632,7 +631,7 @@ function openWalletSheet(wallet, walletCount, root) {
               await putRow('wallets', { ...other, is_default: 0 });
             }
           }
-          const currency = supportsCurrency(selectedType) ? currencySelect.value : null;
+          const currency = metro ? baseCurrency : (supportsCurrency(selectedType) ? currencySelect.value : null);
           const read = (id) => sheet.querySelector(id)?.value.trim() || '';
           const typed = selectedType === 'bank'
             ? {
@@ -642,8 +641,8 @@ function openWalletSheet(wallet, walletCount, root) {
             : selectedType === 'card'
               ? {
                 cardNumber: read('#w-card-number'), cardHolder: read('#w-card-holder'),
-                ...(currencySelect.value === 'MRT'
-                  ? {}
+                ...(metro
+                  ? { metroCard: true, cardType: mrtCardType(wallet) }
                   : { expiry: read('#w-card-expiry'), network: read('#w-card-network') }),
               }
               : selectedType === 'bkash' || selectedType === 'nagad'
@@ -655,7 +654,7 @@ function openWalletSheet(wallet, walletCount, root) {
             name,
             type: selectedType,
             currency,
-            details: Object.keys(kept).length ? JSON.stringify(kept) : null,
+            details: Object.keys(kept).length ? JSON.stringify(metro && selectedType === 'card' ? { ...kept, metroCard: true, cardType: mrtCardType(wallet) } : kept) : null,
             opening_balance_minor: parseAmountToMinor(sheet.querySelector('#w-opening').value || '0', currency || baseCurrency),
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
             color_hex: wallet?.color_hex || walletTypeMeta(selectedType).color,
