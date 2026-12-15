@@ -99,6 +99,15 @@ export function normalizeMrtScan(raw) {
   };
 }
 
+/** Stop a pending read. The home screen calls this when the Metro card closes. */
+export function cancelMrtScan() {
+  const api = typeof window !== 'undefined' ? window.WalletPlannerNFC : null;
+  if (!api || typeof api.cancelScan !== 'function') return;
+  try {
+    api.cancelScan();
+  } catch { /* bridge already gone */ }
+}
+
 /**
  * Ask the native shell to read one card. Rejects with a localized Error that
  * carries `code` and `key` (timeout, removed, cancelled, disabled, unsupported).

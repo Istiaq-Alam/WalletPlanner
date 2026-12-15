@@ -1,9 +1,9 @@
 /**
- * Sheets for the Dhaka MRT / Rapid Pass smart wallet.
+ * Sheets for the Dhaka Metro Card (MRT Card / Rapid Pass Card).
  *
  * One set of sheets serves both modes: NFC Android scans a FeliCa card, and
- * every other phone sets the card up by hand. All writes go through the MRT
- * engine in ../mrt.js, which uses putRow(), so sync and totals stay correct.
+ * every other phone sets the card up by hand. All writes go through the Metro
+ * Card engine in ../mrt.js, which uses putRow(), so sync and totals stay correct.
  */
 
 import { getActiveUserId, putRow } from '../db-offline.js';
@@ -14,7 +14,7 @@ import {
 } from '../ui.js';
 import { loadAll, walletBalances } from '../store.js';
 import {
-  MRT_RECHARGE_CATEGORY, mrtCardWallets, createManualMrtWallet, applyMrtScanResult,
+  MRT_RECHARGE_CATEGORY, MRT_CARD_TYPES, mrtCardWallets, createManualMrtWallet, applyMrtScanResult,
   logMrtRide, reconcileMrtBalance, syncMrtCard,
 } from '../mrt.js';
 import {
@@ -23,7 +23,12 @@ import {
 import { getMrtNfcStatus, scanMrtCard } from '../mrt-nfc-bridge.js';
 
 const TOP_UP_AMOUNTS = [100, 200, 500, 1000];
-const PASS_TYPES = ['MRT Pass', 'Rapid Pass'];
+const PASS_TYPES = MRT_CARD_TYPES;
+
+/** Locale label for one stored card type. */
+function passTypeLabel(type) {
+  return t(type === MRT_CARD_TYPES[1] ? 'mrt.cardTypeRapid' : 'mrt.cardTypeMrt');
+}
 // The ride sheet opens with the common south-to-north commute ready to log.
 const RIDE_DEFAULT_FROM = 'motijheel';
 const RIDE_DEFAULT_TO = 'uttara_north';
@@ -66,17 +71,19 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
   let manualOpen = !nfc;
   let passType = PASS_TYPES[0];
 
+  const typeField = () => `
+    <div class="field">
+      <span class="label">${t('mrt.passType')}</span>
+      <div class="segmented" style="width:100%" role="group" aria-label="${escapeHtml(t('mrt.passType'))}">
+        ${PASS_TYPES.map((type) => `<button type="button" data-pass-type="${escapeHtml(type)}" aria-pressed="${type === passType}" style="flex:1">${escapeHtml(passTypeLabel(type))}</button>`).join('')}
+      </div>
+    </div>`;
+
   const renderManual = () => `
     <div class="mrt-manual" id="mrt-manual" ${manualOpen ? '' : 'hidden'}>
       <div class="field">
         <label class="label" for="mrt-name">${t('mrt.cardName')}</label>
         <input class="input" id="mrt-name" maxlength="40" autocomplete="off" placeholder="${escapeHtml(t('mrt.passDefaultName'))}" />
-      </div>
-      <div class="field">
-        <span class="label">${t('mrt.passType')}</span>
-        <div class="segmented" style="width:100%" role="group" aria-label="${escapeHtml(t('mrt.passType'))}">
-          ${PASS_TYPES.map((type) => `<button type="button" data-pass-type="${escapeHtml(type)}" aria-pressed="${type === passType}" style="flex:1">${escapeHtml(t(type === 'MRT Pass' ? 'mrt.typeMrtPass' : 'mrt.typeRapidPass'))}</button>`).join('')}
-        </div>
       </div>
       <div class="field">
         <label class="label" for="mrt-balance">${t('mrt.currentBalance')}</label>
@@ -97,6 +104,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
         <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
+        ${typeField()}
         ${nfc ? `
           <div class="mrt-scan-card" id="mrt-scan-card">
             <div class="mrt-radar" aria-hidden="true"><span></span><span></span><span></span>${icon('card', 26)}</div>
@@ -139,7 +147,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
         try {
           const scan = await scanMrtCard();
           const data = await loadAll();
-          const result = await applyMrtScanResult(scan, data);
+          const result = await applyMrtScanResult(scan, data, { cardType: passType });
           finish(onDone, t('mrt.scanSaved', { balance: taka(result.balance), imported: result.imported }));
         } catch (error) {
           setBusy(scanButton, false);

@@ -15,8 +15,8 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult } from '../mrt.js';
-import { getMrtNfcStatus, scanMrtCard } from '../mrt-nfc-bridge.js';
+import { mrtCardWallets, applyMrtScanResult, mrtCardType } from '../mrt.js';
+import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
 } from './mrt-sheets.js';
@@ -81,49 +81,52 @@ export async function render(root) {
           <button class="icon-btn" type="button" data-install-dismiss aria-label="${t('common.notNow')}">${icon('close', 18)}</button>
         </div>` : ''}
 
-      <section class="hero" aria-labelledby="balance-label">
-        <div class="hero-top">
-          <div class="month-pill" role="group" aria-label="${t('dashboard.changeMonth')}">
-            <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
-            <span>${escapeHtml(fmtMonth(month.year, month.month))}</span>
-            <button type="button" data-month="1" aria-label="${t('dashboard.nextMonth')}" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
-          </div>
-          <button class="glass-btn pressable" type="button" data-toggle-balance aria-pressed="${hidden}"
-            aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
-        </div>
-        <p class="hero-label" id="balance-label">${t('dashboard.yourBalance')}</p>
-        <p class="hero-amount ${hidden ? 'is-masked' : ''}">
-          <span class="balance-real" data-money-minor="${total}">${escapeHtml(fmtMoney(total))}</span>
-          <span class="balance-mask" aria-hidden="true">${escapeHtml(symbol)}••••••</span>
-        </p>
-        <p class="hero-note">${escapeHtml(t('dashboard.thisMonth', {
-          wallets: `${localizeDigits(data.wallets.length)} ${t(data.wallets.length === 1 ? 'common.wallet' : 'common.wallets')}`,
-          entries: `${localizeDigits(monthTx.length)} ${t(monthTx.length === 1 ? 'common.entry' : 'common.entries')}`,
-        }))}</p>
-        <div class="hero-split ${hidden ? 'is-masked' : ''}">
-          <div class="hero-half hero-half-income">
-            <span class="glass-circle hero-arrow-income">${icon('arrowUp', 16)}</span>
-            <div>
-              <p class="hero-sub">${withCategory(t('dashboard.income'), topIncome)}</p>
-              <p class="hero-sub-amount" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
+      <div class="card-deck" data-card-deck>
+        <div class="card-deck-inner">
+          <section class="hero card-face card-face-front" aria-labelledby="balance-label">
+            <div class="hero-top">
+              <div class="month-pill" role="group" aria-label="${t('dashboard.changeMonth')}">
+                <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
+                <span>${escapeHtml(fmtMonth(month.year, month.month))}</span>
+                <button type="button" data-month="1" aria-label="${t('dashboard.nextMonth')}" ${isCurrent ? 'disabled' : ''}>${icon('arrowRight', 14)}</button>
+              </div>
+              <div class="hero-tools">
+                <button class="hero-metro-btn pressable" type="button" data-mrt-flip aria-label="${t('mrt.openMetroAria')}">
+                  ${icon('bus', 15)}<span>${escapeHtml(t('mrt.cardLabel'))}</span>
+                </button>
+                <button class="glass-btn pressable" type="button" data-toggle-balance aria-pressed="${hidden}"
+                  aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
+              </div>
             </div>
-          </div>
-          <div class="hero-half hero-half-expense">
-            <span class="glass-circle hero-arrow-expense">${icon('arrowDown', 16)}</span>
-            <div>
-              <p class="hero-sub">${withCategory(t('dashboard.expense'), topExpense)}</p>
-              <p class="hero-sub-amount" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
+            <p class="hero-label" id="balance-label">${t('dashboard.yourBalance')}</p>
+            <p class="hero-amount ${hidden ? 'is-masked' : ''}">
+              <span class="balance-real" data-money-minor="${total}">${escapeHtml(fmtMoney(total))}</span>
+              <span class="balance-mask" aria-hidden="true">${escapeHtml(symbol)}••••••</span>
+            </p>
+            <p class="hero-note">${escapeHtml(t('dashboard.thisMonth', {
+              wallets: `${localizeDigits(data.wallets.length)} ${t(data.wallets.length === 1 ? 'common.wallet' : 'common.wallets')}`,
+              entries: `${localizeDigits(monthTx.length)} ${t(monthTx.length === 1 ? 'common.entry' : 'common.entries')}`,
+            }))}</p>
+            <div class="hero-split ${hidden ? 'is-masked' : ''}">
+              <div class="hero-half hero-half-income">
+                <span class="glass-circle hero-arrow-income">${icon('arrowUp', 16)}</span>
+                <div>
+                  <p class="hero-sub">${withCategory(t('dashboard.income'), topIncome)}</p>
+                  <p class="hero-sub-amount" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
+                </div>
+              </div>
+              <div class="hero-half hero-half-expense">
+                <span class="glass-circle hero-arrow-expense">${icon('arrowDown', 16)}</span>
+                <div>
+                  <p class="hero-sub">${withCategory(t('dashboard.expense'), topExpense)}</p>
+                  <p class="hero-sub-amount" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
+          ${mrtWallet ? metroCardHtml(mrtWallet, mrtBalance) : metroEmptyHtml()}
         </div>
-      </section>
-
-      ${mrtWallet ? mrtCardHtml(mrtWallet, mrtBalance) : `
-      <button class="mrt-add-trigger card pressable" type="button" data-mrt-add>
-        <span class="tile tile-teal">${icon('bus', 22)}</span>
-        <span class="strip-main"><span class="strip-title">${t('mrt.addMrt')}</span><span class="strip-sub">${t('mrt.addMrtSub')}</span></span>
-        <span class="strip-end">${icon('plus', 16)}</span>
-      </button>`}
+      </div>
 
       <a class="budget-strip card pressable" href="/budgets" data-route="/budgets" aria-label="${t('dashboard.openBudgets')}">
         <span class="tile tile-teal">${icon('budget', 22)}</span>
@@ -221,11 +224,14 @@ function wire(root, data) {
     });
   });
 
+  const deck = wireCardDeck(root);
   const mrtWallet = mrtCardWallets(data)[0] || null;
   root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMrtSetupSheet({ root, onDone: () => render(root) }));
   root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMrtRideSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
   root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
   root.querySelector('[data-mrt-sync]')?.addEventListener('click', async (event) => {
+    // NFC is only live while the flipped Metro Card is open.
+    if (!deck?.classList.contains('is-flipped')) return;
     // Without the native FeliCa reader, the balance is checked by hand at the gate.
     if (!getMrtNfcStatus().supported) {
       openMrtReconcileSheet({ wallet: mrtWallet, root, onDone: () => render(root) });
@@ -243,6 +249,8 @@ function wire(root, data) {
       render(root);
     } catch (error) {
       setBusy(button, false);
+      // Closing the card cancels the read; that is not an error to show.
+      if (!deck.classList.contains('is-flipped') || error?.code === 'cancelled' || error?.code === 'canceled') return;
       toast(error?.key ? t(error.key) : error.message, 'error');
     }
   });
@@ -320,30 +328,221 @@ function mrtMaskedSerial(wallet) {
   return digits.length >= 4 ? `•••• ${localizeDigits(digits.slice(-4))}` : '';
 }
 
-function mrtCardHtml(wallet, balance) {
+/**
+ * RapidPass-style picture for the Metro card: light blue sky, Dhaka skyline,
+ * lotus, cable bridge, water, train, bus and boat. Inline SVG keeps it sharp
+ * and works offline without a network request.
+ */
+function metroArt() {
+  return `
+    <svg class="metro-art" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="metro-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#f3fbff"/>
+          <stop offset="0.55" stop-color="#addff7"/>
+          <stop offset="1" stop-color="#3fa9dd"/>
+        </linearGradient>
+        <linearGradient id="metro-train" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffffff"/>
+          <stop offset="1" stop-color="#bfe4fa"/>
+        </linearGradient>
+      </defs>
+      <rect width="600" height="300" fill="url(#metro-sky)"/>
+      <circle cx="78" cy="58" r="52" fill="#ffffff" opacity="0.45"/>
+      <circle cx="530" cy="64" r="64" fill="#ffffff" opacity="0.3"/>
+      <g fill="#2b8ebb">
+        <rect x="6" y="112" width="34" height="100"/>
+        <rect x="44" y="86" width="26" height="126"/>
+        <rect x="74" y="128" width="40" height="84"/>
+        <rect x="118" y="100" width="24" height="112"/>
+        <rect x="146" y="140" width="46" height="72"/>
+        <rect x="392" y="122" width="30" height="90"/>
+        <rect x="426" y="92" width="28" height="120"/>
+        <rect x="458" y="134" width="42" height="78"/>
+        <rect x="504" y="106" width="30" height="106"/>
+        <rect x="538" y="130" width="56" height="82"/>
+      </g>
+      <g fill="#1c6e96" opacity="0.85">
+        <rect x="20" y="150" width="52" height="62"/>
+        <rect x="152" y="166" width="52" height="46"/>
+        <rect x="412" y="156" width="58" height="56"/>
+        <rect x="512" y="164" width="66" height="48"/>
+      </g>
+      <g fill="#e9f7ff" opacity="0.65">
+        <rect x="54" y="98" width="6" height="6"/>
+        <rect x="54" y="112" width="6" height="6"/>
+        <rect x="436" y="104" width="6" height="6"/>
+        <rect x="436" y="118" width="6" height="6"/>
+        <rect x="514" y="120" width="8" height="8"/>
+        <rect x="514" y="136" width="8" height="8"/>
+      </g>
+      <g transform="translate(220 160)">
+        <path d="M0 26 C-6 10 -4 -6 0 -16 C4 -6 6 10 0 26Z" fill="#ffffff"/>
+        <path d="M-2 26 C-20 16 -30 2 -30 -12 C-16 -4 -6 10 -2 26Z" fill="#f4fbff"/>
+        <path d="M2 26 C20 16 30 2 30 -12 C16 -4 6 10 2 26Z" fill="#f4fbff"/>
+        <path d="M-4 26 C-26 24 -38 14 -42 2 C-26 6 -12 16 -4 26Z" fill="#d6effc"/>
+        <path d="M4 26 C26 24 38 14 42 2 C26 6 12 16 4 26Z" fill="#d6effc"/>
+        <rect x="-14" y="26" width="28" height="10" rx="3" fill="#1c6e96"/>
+      </g>
+      <g fill="none" stroke="#155f85" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M352 206 L438 104 L524 206" stroke-width="4"/>
+        <path d="M438 104 L408 150 M438 104 L420 128 M438 104 L456 128 M438 104 L468 150" stroke-width="2" opacity="0.7"/>
+        <path d="M344 206 H544" stroke-width="5"/>
+        <path d="M354 212 H544" stroke-width="2" opacity="0.55"/>
+      </g>
+      <rect y="206" width="600" height="94" fill="#1e88bd"/>
+      <path d="M0 236 C70 226 120 246 190 236 C260 226 320 246 390 236 C460 226 520 246 600 236 V300 H0Z" fill="#37a6d9" opacity="0.8"/>
+      <g transform="translate(430 236)">
+        <path d="M0 18 H96 L82 34 H14Z" fill="#f4fbff"/>
+        <rect x="28" y="6" width="40" height="12" rx="2" fill="#0f5f8a"/>
+        <rect x="34" y="0" width="12" height="8" rx="1" fill="#e3242b"/>
+        <rect x="52" y="14" width="36" height="4" fill="#e3242b"/>
+      </g>
+      <g transform="translate(96 210)">
+        <rect x="0" y="0" width="220" height="58" rx="14" fill="url(#metro-train)"/>
+        <rect x="0" y="36" width="220" height="9" fill="#e3242b"/>
+        <rect x="8" y="46" width="204" height="12" rx="6" fill="#0d547c"/>
+        <rect x="20" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
+        <rect x="62" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
+        <rect x="104" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
+        <rect x="146" y="10" width="34" height="18" rx="4" fill="#4fb5e4"/>
+        <rect x="188" y="10" width="22" height="18" rx="4" fill="#0d547c"/>
+        <path d="M4 58 L-8 68 M216 58 L228 68" stroke="#0d547c" stroke-width="6" stroke-linecap="round"/>
+      </g>
+      <g transform="translate(330 218)">
+        <rect width="86" height="44" rx="10" fill="#f4fbff"/>
+        <rect y="26" width="86" height="8" fill="#e3242b"/>
+        <rect x="8" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
+        <rect x="32" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
+        <rect x="56" y="8" width="18" height="12" rx="3" fill="#4fb5e4"/>
+        <circle cx="18" cy="44" r="8" fill="#0b3550"/>
+        <circle cx="68" cy="44" r="8" fill="#0b3550"/>
+      </g>
+      <rect y="278" width="600" height="8" fill="#e3242b"/>
+      <rect y="286" width="600" height="14" fill="#0d4c72"/>
+    </svg>`;
+}
+
+/** Back face of the balance deck: the Metro Card, opened after a double tap. */
+function metroCardHtml(wallet, balance) {
   const nfc = getMrtNfcStatus().supported;
+  const rapid = mrtCardType(wallet) === 'Rapid Pass Card';
   const serial = mrtMaskedSerial(wallet);
+  const name = wallet.name || t('mrt.passDefaultName');
   const lastSync = wallet.last_nfc_sync_at
     ? t('mrt.lastSynced', { when: fmtDate(wallet.last_nfc_sync_at) })
     : '';
   return `
-    <section class="mrt-card" aria-labelledby="mrt-title">
-      <div class="mrt-card-top">
-        <span class="mrt-card-icon">${icon('bus', 20)}</span>
-        <div class="mrt-card-main">
-          <p class="mrt-card-title" id="mrt-title">${escapeHtml(wallet.name || t('mrt.passDefaultName'))}</p>
-          <p class="mrt-card-meta">${escapeHtml(serial)}${serial ? ' · ' : ''}<span class="mrt-badge">${t(nfc ? 'mrt.nfcBadge' : 'mrt.manualBadge')}</span></p>
+    <article class="metro-card metro-${rapid ? 'rapid' : 'mrt'} card-face card-face-back" aria-labelledby="mrt-title" aria-hidden="true" inert>
+      ${metroArt()}
+      <div class="metro-body">
+        <div class="metro-head">
+          <button class="metro-back-btn pressable" type="button" data-mrt-flip-back aria-label="${escapeHtml(t('mrt.backToBalanceAria'))}">${icon('arrowLeft', 16)}</button>
+          <div class="metro-brand">
+            <span class="metro-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <p class="metro-wordmark" id="mrt-title">${escapeHtml(t(rapid ? 'mrt.cardTypeRapid' : 'mrt.cardTypeMrt'))}</p>
+          </div>
+          <span class="metro-badge">${escapeHtml(t(nfc ? 'mrt.nfcBadge' : 'mrt.manualBadge'))}</span>
         </div>
-        <span class="mrt-separate">${t('mrt.separatePill')}</span>
+        <div class="metro-meta">
+          <span class="metro-name">${escapeHtml(name)}</span>
+          ${serial ? `<span class="metro-serial">${escapeHtml(serial)}</span>` : ''}
+        </div>
+        <div class="metro-mid">
+          <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
+          <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, 'MRT'))}</p>
+          <div class="metro-tags">
+            <span class="metro-tag">${escapeHtml(t('mrt.separatePill'))}</span>
+            ${lastSync ? `<span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span>` : ''}
+          </div>
+        </div>
+        <div class="metro-actions">
+          <button class="metro-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>
+          <button class="metro-action" type="button" data-mrt-topup>${icon('plus', 16)}<span>${escapeHtml(t('mrt.topUp'))}</span></button>
+          <button class="metro-action" type="button" data-mrt-sync>${icon(nfc ? 'card' : 'refresh', 16)}<span>${escapeHtml(t(nfc ? 'mrt.scanCardAction' : 'mrt.scanSync'))}</span></button>
+        </div>
       </div>
-      <p class="mrt-card-balance">${escapeHtml(fmtWalletMoney(balance, 'MRT'))}</p>
-      ${lastSync ? `<p class="mrt-card-sync">${escapeHtml(lastSync)}</p>` : ''}
-      <div class="mrt-card-actions">
-        <button class="mrt-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${t('mrt.logRide')}</span></button>
-        <button class="mrt-action" type="button" data-mrt-topup>${icon('plus', 16)}<span>${t('mrt.topUp')}</span></button>
-        <button class="mrt-action" type="button" data-mrt-sync>${icon('refresh', 16)}<span>${t('mrt.scanSync')}</span></button>
+    </article>`;
+}
+
+/** Back face when there is no Metro Card yet. */
+function metroEmptyHtml() {
+  return `
+    <article class="metro-card metro-empty card-face card-face-back" aria-hidden="true" inert>
+      ${metroArt()}
+      <div class="metro-body">
+        <div class="metro-head">
+          <button class="metro-back-btn pressable" type="button" data-mrt-flip-back aria-label="${escapeHtml(t('mrt.backToBalanceAria'))}">${icon('arrowLeft', 16)}</button>
+          <span class="metro-badge">${escapeHtml(t('mrt.cardLabel'))}</span>
+        </div>
+        <div class="metro-empty-main">
+          <span class="metro-empty-icon">${icon('bus', 22)}</span>
+          <div>
+            <p class="metro-wordmark">${escapeHtml(t('mrt.addMrt'))}</p>
+            <p class="metro-empty-hint">${escapeHtml(t('mrt.emptyBackHint'))}</p>
+          </div>
+        </div>
+        <div class="metro-actions">
+          <button class="metro-action" type="button" data-mrt-add>${icon('plus', 16)}<span>${escapeHtml(t('mrt.addMrt'))}</span></button>
+        </div>
       </div>
-    </section>`;
+    </article>`;
+}
+
+/**
+ * Wire the balance/Metro flip deck. A double tap on the balance card (or the
+ * Metro button) flips it in 3D. The front face is `inert` while the back is
+ * open, so the card's own controls only work on the visible side.
+ */
+function wireCardDeck(root) {
+  const deck = root.querySelector('[data-card-deck]');
+  if (!deck) return null;
+  const front = deck.querySelector('.card-face-front');
+  const back = deck.querySelector('.card-face-back');
+  const openBtn = deck.querySelector('[data-mrt-flip]');
+  const closeBtn = deck.querySelector('[data-mrt-flip-back]');
+  const setFlipped = (flipped) => {
+    if (deck.classList.contains('is-flipped') === flipped) return;
+    const hadFocus = deck.contains(document.activeElement);
+    deck.classList.toggle('is-flipped', flipped);
+    front?.toggleAttribute('inert', flipped);
+    back?.toggleAttribute('inert', !flipped);
+    front?.setAttribute('aria-hidden', String(flipped));
+    back?.setAttribute('aria-hidden', String(!flipped));
+    // NFC reads are cancelled when the card closes; they only run while open.
+    if (!flipped) cancelMrtScan();
+    if (hadFocus) {
+      // Keep keyboard focus on the visible face after the flip.
+      const target = flipped ? closeBtn : openBtn;
+      target?.focus({ preventScroll: true });
+    }
+  };
+  openBtn?.addEventListener('click', () => setFlipped(true));
+  closeBtn?.addEventListener('click', () => setFlipped(false));
+  // Double-click on the hero opens the card, except on its own buttons.
+  deck.addEventListener('dblclick', (event) => {
+    if (event.target.closest('button, a, input')) return;
+    setFlipped(true);
+  });
+  // Touch browsers do not send dblclick reliably; two quick taps do the same.
+  let lastTap = 0;
+  let lastX = 0;
+  let lastY = 0;
+  deck.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'mouse' || !event.target.closest('.card-face-front')) return;
+    if (event.target.closest('button, a, input')) return;
+    const now = Date.now();
+    const near = Math.abs(event.clientX - lastX) <= 32 && Math.abs(event.clientY - lastY) <= 32;
+    if (now - lastTap <= 420 && near) {
+      lastTap = 0;
+      setFlipped(true);
+      return;
+    }
+    lastTap = now;
+    lastX = event.clientX;
+    lastY = event.clientY;
+  });
+  return deck;
 }
 
 function goalCard({ goal, saved, target, ratio, done }) {

@@ -21,6 +21,40 @@ export const MRT_TRANSPORT_CATEGORY = 'cat_transport';
 /** MRT wallets use the transit card look in the dashboard widget. */
 export const MRT_CARD_COLOR = '#0f766e';
 
+/** User-facing card types. Old rows map on read (see mrtCardType). */
+export const MRT_CARD_TYPES = ['MRT Card', 'Rapid Pass Card'];
+export const MRT_DEFAULT_CARD_TYPE = MRT_CARD_TYPES[0];
+export const MRT_DEFAULT_CARD_NAME = 'Metro Card';
+
+/** Stored wallet details are one JSON string; never let bad data break a card. */
+function parseCardDetails(details) {
+  try {
+    const value = JSON.parse(details || '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Canonical card type for a wallet. Legacy 'MRT Pass' and 'Rapid Pass'
+ * details, and cards made before the type existed, still map to one of the
+ * two current names.
+ */
+export function mrtCardType(wallet) {
+  const details = parseCardDetails(wallet?.details);
+  const raw = String(details.cardType || details.cardHolder || '').trim().toLowerCase();
+  if (raw.includes('rapid')) return MRT_CARD_TYPES[1];
+  if (raw.includes('mrt')) return MRT_CARD_TYPES[0];
+  // No stored type yet: the wallet name decides for scanned legacy cards.
+  return String(wallet?.name || '').toLowerCase().includes('rapid') ? MRT_CARD_TYPES[1] : MRT_DEFAULT_CARD_TYPE;
+}
+
+function cleanCardType(value) {
+  const text = String(value || '').trim();
+  return MRT_CARD_TYPES.includes(text) ? text : MRT_DEFAULT_CARD_TYPE;
+}
+
 function liveRows(rows) {
   return (rows || []).filter((row) => row && !row.deleted_at);
 }
@@ -74,9 +108,9 @@ export async function syncMrtCard(before = null, after = null, cardOverride = nu
   });
 }
 
-/* --------------------------- MRT / Rapid Pass ---------------------------- */
+/* ------------------------------ Metro Card ------------------------------ */
 
-/** All live MRT wallets (type card, currency MRT) in the loaded data. */
+/** All live Metro Card wallets (currency MRT) in the loaded data. */
 export function mrtCardWallets(data) {
   return liveRows(data?.wallets).filter((wallet) => walletCurrency(wallet) === MRT_CURRENCY);
 }
@@ -86,13 +120,13 @@ export function mrtCardWallets(data) {
  * The value sits in the wallet's own MRT currency, so totalBalance() ignores it.
  */
 export async function createManualMrtWallet({ name = '', cardType = '', balanceBdt = 0, cardSerial = '' } = {}) {
-  const holder = String(cardType || '').trim() || 'MRT Pass';
+  const type = cleanCardType(cardType);
   return putRow('wallets', {
-    name: String(name || '').trim() || holder,
+    name: String(name || '').trim() || MRT_DEFAULT_CARD_NAME,
     type: 'card',
     currency: MRT_CURRENCY,
     opening_balance_minor: Math.max(0, Math.round(Number(balanceBdt) || 0)),
-    details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: holder }),
+    details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: type, cardType: type }),
     color_hex: MRT_CARD_COLOR,
     is_default: 0,
   });
@@ -103,7 +137,7 @@ export async function createManualMrtWallet({ name = '', cardType = '', balanceB
  * Trips land as normal ledger rows keyed by external_ref, so scanning the same
  * card again skips what is already here and the balance is corrected exactly.
  */
-export async function applyMrtScanResult(scanPayload, data = null) {
+export async function applyMrtScanResult(scanPayload, data = null, { cardType = '' } = {}) {
   const idm = String(scanPayload?.idm || '').trim().toUpperCase();
   if (!idm) {
     throw Object.assign(new Error('Scan result has no card id'), { code: 'invalid_scan' });
@@ -114,20 +148,31 @@ export async function applyMrtScanResult(scanPayload, data = null) {
     || mrtWallets.find((item) => !item.card_idm)
     || null;
   const created = !wallet;
+  const requestedType = String(cardType || '').trim() ? cleanCardType(cardType) : '';
   if (!wallet) {
+    const type = requestedType || MRT_DEFAULT_CARD_TYPE;
     wallet = await putRow('wallets', {
-      name: scanPayload.serial ? `MRT Pass ${scanPayload.serial}` : 'MRT Pass',
+      name: scanPayload.serial ? `${MRT_DEFAULT_CARD_NAME} ${scanPayload.serial}` : MRT_DEFAULT_CARD_NAME,
       type: 'card',
       currency: MRT_CURRENCY,
       opening_balance_minor: 0,
-      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: 'MRT Pass' }),
+      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: type, cardType: type }),
       card_idm: idm,
       color_hex: MRT_CARD_COLOR,
       is_default: 0,
     });
-  } else if (wallet.card_idm !== idm) {
-    // A manual card without a chip link gets linked on its first tap.
-    wallet = await putRow('wallets', { ...wallet, card_idm: idm });
+  } else {
+    const patch = {};
+    if (wallet.card_idm !== idm) {
+      // A manual card without a chip link gets linked on its first tap.
+      patch.card_idm = idm;
+    }
+    // The card type chosen in the scan sheet replaces a legacy type label.
+    if (requestedType && requestedType !== mrtCardType(wallet)) {
+      const details = parseCardDetails(wallet.details);
+      patch.details = JSON.stringify({ ...details, cardHolder: requestedType, cardType: requestedType });
+    }
+    if (Object.keys(patch).length) wallet = await putRow('wallets', { ...wallet, ...patch });
   }
 
   // Read raw rows, not the view model: a soft-deleted row still owns its ref.
@@ -148,7 +193,7 @@ export async function applyMrtScanResult(scanPayload, data = null) {
       category_id: isTopup ? MRT_RECHARGE_CATEGORY : MRT_TRANSPORT_CATEGORY,
       wallet_id: wallet.id,
       amount_minor: Math.max(0, Math.round(Number(trip.amountBdt) || 0)),
-      note: isTopup ? 'MRT Top-up' : (route || 'MRT Ride'),
+      note: isTopup ? 'Metro top-up' : (route || 'Metro ride'),
       transaction_at: Number(trip.timestamp) || Date.now(),
       is_pending: 0,
       external_ref: ref,
@@ -171,8 +216,8 @@ export async function applyMrtScanResult(scanPayload, data = null) {
 }
 
 /**
- * Approach A: deduct one Line-6 ride from an MRT wallet at the real fare.
- * `passDiscount` applies the 10% MRT Pass / Rapid Pass discount.
+ * Approach A: deduct one Line-6 ride from a Metro Card wallet at the real fare.
+ * `passDiscount` applies the 10% card discount.
  */
 export async function logMrtRide({ walletId, fromId, toId, passDiscount = true, note = '' }) {
   const wallet = await getRow('wallets', walletId);
@@ -226,7 +271,7 @@ export async function reconcileMrtBalance(wallet, actualBalanceBdt, data = null)
     category_id: MRT_TRANSPORT_CATEGORY,
     wallet_id: current.id,
     amount_minor: -diff,
-    note: 'MRT balance adjustment',
+    note: 'Metro balance adjustment',
     transaction_at: Date.now(),
     is_pending: 0,
   });
