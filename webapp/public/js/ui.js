@@ -394,29 +394,22 @@ const ICON_PATHS = {
 
 /** Wallet kinds shown in Settings. Order is the order of the picker. */
 export const WALLET_TYPES = [
-  { id: 'cash', label: 'Cash', icon: 'cash', color: '#0f6f5c' },
-  { id: 'bank', label: 'Bank', icon: 'bank', color: '#1f5fa8' },
-  { id: 'card', label: 'Card', icon: 'card', color: '#4b4fa8' },
-  { id: 'savings', label: 'Savings', icon: 'piggy', color: '#a8620f' },
-  { id: 'bkash', label: 'bKash', icon: 'bkash', color: '#e2136e', logo: '/img/bkash.png' },
-  { id: 'nagad', label: 'Nagad', icon: 'nagad', color: '#ee7623', logo: '/img/nagad.png' },
+  { id: 'cash', label: 'Cash', color: '#0f6f5c', logo: '/img/wallet-cash.png', art: true },
+  { id: 'bank', label: 'Bank', color: '#1f5fa8', logo: '/img/wallet-bank.png', art: true },
+  { id: 'card', label: 'Card', color: '#4b4fa8', logo: '/img/wallet-card.png', art: true },
+  { id: 'savings', label: 'Savings', color: '#a8620f', logo: '/img/wallet-savings.png', art: true },
+  { id: 'bkash', label: 'bKash', color: '#e2136e', logo: '/img/wallet-bkash.png' },
+  { id: 'nagad', label: 'Nagad', color: '#ee7623', logo: '/img/wallet-nagad.png' },
 ];
 
 export function walletTypeMeta(type) {
   return WALLET_TYPES.find((item) => item.id === type) || WALLET_TYPES[0];
 }
 
-export function walletIcon(type) {
-  return walletTypeMeta(type).icon;
-}
-
-/** Brand mark image for mobile wallets, plain icon for the rest. */
+/** Wallet type image. Every type has its own file in /img/wallet-*.png. */
 export function walletBadge(type, size = 20) {
   const meta = walletTypeMeta(type);
-  if (meta.logo) {
-    return `<img class="wallet-logo" src="${meta.logo}" width="${size}" height="${size}" alt="" decoding="async" draggable="false" />`;
-  }
-  return icon(meta.icon, size);
+  return `<img class="wallet-logo" src="${meta.logo}" width="${size}" height="${size}" alt="" decoding="async" draggable="false" />`;
 }
 
 export function walletTypeLabel(type) {

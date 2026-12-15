@@ -1107,6 +1107,13 @@
 
 .type-option-logo { background: #fff; box-shadow: inset 0 0 0 1px var(--border); }
 
+.type-option-art {
+  background: transparent;
+  overflow: hidden;
+}
+
+.type-option-art .wallet-logo { object-fit: cover; }
+
 .type-option[aria-checked='true'] {
   border-color: var(--accent-primary);
   background: var(--surface-card);
@@ -1480,9 +1487,16 @@ a.setting-row { text-decoration: none; }
 
 .setting-icon-logo { background: var(--surface-muted); }
 
+.setting-icon-art {
+  background: transparent;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
 .wallet-logo {
   display: block;
   object-fit: contain;
+  border-radius: 50%;
   user-select: none;
   -webkit-user-drag: none;
 }

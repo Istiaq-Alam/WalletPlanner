@@ -10,7 +10,7 @@ import {
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
   parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue,
-  WALLET_TYPES, walletBadge, walletIcon, walletTypeLabel, walletTypeMeta, walletCurrency,
+  WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency,
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
@@ -163,9 +163,10 @@ export async function render(root) {
     <div class="list-card">
       ${balances.map(({ wallet, balance, currency }) => `
         <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
-          ${walletTypeMeta(wallet.type).logo
-            ? `<span class="setting-icon setting-icon-logo">${walletBadge(wallet.type, 24)}</span>`
-            : `<span class="setting-icon" style="background:${escapeHtml(wallet.color_hex)};color:#fff">${icon(walletIcon(wallet.type), 20)}</span>`}
+          ${(() => {
+            const meta = walletTypeMeta(wallet.type);
+            return `<span class="setting-icon ${meta.art ? 'setting-icon-art' : 'setting-icon-logo'}">${walletBadge(wallet.type, meta.art ? 40 : 24)}</span>`;
+          })()}
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(translateWalletName(wallet))}</span>
             <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}</span>
@@ -489,9 +490,7 @@ function openWalletSheet(wallet, walletCount, root) {
             ${WALLET_TYPES.map((type) => `
               <button class="type-option" type="button" role="radio" data-type-option="${type.id}"
                 aria-checked="${(wallet?.type || 'cash') === type.id}">
-                ${type.logo
-                  ? `<span class="type-option-icon type-option-logo">${walletBadge(type.id, 30)}</span>`
-                  : `<span class="type-option-icon" style="background:${type.color}">${icon(type.icon, 18)}</span>`}
+                <span class="type-option-icon ${type.art ? 'type-option-art' : 'type-option-logo'}">${walletBadge(type.id, type.art ? 34 : 30)}</span>
                 <span>${escapeHtml(walletTypeLabel(type.id))}</span>
               </button>`).join('')}
           </div>
