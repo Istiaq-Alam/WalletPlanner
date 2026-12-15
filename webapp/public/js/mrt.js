@@ -11,9 +11,30 @@
 
 import { getAll, getRow, getSettings, putRow } from './db-offline.js';
 import { currencyInfo, walletCurrency } from './ui.js';
+import { t } from './i18n.js';
+import { calculateMrtFare, getMrtStation } from './mrt-fare.js';
 
 export const MRT_CURRENCY = 'MRT';
 export const MRT_RECHARGE_CATEGORY = 'cat_mrt_recharge';
+export const MRT_TRANSPORT_CATEGORY = 'cat_transport';
+
+/** MRT wallets use the transit card look in the dashboard widget. */
+export const MRT_CARD_COLOR = '#0f766e';
+
+function liveRows(rows) {
+  return (rows || []).filter((row) => row && !row.deleted_at);
+}
+
+/** Balance of one wallet in its own currency, same rule as walletBalances(). */
+function walletBalance(wallet, transactions) {
+  let balance = Number(wallet.opening_balance_minor) || 0;
+  for (const tx of transactions) {
+    if (tx.wallet_id !== wallet.id || tx.deleted_at) continue;
+    const amount = Number(tx.amount_minor) || 0;
+    balance += tx.type === 'income' ? amount : -amount;
+  }
+  return balance;
+}
 
 /** Minor units -> whole units for a currency. */
 function units(minor, currency) {
@@ -40,8 +61,8 @@ async function rechargeValue(row, card) {
  * Move the difference between `before` and `after` onto the MRT card.
  * Pass null for a new row or for a deleted row.
  */
-export async function syncMrtCard(before = null, after = null) {
-  const card = await mrtCardWallet();
+export async function syncMrtCard(before = null, after = null, cardOverride = null) {
+  const card = cardOverride || await mrtCardWallet();
   if (!card) return null;
   const delta = (await rechargeValue(after, card)) - (await rechargeValue(before, card));
   if (!delta) return null;
@@ -51,4 +72,163 @@ export async function syncMrtCard(before = null, after = null) {
     ...card,
     opening_balance_minor: (Number(card.opening_balance_minor) || 0) + cardMinor,
   });
+}
+
+/* --------------------------- MRT / Rapid Pass ---------------------------- */
+
+/** All live MRT wallets (type card, currency MRT) in the loaded data. */
+export function mrtCardWallets(data) {
+  return liveRows(data?.wallets).filter((wallet) => walletCurrency(wallet) === MRT_CURRENCY);
+}
+
+/**
+ * Approach A: create a separated MRT card wallet without NFC.
+ * The value sits in the wallet's own MRT currency, so totalBalance() ignores it.
+ */
+export async function createManualMrtWallet({ name = '', cardType = '', balanceBdt = 0, cardSerial = '' } = {}) {
+  const holder = String(cardType || '').trim() || 'MRT Pass';
+  return putRow('wallets', {
+    name: String(name || '').trim() || holder,
+    type: 'card',
+    currency: MRT_CURRENCY,
+    opening_balance_minor: Math.max(0, Math.round(Number(balanceBdt) || 0)),
+    details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: holder }),
+    color_hex: MRT_CARD_COLOR,
+    is_default: 0,
+  });
+}
+
+/**
+ * Approach B: import one FeliCa scan.
+ * Trips land as normal ledger rows keyed by external_ref, so scanning the same
+ * card again skips what is already here and the balance is corrected exactly.
+ */
+export async function applyMrtScanResult(scanPayload, data = null) {
+  const idm = String(scanPayload?.idm || '').trim().toUpperCase();
+  if (!idm) {
+    throw Object.assign(new Error('Scan result has no card id'), { code: 'invalid_scan' });
+  }
+  const rawWallets = data?.wallets || await getAll('wallets');
+  const mrtWallets = liveRows(rawWallets).filter((wallet) => walletCurrency(wallet) === MRT_CURRENCY);
+  let wallet = mrtWallets.find((item) => item.card_idm === idm)
+    || mrtWallets.find((item) => !item.card_idm)
+    || null;
+  const created = !wallet;
+  if (!wallet) {
+    wallet = await putRow('wallets', {
+      name: scanPayload.serial ? `MRT Pass ${scanPayload.serial}` : 'MRT Pass',
+      type: 'card',
+      currency: MRT_CURRENCY,
+      opening_balance_minor: 0,
+      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: 'MRT Pass' }),
+      card_idm: idm,
+      color_hex: MRT_CARD_COLOR,
+      is_default: 0,
+    });
+  } else if (wallet.card_idm !== idm) {
+    // A manual card without a chip link gets linked on its first tap.
+    wallet = await putRow('wallets', { ...wallet, card_idm: idm });
+  }
+
+  // Read raw rows, not the view model: a soft-deleted row still owns its ref.
+  const allTransactions = await getAll('transactions');
+  const knownRefs = new Set(allTransactions.map((tx) => tx.external_ref).filter(Boolean));
+  let imported = 0;
+  let skipped = 0;
+  for (const trip of scanPayload.trips || []) {
+    const ref = `mrt:${idm}:${trip.txSeq}`;
+    if (knownRefs.has(ref)) { skipped += 1; continue; }
+    knownRefs.add(ref);
+    const isTopup = trip.type === 'topup';
+    const from = getMrtStation(trip.fromStationId);
+    const to = getMrtStation(trip.toStationId);
+    const route = !isTopup && from && to ? `${from.en} → ${to.en}` : '';
+    await putRow('transactions', {
+      type: isTopup ? 'income' : 'expense',
+      category_id: isTopup ? MRT_RECHARGE_CATEGORY : MRT_TRANSPORT_CATEGORY,
+      wallet_id: wallet.id,
+      amount_minor: Math.max(0, Math.round(Number(trip.amountBdt) || 0)),
+      note: isTopup ? 'MRT Top-up' : (route || 'MRT Ride'),
+      transaction_at: Number(trip.timestamp) || Date.now(),
+      is_pending: 0,
+      external_ref: ref,
+    });
+    imported += 1;
+  }
+
+  // The card is the source of truth for its balance; shift the opening balance
+  // by the difference so walletBalances() shows exactly the card value.
+  const freshTransactions = liveRows(await getAll('transactions'));
+  const computed = walletBalance(wallet, freshTransactions);
+  const target = Math.max(0, Math.round(Number(scanPayload.balanceBdt) || 0));
+  const delta = target - computed;
+  wallet = await putRow('wallets', {
+    ...wallet,
+    opening_balance_minor: (Number(wallet.opening_balance_minor) || 0) + delta,
+    last_nfc_sync_at: Date.now(),
+  });
+  return { wallet, imported, skipped, created, balance: target };
+}
+
+/**
+ * Approach A: deduct one Line-6 ride from an MRT wallet at the real fare.
+ * `passDiscount` applies the 10% MRT Pass / Rapid Pass discount.
+ */
+export async function logMrtRide({ walletId, fromId, toId, passDiscount = true, note = '' }) {
+  const wallet = await getRow('wallets', walletId);
+  if (!wallet || wallet.deleted_at || walletCurrency(wallet) !== MRT_CURRENCY) {
+    throw Object.assign(new Error(t('mrt.errors.noCard')), { code: 'no_card' });
+  }
+  const fare = calculateMrtFare(fromId, toId, { passDiscount });
+  const transactions = liveRows(await getAll('transactions'));
+  const balance = walletBalance(wallet, transactions);
+  if (fare.finalBdt > balance) {
+    throw Object.assign(new Error(t('mrt.errors.notEnoughBalance')), {
+      code: 'insufficient_balance', fare, balance,
+    });
+  }
+  const routeNote = String(note || '').trim() || `${fare.fromStation.en} → ${fare.toStation.en}`;
+  const transaction = await putRow('transactions', {
+    type: 'expense',
+    category_id: MRT_TRANSPORT_CATEGORY,
+    wallet_id: wallet.id,
+    amount_minor: fare.finalBdt,
+    note: routeNote,
+    transaction_at: Date.now(),
+    is_pending: 0,
+  });
+  return { transaction, fare, balanceAfter: balance - fare.finalBdt };
+}
+
+/**
+ * Approach A: match the ledger to the balance shown at the station gate.
+ * A lower real balance books a transport adjustment expense; a higher one
+ * raises the opening balance (an untracked top-up or refund).
+ */
+export async function reconcileMrtBalance(wallet, actualBalanceBdt, data = null) {
+  const row = await getRow('wallets', wallet.id);
+  const current = row && !row.deleted_at ? row : wallet;
+  const source = data?.transactions || await getAll('transactions');
+  const transactions = liveRows(source).filter((tx) => tx.wallet_id === current.id);
+  const balance = walletBalance(current, transactions);
+  const target = Math.max(0, Math.round(Number(actualBalanceBdt) || 0));
+  const diff = target - balance;
+  if (!diff) return { wallet: current, diff: 0, transaction: null, balance };
+  if (diff > 0) {
+    const updated = await putRow('wallets', {
+      ...current,
+      opening_balance_minor: (Number(current.opening_balance_minor) || 0) + diff,
+    });
+    return { wallet: updated, diff, transaction: null, balance: target };
+  }
+  const transaction = await putRow('transactions', {
+    type: 'expense',
+    category_id: MRT_TRANSPORT_CATEGORY,
+    wallet_id: current.id,
+    amount_minor: -diff,
+    note: 'MRT balance adjustment',
+    transaction_at: Date.now(),
+    is_pending: 0,
+  });
+  return { wallet: current, diff, transaction, balance: target };
 }

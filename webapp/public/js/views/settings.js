@@ -22,6 +22,7 @@ import {
 } from '../i18n.js';
 import { APP_VERSION } from '../version.js';
 import { request } from '../api.js';
+import { openMrtSetupSheet } from './mrt-sheets.js';
 
 const ACCENTS = [
   { id: 'teal', color: '#0f6f5c' },
@@ -177,6 +178,11 @@ export async function render(root) {
       <button class="setting-row" type="button" data-add-wallet>
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-add-mrt>
+        <span class="setting-icon setting-icon-soft">${icon('bus', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
@@ -378,6 +384,7 @@ export async function render(root) {
     });
   });
   root.querySelector('[data-add-wallet]').addEventListener('click', () => openWalletSheet(null, data.wallets.length, root));
+  root.querySelector('[data-add-mrt]')?.addEventListener('click', () => openMrtSetupSheet({ root, onDone: () => render(root) }));
 
   /* Categories */
   root.querySelectorAll('[data-category]').forEach((button) => {

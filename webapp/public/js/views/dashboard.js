@@ -15,6 +15,11 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
+import { mrtCardWallets, applyMrtScanResult } from '../mrt.js';
+import { getMrtNfcStatus, scanMrtCard } from '../mrt-nfc-bridge.js';
+import {
+  openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
+} from './mrt-sheets.js';
 
 let month = currentMonth();
 const HIDE_KEY = 'wp_hide_balance';
@@ -58,6 +63,10 @@ export async function render(root) {
   const firstRun = data.transactions.length === 0;
   const total = totalBalance(data);
   const symbol = currencySymbol();
+  const mrtWallet = mrtCardWallets(data)[0] || null;
+  const mrtBalance = mrtWallet
+    ? (walletBalances(data).find((row) => row.wallet.id === mrtWallet.id)?.balance ?? 0)
+    : 0;
 
   root.className = 'view view-home';
   root.innerHTML = `
@@ -108,6 +117,13 @@ export async function render(root) {
           </div>
         </div>
       </section>
+
+      ${mrtWallet ? mrtCardHtml(mrtWallet, mrtBalance) : `
+      <button class="mrt-add-trigger card pressable" type="button" data-mrt-add>
+        <span class="tile tile-teal">${icon('bus', 22)}</span>
+        <span class="strip-main"><span class="strip-title">${t('mrt.addMrt')}</span><span class="strip-sub">${t('mrt.addMrtSub')}</span></span>
+        <span class="strip-end">${icon('plus', 16)}</span>
+      </button>`}
 
       <a class="budget-strip card pressable" href="/budgets" data-route="/budgets" aria-label="${t('dashboard.openBudgets')}">
         <span class="tile tile-teal">${icon('budget', 22)}</span>
@@ -205,6 +221,32 @@ function wire(root, data) {
     });
   });
 
+  const mrtWallet = mrtCardWallets(data)[0] || null;
+  root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMrtSetupSheet({ root, onDone: () => render(root) }));
+  root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMrtRideSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
+  root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
+  root.querySelector('[data-mrt-sync]')?.addEventListener('click', async (event) => {
+    // Without the native FeliCa reader, the balance is checked by hand at the gate.
+    if (!getMrtNfcStatus().supported) {
+      openMrtReconcileSheet({ wallet: mrtWallet, root, onDone: () => render(root) });
+      return;
+    }
+    const button = event.currentTarget;
+    setBusy(button, true, t('mrt.scanButton'));
+    try {
+      const scan = await scanMrtCard();
+      const result = await applyMrtScanResult(scan, data);
+      toast(t('mrt.scanSaved', {
+        balance: fmtWalletMoney(result.balance, 'MRT'),
+        imported: localizeDigits(result.imported),
+      }));
+      render(root);
+    } catch (error) {
+      setBusy(button, false);
+      toast(error?.key ? t(error.key) : error.message, 'error');
+    }
+  });
+
   root.querySelector('[data-toggle-balance]')?.addEventListener('click', (event) => {
     const button = event.currentTarget;
     const hidden = localStorage.getItem(HIDE_KEY) !== '1';
@@ -260,6 +302,48 @@ function wire(root, data) {
     localStorage.setItem('wp_install_dismissed', '1');
     render(root);
   });
+}
+
+/** Card details are stored as one JSON string on the wallet row. */
+function mrtDetails(wallet) {
+  try {
+    const value = JSON.parse(wallet?.details || '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/* Show the last four digits only, like the rest of the app. */
+function mrtMaskedSerial(wallet) {
+  const digits = String(mrtDetails(wallet).cardNumber || wallet.card_idm || '').replace(/\W/g, '');
+  return digits.length >= 4 ? `•••• ${localizeDigits(digits.slice(-4))}` : '';
+}
+
+function mrtCardHtml(wallet, balance) {
+  const nfc = getMrtNfcStatus().supported;
+  const serial = mrtMaskedSerial(wallet);
+  const lastSync = wallet.last_nfc_sync_at
+    ? t('mrt.lastSynced', { when: fmtDate(wallet.last_nfc_sync_at) })
+    : '';
+  return `
+    <section class="mrt-card" aria-labelledby="mrt-title">
+      <div class="mrt-card-top">
+        <span class="mrt-card-icon">${icon('bus', 20)}</span>
+        <div class="mrt-card-main">
+          <p class="mrt-card-title" id="mrt-title">${escapeHtml(wallet.name || t('mrt.passDefaultName'))}</p>
+          <p class="mrt-card-meta">${escapeHtml(serial)}${serial ? ' · ' : ''}<span class="mrt-badge">${t(nfc ? 'mrt.nfcBadge' : 'mrt.manualBadge')}</span></p>
+        </div>
+        <span class="mrt-separate">${t('mrt.separatePill')}</span>
+      </div>
+      <p class="mrt-card-balance">${escapeHtml(fmtWalletMoney(balance, 'MRT'))}</p>
+      ${lastSync ? `<p class="mrt-card-sync">${escapeHtml(lastSync)}</p>` : ''}
+      <div class="mrt-card-actions">
+        <button class="mrt-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${t('mrt.logRide')}</span></button>
+        <button class="mrt-action" type="button" data-mrt-topup>${icon('plus', 16)}<span>${t('mrt.topUp')}</span></button>
+        <button class="mrt-action" type="button" data-mrt-sync>${icon('refresh', 16)}<span>${t('mrt.scanSync')}</span></button>
+      </div>
+    </section>`;
 }
 
 function goalCard({ goal, saved, target, ratio, done }) {

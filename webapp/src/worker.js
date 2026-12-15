@@ -73,12 +73,12 @@ const TABLES = {
     required: ['id', 'name', 'type'],
   },
   wallets: {
-    columns: ['id', 'user_id', 'name', 'type', 'currency', 'opening_balance_minor', 'details', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
+    columns: ['id', 'user_id', 'name', 'type', 'currency', 'opening_balance_minor', 'details', 'card_idm', 'last_nfc_sync_at', 'color_hex', 'is_default', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'type'],
   },
   transactions: {
     columns: ['id', 'user_id', 'type', 'category_id', 'wallet_id', 'amount_minor', 'note', 'receipt_key', 'recurrence_template_id',
-      'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'created_at', 'updated_at', 'deleted_at'],
+      'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'external_ref', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'transaction_at'],
   },
   recurring_transactions: {
@@ -219,6 +219,7 @@ function coerce(column, value) {
     case 'created_at':
     case 'updated_at':
     case 'deleted_at':
+    case 'last_nfc_sync_at':
     case 'month':
     case 'year':
     case 'is_default':
@@ -301,7 +302,24 @@ async function upsertRow(env, table, input, now, userId) {
   const sql =
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ` +
     `ON CONFLICT(id) DO UPDATE SET ${updates}`;
-  await env.DB.prepare(sql).bind(...columns.map((c) => row[c])).run();
+  try {
+    await env.DB.prepare(sql).bind(...columns.map((c) => row[c])).run();
+  } catch (error) {
+    // One NFC trip has one external_ref per account. If another device already
+    // pushed the same trip under a different row id, report it as applied so
+    // the sync queue clears and no duplicate transaction is stored.
+    if (table === 'transactions' && row.external_ref && /UNIQUE|constraint/i.test(String(error.message || ''))) {
+      const clash = await env.DB.prepare(
+        'SELECT id FROM transactions WHERE user_id = ? AND external_ref = ? AND id <> ?'
+      ).bind(userId, row.external_ref, row.id).first();
+      if (clash) {
+        throw Object.assign(new Error('That reference was already synced'), {
+          status: 409, code: 'external_ref_taken', existingId: clash.id, incomingId: row.id,
+        });
+      }
+    }
+    throw error;
+  }
 
   return env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
 }
@@ -1051,9 +1069,19 @@ async function handleSyncPost(request, env, userId) {
         if (previous && previous.user_id !== userId) {
           throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
         }
-        const saved = await upsertRow(env, table, data, now, userId);
-        await checkRules(env, table, saved, previous, userId);
-        applied.push({ table, op: 'upsert', id: saved.id });
+        try {
+          const saved = await upsertRow(env, table, data, now, userId);
+          await checkRules(env, table, saved, previous, userId);
+          applied.push({ table, op: 'upsert', id: saved.id });
+        } catch (error) {
+          if (error.code === 'external_ref_taken') {
+            // Report the incoming id as applied: the client clears its outbox by
+            // the id it sent, so returning the stored id would loop forever.
+            applied.push({ table, op: 'upsert', id: error.incomingId, duplicate: true });
+            continue;
+          }
+          throw error;
+        }
       }
     } catch (error) {
       rejected.push({ table: change?.table, op: change?.op, id: change?.data?.id || change?.id, error: error.message });
