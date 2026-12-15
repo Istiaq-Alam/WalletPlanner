@@ -92,15 +92,15 @@ export async function render(root) {
           entries: `${localizeDigits(monthTx.length)} ${t(monthTx.length === 1 ? 'common.entry' : 'common.entries')}`,
         }))}</p>
         <div class="hero-split ${hidden ? 'is-masked' : ''}">
-          <div class="hero-half">
-            <span class="glass-circle">${icon('arrowDown', 16)}</span>
+          <div class="hero-half hero-half-income">
+            <span class="glass-circle hero-arrow-income">${icon('arrowUp', 16)}</span>
             <div>
               <p class="hero-sub">${withCategory(t('dashboard.income'), topIncome)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.income}">${escapeHtml(fmtMoney(stats.income))}</p>
             </div>
           </div>
-          <div class="hero-half">
-            <span class="glass-circle">${icon('arrowUp', 16)}</span>
+          <div class="hero-half hero-half-expense">
+            <span class="glass-circle hero-arrow-expense">${icon('arrowDown', 16)}</span>
             <div>
               <p class="hero-sub">${withCategory(t('dashboard.expense'), topExpense)}</p>
               <p class="hero-sub-amount" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>

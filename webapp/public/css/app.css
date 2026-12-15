@@ -221,8 +221,21 @@
   padding: 18px;
   background: var(--accent-gradient);
   color: var(--accent-contrast);
-  box-shadow: var(--shadow-hero);
+  box-shadow: var(--shadow-hero), 0 14px 24px -14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.14);
   isolation: isolate;
+}
+
+/* Soft 3D surface: top highlight and lower edge shade over the same gradient. */
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0.12) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  z-index: -1;
 }
 
 .hero::after {
@@ -304,21 +317,24 @@
 .glass-circle { width: 30px; height: 30px; flex: 0 0 auto; }
 
 .hero-label {
-  margin-top: 16px;
+  margin-top: 18px;
   font-size: 12.5px;
   font-weight: 700;
   opacity: 0.82;
+  text-align: center;
 }
 
 .hero-amount {
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: 2px;
   font-size: var(--fs-hero);
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .hero-amount-sm { font-size: 28px; letter-spacing: -0.03em; }
@@ -332,15 +348,17 @@
   font-size: 12px;
   font-weight: 600;
   opacity: 0.75;
+  text-align: center;
 }
 
 .hero-split {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  gap: 0;
+  align-items: center;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .hero-half {
@@ -348,9 +366,39 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  padding: 0 4px;
+}
+
+.hero-half:first-child { padding-right: 12px; }
+
+.hero-half + .hero-half {
+  position: relative;
+  padding-left: 14px;
+}
+
+/* Short vertical separator between Income and Expense. */
+.hero-half + .hero-half::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 42px;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.32);
 }
 
 .hero-half > div { min-width: 0; }
+
+.hero-arrow-income {
+  background: rgba(34, 197, 94, 0.22);
+  color: #4ade80;
+}
+
+.hero-arrow-expense {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
 
 .hero-sub {
   font-size: 11.5px;
