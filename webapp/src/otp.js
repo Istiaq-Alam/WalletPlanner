@@ -236,18 +236,46 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
   return { subject, html };
 }
 
+/**
+ * Plain-text version of an HTML mail. Mail filters score a message with only
+ * HTML lower than one that also has a text part (multipart/alternative).
+ */
+function htmlToText(html) {
+  return String(html)
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<br\s*\/?>|<\/(p|div|tr|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n\n')
+    .trim();
+}
+
 /** RFC 2822 message, base64url encoded for the Gmail API. */
 function rawMessage({ from, replyTo, to, subject, html }) {
+  const boundary = `wp-alt-${crypto.randomUUID()}`;
   const lines = [
     `From: WalletPlanner <${from}>`,
     `Reply-To: ${replyTo}`,
     `To: ${to}`,
     `Subject: ${subject}`,
     'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    htmlToText(html),
+    '',
+    `--${boundary}`,
     'Content-Type: text/html; charset="UTF-8"',
     'Content-Transfer-Encoding: 8bit',
     '',
     html,
+    '',
+    `--${boundary}--`,
+    '',
   ];
   return bytesToB64url(encoder.encode(lines.join('\r\n')));
 }

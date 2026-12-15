@@ -210,6 +210,11 @@ export async function render(root) {
           <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>
         </span>
       </div>
+      <button class="setting-row" type="button" data-google-photo>
+        <span class="setting-icon setting-icon-soft">${icon('image', 20)}</span>
+        <span class="setting-main"><span class="setting-title">Use Google photo</span><span class="setting-sub">Show your Gmail profile picture</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
       <a class="setting-row" href="/auth" data-full-reload>
         <span class="setting-icon setting-icon-blue">${icon('repeat', 20)}</span>
         <span class="setting-main"><span class="setting-title">Switch account</span><span class="setting-sub">Each account has its own ledger</span></span>
@@ -284,6 +289,13 @@ export async function render(root) {
 
   root.querySelector('[data-back]').addEventListener('click', () => {
     import('../router.js').then(({ navigate }) => navigate('/'));
+  });
+
+  root.querySelector('[data-google-photo]')?.addEventListener('click', async () => {
+    const { linkGooglePhoto } = await import('../google-photo.js');
+    const config = await request('/api/auth/config').catch(() => null);
+    const linked = await linkGooglePhoto(config?.data?.google_client_id || '');
+    if (linked) render(root);
   });
 
   root.querySelector('[data-signout]')?.addEventListener('click', async () => {

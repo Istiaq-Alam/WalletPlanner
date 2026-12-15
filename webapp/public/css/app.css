@@ -2601,15 +2601,46 @@ body.is-onboarding .view {
 .pull-indicator.is-visible { opacity: 1; }
 .pull-indicator.is-ready { color: var(--accent-primary); }
 
-.pull-spinner {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
+/* Custom loader: a ring that fills with the pull, then spins while syncing. */
+.pull-loader {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
 }
 
-.pull-indicator.is-busy .pull-spinner { animation: pull-spin 700ms linear infinite; }
+.pull-loader svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.pull-track,
+.pull-arc {
+  fill: none;
+  stroke-width: 2.6;
+}
+
+.pull-track {
+  stroke: currentColor;
+  opacity: 0.18;
+}
+
+.pull-arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: calc(56.55 * (1 - var(--pull-progress, 0)));
+  transition: stroke-dashoffset 60ms linear;
+}
+
+.pull-indicator.is-busy .pull-arc {
+  stroke-dasharray: 16 40.55;
+  stroke-dashoffset: 0;
+  transition: none;
+}
+
+.pull-indicator.is-busy .pull-loader { animation: pull-spin 800ms linear infinite; }
 
 @keyframes pull-spin {
   to { transform: rotate(360deg); }
@@ -2788,6 +2819,19 @@ body.is-onboarding .view {
 .avatar-btn {
   position: relative;
   overflow: hidden;
+}
+
+/* Green active dot, bottom-left of a profile photo (see sendHeartbeat in app.js). */
+.active-dot {
+  position: absolute;
+  left: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px var(--surface, #fff);
+  pointer-events: none;
 }
 
 .account-avatar-photo {

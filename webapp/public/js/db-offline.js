@@ -394,14 +394,21 @@ export const DEFAULT_SETTINGS = {
 export function getSettings() {
   try {
     const raw = JSON.parse(localStorage.getItem('wp_settings') || '{}');
-    return { ...DEFAULT_SETTINGS, ...raw };
+    // The browser keeps one copy of this object. Account preferences (income,
+    // currency, ...) only apply to the account that saved them. Another account
+    // on this browser starts from the defaults until its own row is pulled.
+    const ownedBy = raw.owner_id === activeUserId;
+    const base = ownedBy
+      ? raw
+      : Object.fromEntries(Object.entries(raw).filter(([key]) => !SYNCED_SETTING_KEYS.includes(key)));
+    return { ...DEFAULT_SETTINGS, ...base };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
 export function saveSettings(patch, { sync = true } = {}) {
-  const next = { ...getSettings(), ...patch };
+  const next = { ...getSettings(), ...patch, owner_id: activeUserId || null };
   localStorage.setItem('wp_settings', JSON.stringify(next));
   if ('api_token' in patch) localStorage.setItem('wp_api_token', patch.api_token || '');
   if ('api_base' in patch) localStorage.setItem('wp_api_base', patch.api_base || '');

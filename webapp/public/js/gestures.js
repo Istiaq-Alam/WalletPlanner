@@ -113,7 +113,7 @@ function pullToSync(onSync) {
   const indicator = document.createElement('div');
   indicator.className = 'pull-indicator';
   indicator.setAttribute('aria-hidden', 'true');
-  indicator.innerHTML = '<span class="pull-spinner"></span><span class="pull-text">Pull to sync</span>';
+  indicator.innerHTML = '<span class="pull-loader"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="pull-track" cx="12" cy="12" r="9"/><circle class="pull-arc" cx="12" cy="12" r="9"/></svg></span><span class="pull-text">Pull to sync</span>';
   document.body.append(indicator);
 
   let startY = null;
@@ -124,6 +124,7 @@ function pullToSync(onSync) {
     pulled = 0;
     indicator.classList.remove('is-visible', 'is-ready');
     indicator.style.transform = '';
+    indicator.style.setProperty('--pull-progress', '0');
   };
 
   document.addEventListener('touchstart', (event) => {
@@ -142,6 +143,7 @@ function pullToSync(onSync) {
     if (pulled < 8) { reset(); return; }
     indicator.classList.add('is-visible');
     indicator.classList.toggle('is-ready', pulled >= PULL_MIN);
+    indicator.style.setProperty('--pull-progress', String(Math.min(pulled / PULL_MIN, 1)));
     indicator.style.transform = `translate(-50%, ${pulled - 60}px)`;
   }, { passive: true });
 
@@ -151,6 +153,7 @@ function pullToSync(onSync) {
     if (!ready) { reset(); return; }
     busy = true;
     indicator.classList.add('is-busy');
+    indicator.style.setProperty('--pull-progress', '1');
     indicator.style.transform = 'translate(-50%, 0)';
     const text = indicator.querySelector('.pull-text');
     if (text) text.textContent = 'Syncing…';

@@ -5,7 +5,7 @@
 
 import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, updateDeviceAccount } from './db-offline.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
-import { startSyncLoop, isOnline, syncNow, refreshProfile } from './api.js';
+import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
 import { toast } from './ui.js';
 import { startMotion } from './motion.js';
 import { startGestures } from './gestures.js';
@@ -59,6 +59,7 @@ async function boot() {
   paintAccount();
   // Pick up a new name or Google photo saved on another device.
   refreshProfile().then(() => paintAccount());
+  startHeartbeat();
   window.addEventListener('wp:profile-changed', () => paintAccount());
   document.getElementById('account-btn')?.addEventListener('click', () => openAccountSheet());
 
@@ -155,6 +156,24 @@ async function boot() {
     const choice = await installEvent.userChoice;
     if (choice.outcome === 'accepted') toast('WalletPlanner installed.');
     installEvent = null;
+  });
+}
+
+// Tell the server this user is active. Runs now and then about once a minute
+// while the tab is visible, so the admin console can show the green dot.
+let heartbeatTimer = null;
+async function sendHeartbeat() {
+  if (!getActiveUserId() || document.visibilityState === 'hidden' || !navigator.onLine) return;
+  try {
+    await request('/api/auth/heartbeat', { method: 'POST', body: {} });
+  } catch { /* offline or signed out: try again next time */ }
+}
+function startHeartbeat() {
+  if (heartbeatTimer) return;
+  sendHeartbeat();
+  heartbeatTimer = setInterval(sendHeartbeat, 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sendHeartbeat();
   });
 }
 

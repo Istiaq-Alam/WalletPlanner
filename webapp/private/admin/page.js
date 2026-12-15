@@ -129,6 +129,8 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     .u-avatar-letter { position: relative; z-index: 0; }
     .u-avatar img + .u-avatar-letter { z-index: -1; }
     .u-avatar-big { width: 48px; height: 48px; font-size: 18px; border-radius: 16px; }
+    .u-avatar-wrap { position: relative; display: inline-flex; flex: none; }
+    .u-avatar-wrap .active-dot { left: -2px; bottom: -2px; }
     .u-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-mail { font-size: 12px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .u-num { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -159,6 +161,11 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     .user-hero .who h1 { font-size: 20px; margin: 0; }
     .user-hero .who p { margin: 2px 0 0; font-size: 13px; color: var(--text-secondary); }
     .user-hero .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+    .verify-note { margin: 8px 0 0; font-size: 12px; color: var(--text-secondary); }
+    @media (max-width: 640px) {
+      .user-hero .actions.user-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-left: 0; }
+      .user-hero .actions.user-actions .btn { width: 100%; justify-content: center; }
+    }
 
     .mail-wrap { padding: 16px 18px; display: grid; gap: 12px; }
     .mail-wrap p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
@@ -355,15 +362,23 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     }
 
     // Profile photo when the account has one, otherwise the first letter.
+    // A user is active when the app sent a heartbeat in the last 2 minutes.
+    const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+    function isActiveNow(row) {
+      return Number(row.last_seen_at || 0) > Date.now() - ACTIVE_WINDOW_MS;
+    }
+
     function avatar(row, big = false) {
       const letter = escapeHtml((row.name || row.email || '?').charAt(0).toUpperCase());
       const url = typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://') ? row.avatar_url : '';
-      if (!url) return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\`;
-      return \`<span class="u-avatar\${big ? ' u-avatar-big' : ''}">
+      const dot = isActiveNow(row) ? '<span class="active-dot" title="Active now" aria-label="Active now"></span>' : '';
+      // The dot sits on this outer wrapper, so the photo box can keep its rounded clip.
+      if (!url) return \`<span class="u-avatar-wrap"><span class="u-avatar\${big ? ' u-avatar-big' : ''}">\${letter}</span>\${dot}</span>\`;
+      return \`<span class="u-avatar-wrap"><span class="u-avatar\${big ? ' u-avatar-big' : ''}">
         <img src="\${escapeHtml(url)}" alt="\${escapeHtml(row.name || 'Profile')}" loading="lazy" referrerpolicy="no-referrer"
           data-drop-on-error />
         <span class="u-avatar-letter">\${letter}</span>
-      </span>\`;
+      </span>\${dot}</span>\`;
     }
 
     function userRow(row) {
@@ -719,17 +734,22 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
                 <span class="pill pill-user">\${user.google_sub ? 'Google linked' : 'password only'}</span>
               </p>
             </div>
-            <div class="actions">
+            <div class="actions user-actions">
               <button class="btn sm" type="button" data-role="\${user.role === 'admin' ? 'user' : 'admin'}">
                 \${user.role === 'admin' ? 'Make user' : 'Make admin'}
               </button>
               <button class="btn sm \${user.is_active ? '' : 'primary'}" type="button" data-active="\${user.is_active ? 0 : 1}">
                 \${user.is_active ? 'Pause account' : 'Reactivate'}
               </button>
+              \${user.email_verified ? '' : \`
+              <button class="btn sm" type="button" data-send-verify>Send verify mail</button>
+              <button class="btn sm" type="button" data-verify>Verify manually</button>
+              \`}
               <button class="btn sm danger" type="button" data-delete>
                 Delete account
               </button>
             </div>
+            \${user.email_verified ? '' : '<p class="verify-note">The verify mail can land in spam. Ask the user to check the spam folder.</p>'}
           </div>
         </section>
 
@@ -777,6 +797,32 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         try {
           await api(\`/api/admin/users/\${encodeURIComponent(id)}\`, { method: 'PATCH', body: JSON.stringify({ role: button.dataset.role }) });
           toast('Role updated.');
+          renderUser(id);
+        } catch (error) {
+          toast(error.message);
+          button.disabled = false;
+        }
+      });
+
+      $('[data-send-verify]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await api(\`/api/admin/users/\${encodeURIComponent(id)}/verify-mail\`, { method: 'POST', body: '{}' });
+          toast('Verify mail sent. Check the spam folder if it is missing.');
+        } catch (error) {
+          toast(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      $('[data-verify]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await api(\`/api/admin/users/\${encodeURIComponent(id)}\`, { method: 'PATCH', body: JSON.stringify({ email_verified: 1 }) });
+          toast('Account verified.');
           renderUser(id);
         } catch (error) {
           toast(error.message);

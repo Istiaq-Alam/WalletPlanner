@@ -656,6 +656,31 @@ async function handleGooglePreview(request, env) {
 }
 
 /**
+ * Signed-in user links a Google account to take its profile photo.
+ * The Google email must match the account email, so no other photo is copied.
+ */
+async function handleGooglePhoto(request, env, auth) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(body.credential, env.GOOGLE_CLIENT_ID);
+  } catch (error) {
+    return fail(401, error.message || 'Google sign-in failed', 'google_invalid');
+  }
+  if (profile.email !== String(auth.user.email || '').toLowerCase()) {
+    return fail(403, 'Use the Google account that has this email', 'email_mismatch');
+  }
+  if (!/^https:\/\//.test(profile.picture)) return fail(422, 'Google did not return a photo', 'no_photo');
+
+  await env.DB.prepare('UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?')
+    .bind(profile.picture.slice(0, 500), nowMs(), auth.user.id).run();
+  const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(auth.user.id).first();
+  return json({ data: { user: publicUser(fresh) } });
+}
+
+/**
  * Create the account, then hold it unverified until the mailed code comes back.
  * Re-submitting for a pending account refreshes its details and the code.
  */
@@ -1110,7 +1135,7 @@ async function adminOverview(env) {
 async function adminUsers(env) {
   const { results } = await env.DB.prepare(
     `SELECT u.id, u.name, u.email, u.role, u.is_active, u.email_verified, u.avatar_url, u.google_sub,
-            u.currency, u.created_at, u.updated_at,
+            u.currency, u.created_at, u.updated_at, u.last_seen_at,
             (SELECT COUNT(*) FROM wallets w WHERE w.user_id = u.id AND w.deleted_at IS NULL) AS wallet_count,
             (SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id AND t.deleted_at IS NULL) AS transaction_count,
             (SELECT COALESCE(SUM(amount_minor), 0) FROM transactions t
@@ -1221,6 +1246,22 @@ async function adminLedger(env, userId) {
       })),
     },
   });
+}
+
+/** Mail a fresh verification code to an unverified user. */
+async function adminSendVerifyMail(env, targetId) {
+  const target = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(targetId).first();
+  if (!target) return fail(404, 'User not found', 'not_found');
+  if (Number(target.email_verified || 0)) return fail(409, 'This account is already verified', 'already_verified');
+
+  let issued;
+  try {
+    issued = await issueOtp(env, { user: target, purpose: 'activate', force: true });
+  } catch (error) {
+    console.error('Admin verify mail failed', error?.message);
+    return fail(502, 'The mail did not send. Check the mail setup.', 'mail_failed');
+  }
+  return json({ data: { sent: true, to: target.email, dev_fallback: Boolean(issued?.devFallback) } });
 }
 
 async function adminPatchUser(request, env, targetId, actingUser) {
@@ -1600,6 +1641,11 @@ async function handleAdmin(request, env, path, auth) {
     return adminDeleteCode(env, decodeURIComponent(deleteCodeMatch[1]), auth.user);
   }
 
+  const verifyMailMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/verify-mail$/);
+  if (verifyMailMatch && method === 'POST') {
+    return adminSendVerifyMail(env, decodeURIComponent(verifyMailMatch[1]));
+  }
+
   const userMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
   if (userMatch && method === 'PATCH') return adminPatchUser(request, env, decodeURIComponent(userMatch[1]), auth.user);
   if (userMatch && method === 'DELETE') return adminDeleteUser(request, env, decodeURIComponent(userMatch[1]), auth.user);
@@ -1635,6 +1681,12 @@ async function handle(request, env, ctx) {
 
   if (path === '/api/auth/me' && method === 'GET') {
     return json({ data: { user: publicUser(auth.user), session_id: auth.sessionId } });
+  }
+  if (path === '/api/auth/google-photo' && method === 'POST') return handleGooglePhoto(request, env, auth);
+  if (path === '/api/auth/heartbeat' && method === 'POST') {
+    // Marks the signed-in user as active. The app calls this about once a minute.
+    await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(Date.now(), auth.user.id).run();
+    return json({ data: { ok: true } });
   }
   if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env, auth);
   if (path === '/api/account/delete-code' && method === 'POST') return accountDeleteCode(env, auth);

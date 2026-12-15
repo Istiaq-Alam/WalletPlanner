@@ -435,8 +435,13 @@ export function openSheet({ title, render, mount, dismissible = true, className 
     sheet.innerHTML = render(close);
     mount?.(sheet, close);
     if (dismissible) sheetDrag(sheet, backdrop, close);
+    // Do not focus a text field on open: on a phone that opens the keyboard at
+    // once. The user taps the field when they want to type. Keyboard users still
+    // get focus on the first control.
+    const touchFirst = window.matchMedia?.('(pointer: coarse)').matches;
     const firstField = sheet.querySelector('input:not([type="file"]):not([type="hidden"]), select, textarea');
-    (firstField || sheet.querySelector('button'))?.focus({ preventScroll: true });
+    if (touchFirst) sheet.querySelector('button')?.focus({ preventScroll: true });
+    else (firstField || sheet.querySelector('button'))?.focus({ preventScroll: true });
   });
 }
 
