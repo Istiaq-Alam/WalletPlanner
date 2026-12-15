@@ -2,7 +2,7 @@
  * Small shared helpers: icons, money/date formatting, toasts and sheets.
  */
 
-import { getSettings } from './db-offline.js';
+import { getSettings, getActiveUserId } from './db-offline.js';
 import { t, currentLanguage, numberLocale, dateLocale, normalizeDigits, localizeDigits } from './i18n.js';
 
 export const CURRENCIES = [
@@ -325,16 +325,13 @@ export function escapeHtml(value) {
 
 /* --------------------------- Online status dot ---------------------------- */
 
-export const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
-
-export function isActiveNow(lastSeenAt, now = Date.now()) {
-  return Number(lastSeenAt || 0) > now - ACTIVE_WINDOW_MS;
-}
-
-/** A saved account is online when it has a token, a fresh heartbeat, and a network. */
-export function isAccountActive(account, now = Date.now()) {
+/**
+ * The active account is online while this device has a network connection.
+ * This is the same online check as the topbar sync chip.
+ */
+export function isAccountActive(account) {
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-  return online && Boolean(account?.token) && isActiveNow(account?.last_active_at, now);
+  return online && Boolean(account?.token) && Boolean(account?.id) && getActiveUserId() === account.id;
 }
 
 /** Green dot when online, gray dot when offline. Always rendered on profile photos. */
