@@ -287,9 +287,9 @@
 
   --bg-primary: #dff0f7;
   --bg-sunken: #cfe7f1;
-  --surface-card: rgba(255, 255, 255, 0.66);
-  --surface-elevated: rgba(255, 255, 255, 0.82);
-  --surface-muted: rgba(255, 255, 255, 0.48);
+  --surface-card: rgba(255, 255, 255, 0.78);
+  --surface-elevated: rgba(250, 254, 255, 0.92);
+  --surface-muted: rgba(255, 255, 255, 0.64);
 
   --accent-primary: #0b8fa8;
   --accent-strong: #086b7f;
@@ -343,9 +343,9 @@
 
   --bg-primary: #06131f;
   --bg-sunken: #081a28;
-  --surface-card: rgba(255, 255, 255, 0.075);
-  --surface-elevated: rgba(255, 255, 255, 0.11);
-  --surface-muted: rgba(255, 255, 255, 0.055);
+  --surface-card: rgba(12, 34, 48, 0.72);
+  --surface-elevated: rgba(10, 29, 42, 0.92);
+  --surface-muted: rgba(255, 255, 255, 0.09);
 
   --accent-primary: #4ad9ea;
   --accent-strong: #86e9f7;
@@ -385,21 +385,50 @@
   --tabbar-solid: #0b1f2c;
 }
 
-/* Frosted panels. The blur is what makes the field read as glass. */
+/* Frosted panels. Strong blur keeps text clear over the photo background. */
 :root[data-skin='liquidglass'] .card,
+:root[data-skin='liquidglass'] .stat,
+:root[data-skin='liquidglass'] .chart-card,
 :root[data-skin='liquidglass'] .list-card,
 :root[data-skin='liquidglass'] .goal-card,
 :root[data-skin='liquidglass'] .budget-strip,
 :root[data-skin='liquidglass'] .install-banner,
-:root[data-skin='liquidglass'] .sheet,
 :root[data-skin='liquidglass'] .toast,
-:root[data-skin='liquidglass'] .topbar,
-:root[data-skin='liquidglass'] .tabbar,
 :root[data-skin='liquidglass'] .chips .chip,
 :root[data-skin='liquidglass'] .segmented,
-:root[data-skin='liquidglass'] .pill-btn {
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+:root[data-skin='liquidglass'] .pill-btn,
+:root[data-skin='liquidglass'] .cselect-menu {
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+}
+
+:root[data-skin='liquidglass'] .sheet,
+:root[data-skin='liquidglass'] .cselect-menu {
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+}
+
+:root[data-skin='liquidglass'] .sheet-backdrop {
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+
+:root[data-skin='liquidglass'] .topbar,
+:root[data-skin='liquidglass'] .tabbar {
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .card,
+:root[data-skin='liquidglass'][data-theme='dark'] .list-card,
+:root[data-skin='liquidglass'][data-theme='dark'] .goal-card,
+:root[data-skin='liquidglass'][data-theme='dark'] .budget-strip,
+:root[data-skin='liquidglass'][data-theme='dark'] .install-banner,
+:root[data-skin='liquidglass'][data-theme='dark'] .stat,
+:root[data-skin='liquidglass'][data-theme='dark'] .chart-card {
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 :root[data-skin='liquidglass'] .card,

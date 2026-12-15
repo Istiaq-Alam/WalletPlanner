@@ -32,6 +32,9 @@ function applyLanguage() {
     if (!node.dataset.en) node.dataset.en = node.textContent;
     node.textContent = lang === 'bn' ? node.dataset.bn : node.dataset.en;
   }
+  for (const link of $$('[data-manual-link]')) {
+    link.href = `/docs/walletplanner-user-manual-${lang === 'bn' ? 'bn' : 'en'}.pdf`;
+  }
   paintPhone();
   paintGallery();
   applyInstallCopy();
