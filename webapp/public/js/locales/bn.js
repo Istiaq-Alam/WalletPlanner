@@ -114,7 +114,7 @@ export default {
     sectionWallets: 'ওয়ালেট',
     defaultTag: ' · ডিফল্ট',
     addWallet: 'ওয়ালেট যোগ করুন',
-    addWalletSub: 'নগদ, ব্যাংক, কার্ড, সঞ্চয়, bKash বা Nagad',
+    addWalletSub: 'ক্যাশ, ব্যাংক, কার্ড, সঞ্চয়, বিকাশ বা নগদ',
     sectionCategories: 'বিভাগ',
     typeIncome: 'আয়',
     typeExpense: 'খরচ',
@@ -240,15 +240,15 @@ export default {
     cleared: 'সব স্থানীয় তথ্য মুছে ফেলা হয়েছে।',
   },
   wallets: {
-    cash: 'নগদ',
+    cash: 'ক্যাশ',
   },
   walletTypes: {
-    cash: 'নগদ',
+    cash: 'ক্যাশ',
     bank: 'ব্যাংক',
     card: 'কার্ড',
     savings: 'সঞ্চয়',
-    bkash: 'bKash',
-    nagad: 'Nagad',
+    bkash: 'বিকাশ',
+    nagad: 'নগদ',
   },
   categoryNames: {
     cat_salary: 'বেতন',
