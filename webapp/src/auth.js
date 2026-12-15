@@ -170,7 +170,7 @@ export async function authenticate(request, env) {
   }
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL')
     .bind(payload.sub).first();
-  if (!user) throw Object.assign(new Error('Your account no longer exists'), { status: 401, code: 'auth_expired' });
+  if (!user) throw Object.assign(new Error('Your account no longer exists'), { status: 401, code: 'account_deleted' });
   if (!Number(user.is_active)) {
     throw Object.assign(new Error('This account is suspended. Contact an administrator.'), { status: 403, code: 'account_suspended' });
   }

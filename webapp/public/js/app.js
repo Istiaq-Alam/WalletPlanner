@@ -3,7 +3,7 @@
  * background sync loop, and keep the topbar honest about offline state.
  */
 
-import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount } from './db-offline.js';
+import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
 import { toast, isAccountActive, presenceDot } from './ui.js';
@@ -70,6 +70,13 @@ async function boot() {
     const account = getActiveAccount();
     if (account) updateDeviceAccount(account.id, { token: '' });
     toast(t('app.sessionExpired'), 'error');
+    navigate('/auth');
+  });
+  // The account was deleted on the server: remove its local copy and saved entry.
+  window.addEventListener('wp:account-deleted', async () => {
+    const id = getActiveUserId();
+    if (id) await removeDeviceAccount(id, { wipe: true });
+    toast(t('auth.accountDeleted'), 'error');
     navigate('/auth');
   });
   window.addEventListener('wp:auth-changed', () => reloadRoute());

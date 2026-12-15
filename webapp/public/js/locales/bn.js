@@ -552,6 +552,7 @@ export default {
     creatingAccount: 'অ্যাকাউন্ট খোলা হচ্ছে…',
     signingIn: 'সাইন ইন হচ্ছে…',
     offlineOpened: 'অফলাইন। আপনার সংরক্ষিত কপি খোলা হয়েছে।',
+    accountDeleted: 'এই অ্যাকাউন্টটি মুছে ফেলা হয়েছে। এটি এই ডিভাইস থেকে সরানো হয়েছে।',
     couldNotSignIn: 'সাইন ইন করা যায়নি।',
     googleFailed: 'Google সাইন ইন ব্যর্থ হয়েছে।',
     googleDidNotLoad: 'Google সাইন ইন লোড হয়নি। নিচে আপনার ইমেইল ব্যবহার করুন, বা পাতা রিফ্রেশ করুন।',

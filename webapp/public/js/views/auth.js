@@ -65,7 +65,10 @@ async function api(path, payload, options = {}) {
     data = await response.json();
   } catch { /* empty body */ }
   if (!response.ok) {
-    throw new Error(data?.error?.message || t('auth.requestFailed', { status: response.status }));
+    const error = new Error(data?.error?.message || t('auth.requestFailed', { status: response.status }));
+    error.status = response.status;
+    error.code = data?.error?.code || '';
+    throw error;
   }
   return data?.data || {};
 }
@@ -116,6 +119,55 @@ export async function useAccount(id) {
   window.dispatchEvent(new CustomEvent('wp:changed'));
 }
 
+/**
+ * Ask the server whether a saved session still belongs to a live account.
+ * Offline means "keep it for later"; a deleted account must be removed.
+ */
+async function validateSavedAccount(account) {
+  if (!account?.token || navigator.onLine === false) return 'offline';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${apiBase()}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${account.token}` },
+      signal: controller.signal,
+    });
+    if (response.ok) {
+      const data = await response.json().catch(() => null);
+      const user = data?.data?.user;
+      if (user?.id && user.id !== account.id) return 'deleted';
+      if (user) {
+        const patch = {};
+        if (user.name && user.name !== account.name) patch.name = user.name;
+        if (user.role && user.role !== account.role) patch.role = user.role;
+        const avatar = /^https:\/\//.test(user.avatar_url || '') ? user.avatar_url : '';
+        if (avatar && avatar !== account.avatar) patch.avatar = avatar;
+        if (Object.keys(patch).length) updateDeviceAccount(account.id, patch);
+      }
+      return 'ok';
+    }
+    let code = '';
+    try { code = (await response.json())?.error?.code || ''; } catch { /* not JSON */ }
+    if (response.status === 401) return code === 'account_deleted' ? 'deleted' : 'expired';
+    return 'error';
+  } catch {
+    return 'offline';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Remove saved accounts the server says no longer exist. */
+async function pruneSavedAccounts() {
+  if (navigator.onLine === false) return;
+  for (const account of getDeviceAccounts()) {
+    if (!account.token) continue;
+    const state = await validateSavedAccount(account);
+    if (state === 'deleted') await removeDeviceAccount(account.id, { wipe: true });
+    else if (state === 'expired') updateDeviceAccount(account.id, { token: '' });
+  }
+}
+
 /* ------------------------------ Google helper ----------------------------- */
 
 let gisPromise = null;
@@ -139,6 +191,7 @@ function loadGoogleScript() {
 /* --------------------------------- screens -------------------------------- */
 
 export async function render(root) {
+  await pruneSavedAccounts();
   const accounts = getDeviceAccounts();
   const activeId = getActiveUserId();
   // A saved account with no token lost its server session. Start on the form,
@@ -659,13 +712,21 @@ export async function render(root) {
       await commitSession(data, password);
       await afterSignIn();
     } catch (failure) {
-      // Offline with a known account: check the local verifier instead.
+      // Open a saved copy only when this device is truly offline with no server
+      // answer. Wrong passwords and deleted accounts must never open locally.
+      const offline = navigator.onLine === false && !failure?.status;
       const saved = getDeviceAccounts().find((entry) => (entry.email || '').toLowerCase() === email);
-      if (mode === 'signin' && saved && await checkPassword(saved, password)) {
+      if (mode === 'signin' && offline && saved && await checkPassword(saved, password)) {
         await useAccount(saved.id);
         toast(t('auth.offlineOpened'));
         await afterSignIn(saved);
         return;
+      }
+      // The server answered. If the account was removed after this screen
+      // opened, drop it from the saved list now.
+      if (failure?.status === 401 && navigator.onLine !== false) {
+        await pruneSavedAccounts();
+        paintPanels();
       }
       showError(error, failure.message || t('auth.couldNotSignIn'));
     } finally {
@@ -684,9 +745,21 @@ export async function render(root) {
     const account = getDeviceAccounts().find((entry) => entry.id === id);
     if (!account) return;
     if (account.token) {
-      await useAccount(id);
-      await afterSignIn(account);
-      return;
+      const state = await validateSavedAccount(account);
+      if (state === 'deleted') {
+        await removeDeviceAccount(id, { wipe: true });
+        toast(t('auth.accountDeleted'), 'error');
+        if (getDeviceAccounts().length) paintPanels();
+        else goTo('signin');
+        return;
+      }
+      if (state === 'expired') {
+        updateDeviceAccount(id, { token: '' });
+      } else {
+        await useAccount(id);
+        await afterSignIn(account);
+        return;
+      }
     }
     // No token: the server session ended, so the account needs a new one.
     // A password prints a new token; a Google account signs in with Google.
@@ -732,9 +805,14 @@ async function afterSignIn() {
 
 /* ------------------------------- Topbar sheet ---------------------------- */
 
-export function openAccountSheet() {
+export async function openAccountSheet() {
+  await pruneSavedAccounts();
   const accounts = getDeviceAccounts();
   const active = getActiveUserId();
+  if (!active) {
+    window.location.replace('/auth');
+    return;
+  }
 
   openSheet({
     title: t('auth.sheetTitle'),

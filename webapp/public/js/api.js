@@ -83,7 +83,9 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
     } catch { /* not JSON */ }
     if (response.status === 401) {
       // Keep queued offline changes; the UI asks the user to sign in again.
-      window.dispatchEvent(new CustomEvent('wp:auth-expired', { detail: { message } }));
+      // A deleted account must leave this device completely, not stay offline.
+      const eventName = code === 'account_deleted' ? 'wp:account-deleted' : 'wp:auth-expired';
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { message } }));
     }
     const error = new Error(message);
     error.status = response.status;

@@ -552,6 +552,7 @@ export default {
     creatingAccount: 'Creating account…',
     signingIn: 'Signing in…',
     offlineOpened: 'Offline. Opened your saved copy.',
+    accountDeleted: 'This account was deleted. It was removed from this device.',
     couldNotSignIn: 'Could not sign in.',
     googleFailed: 'Google sign-in failed.',
     googleDidNotLoad: 'Google sign-in did not load. Use your email below, or reload the page.',
