@@ -9,7 +9,7 @@ import {
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
-  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, WALLET_ONLY_CURRENCIES, todayInputValue,
+  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, walletCurrencyList, todayInputValue,
   WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency, isAccountActive, presenceDot,
 } from '../ui.js';
 import {
@@ -541,7 +541,7 @@ function openWalletSheet(wallet, walletCount, root) {
         <div class="field" id="w-currency-field" ${supportsCurrency(wallet?.type || 'cash') ? '' : 'hidden'}>
           <label class="label" for="w-currency">${t('settings.walletCurrency')}</label>
           <select class="select" id="w-currency">
-            ${[...CURRENCIES, ...WALLET_ONLY_CURRENCIES].map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
+            ${walletCurrencyList().map((item) => `<option value="${item.code}" ${initialCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
           </select>
           <p class="field-hint">${escapeHtml(t('settings.walletCurrencyHint', { currency: baseCurrency }))}</p>
         </div>
