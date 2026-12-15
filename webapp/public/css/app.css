@@ -2438,7 +2438,18 @@ body.is-onboarding .view {
 
 @media (max-width: 359px) {
   .brand-name { display: none; }
+  /* Icon only: keeps the month pill and the two hero buttons on one row. */
+  .hero-metro-btn span { display: none; }
 }
+
+/* Touch screens get full-size hits on the flip controls. */
+@media (pointer: coarse) {
+  .hero-metro-btn,
+  .hero-tools .glass-btn { height: 44px; }
+  .hero-tools .glass-btn { width: 44px; }
+  .metro-back-btn { width: 44px; height: 44px; }
+}
+
 
 @media (min-width: 640px) {
   .view { padding-inline: calc(24px + var(--safe-left)) calc(24px + var(--safe-right)); }
@@ -3306,132 +3317,322 @@ a,
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
-/* ---------------- Metro card (MRT) ----------------
-   The MRT balance is a separate card. It never mixes into the bank/cash total. */
+/* ---------------- Balance / Metro Card flip deck ----------------
+   The Metro Card sits directly behind the Total Balance hero card. Both
+   faces share one grid cell, so the deck keeps the height of the hero. */
 
-.mrt-card {
-  position: relative;
-  overflow: hidden;
-  margin-bottom: 14px;
-  padding: 18px;
-  border-radius: 20px;
-  color: #fff;
-  background: linear-gradient(135deg, #0f766e 0%, #078A6E 55%, #056B55 100%);
-  box-shadow: var(--shadow-card);
+.card-deck {
+  perspective: 1200px;
 }
 
-.mrt-card-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.mrt-card-icon {
+.card-deck-inner {
   display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.18);
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.card-deck.is-flipped .card-deck-inner {
+  transform: rotateY(180deg);
+}
+
+.card-face {
+  grid-area: 1 / 1;
+  width: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-face-back {
+  transform: rotateY(180deg);
+}
+
+.hero-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
 }
 
-.mrt-card-main {
+.hero-metro-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--accent-contrast);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hero-metro-btn:hover { background: rgba(255, 255, 255, 0.3); }
+
+.hero-metro-btn:focus-visible {
+  outline: 2px solid var(--accent-contrast);
+  outline-offset: 2px;
+}
+
+/* ---------------- Metro card (MRT Card / Rapid Pass Card) ----------------
+   The Metro balance is a separate card. It never mixes into the bank/cash
+   total. The face sits behind the hero and opens on a double tap. */
+
+.metro-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  border-radius: var(--radius-lg);
+  background: #bfe6f8;
+  color: #0b3550;
+  box-shadow: var(--shadow-hero), 0 14px 24px -14px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  isolation: isolate;
+}
+
+.metro-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Soft white wash at the top keeps the dark text readable over the art. */
+.metro-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.4) 54%, rgba(255, 255, 255, 0) 74%);
+}
+
+.metro-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 12px 14px;
+}
+
+.metro-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metro-back-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  color: #0b3550;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(11, 53, 80, 0.22);
+}
+
+.metro-back-btn:focus-visible {
+  outline: 2px solid #0b5f8a;
+  outline-offset: 2px;
+}
+
+.metro-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
 
-.mrt-card-title {
+.metro-mark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+  flex: none;
+}
+
+.metro-mark i {
+  width: 4px;
+  border-radius: 2px;
+}
+
+.metro-mark i:nth-child(1) { height: 10px; background: #16a35f; }
+.metro-mark i:nth-child(2) { height: 16px; background: #f2b705; }
+.metro-mark i:nth-child(3) { height: 12px; background: #e3242b; }
+
+.metro-wordmark {
   margin: 0;
-  font-weight: 700;
-  font-size: 15px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: #0b3550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.mrt-card-meta {
-  margin: 2px 0 0;
-  font-size: 12px;
-  opacity: 0.85;
-}
+.metro-rapid .metro-wordmark { color: #0a6f52; }
 
-.mrt-badge {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.mrt-separate {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  font-size: 11px;
-  font-weight: 600;
+.metro-badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.74);
+  color: #0b5f8a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.mrt-card-balance {
-  margin: 16px 0 0;
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+.metro-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #145a85;
+}
+
+.metro-name,
+.metro-serial {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metro-serial {
+  flex: none;
   font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
-.mrt-card-sync {
-  margin: 4px 0 0;
-  font-size: 12px;
-  opacity: 0.8;
+.metro-mid {
+  margin-top: 8px;
+  margin-bottom: 10px;
 }
 
-.mrt-card-actions {
+.metro-label {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #1c6e96;
+}
+
+.metro-balance {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #0b3550;
+}
+
+.metro-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.metro-tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 53, 80, 0.1);
+  color: #0b3550;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.metro-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 16px;
+  gap: 6px;
+  margin-top: auto;
+  padding: 5px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 4px 12px -6px rgba(11, 53, 80, 0.35);
 }
 
-.mrt-action {
+.metro-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
+  border-radius: 12px;
+  background: transparent;
+  color: #0b3550;
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 800;
   cursor: pointer;
   transition: background 0.15s ease;
 }
 
-.mrt-action:hover {
-  background: rgba(255, 255, 255, 0.28);
+.metro-action:hover { background: rgba(11, 53, 80, 0.08); }
+
+.metro-action:focus-visible {
+  outline: 2px solid #0b5f8a;
+  outline-offset: -2px;
 }
 
-.mrt-action:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
+.metro-action svg { flex: none; }
 
-.mrt-add-trigger {
+.metro-empty-main {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  margin-bottom: 14px;
-  padding: 14px 16px;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.metro-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+  color: #0b5f8a;
+}
+
+.metro-empty .metro-wordmark { font-size: 15px; }
+
+.metro-empty-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #145a85;
+}
+
+.metro-empty .metro-actions {
+  grid-template-columns: 1fr;
+  margin-top: auto;
 }
 
 /* Scan sheet */
@@ -3751,7 +3952,11 @@ a,
     transform: none;
   }
 
-  .mrt-action {
+  .metro-action {
+    transition: none;
+  }
+
+  .card-deck-inner {
     transition: none;
   }
 }
