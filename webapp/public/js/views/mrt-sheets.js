@@ -24,6 +24,9 @@ import { getMrtNfcStatus, scanMrtCard } from '../mrt-nfc-bridge.js';
 
 const TOP_UP_AMOUNTS = [100, 200, 500, 1000];
 const PASS_TYPES = ['MRT Pass', 'Rapid Pass'];
+// The ride sheet opens with the common south-to-north commute ready to log.
+const RIDE_DEFAULT_FROM = 'motijheel';
+const RIDE_DEFAULT_TO = 'uttara_north';
 
 /** Whole-taka text with the MRT symbol, digits in the current language. */
 function taka(whole) {
@@ -190,8 +193,8 @@ export async function openMrtRideSheet({ wallet = null, root = null, onDone = nu
   const userId = getActiveUserId() || 'guest';
   const balance = cardBalance(data, card.id);
   const pinned = getSavedMrtRoutes(userId);
-  const initialFrom = pinned[0]?.fromId || MRT_STATIONS[0].id;
-  const initialTo = pinned[0]?.toId || MRT_STATIONS[MRT_STATIONS.length - 1].id;
+  const initialFrom = RIDE_DEFAULT_FROM;
+  const initialTo = RIDE_DEFAULT_TO;
   let fare = calculateMrtFare(initialFrom, initialTo);
 
   const routesHtml = (routes) => (routes.length ? routes.map((route) => {
@@ -225,6 +228,8 @@ export async function openMrtRideSheet({ wallet = null, root = null, onDone = nu
 
   openSheet({
     title: t('mrt.rideTitle'),
+    // Compact class keeps the sheet small on phone screens.
+    className: 'mrt-ride-sheet',
     render: () => `
       <div class="sheet-head"><h2 class="sheet-title">${t('mrt.rideTitle')}</h2>
         <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>

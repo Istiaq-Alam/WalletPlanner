@@ -1,16 +1,21 @@
 package com.walletplanner.mrt
 
 import android.app.Activity
-import android.content.Context
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.IntentFilter
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.TagLostException
 import android.nfc.tech.NfcF
+import android.os.Build
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Reference FeliCa bridge for the optional WalletPlanner Android wrapper.
@@ -19,18 +24,24 @@ import java.util.concurrent.atomic.AtomicReference
  *
  *   webView.addJavascriptInterface(MrtFelicaBridge(activity), "WalletPlannerNFC")
  *
- * The host Activity must forward `onNewIntent(intent)` to [handleIntent] and
- * call [enableForegroundDispatch] in `onResume` / [disableForegroundDispatch]
- * in `onPause`. `scanCard()` blocks a WebView background thread until a card
- * answers or [cancelScan] is called, and always returns a JSON string:
+ * The host Activity must call [enableForegroundDispatch] in `onResume`,
+ * [disableForegroundDispatch] in `onPause`, and forward `onNewIntent(intent)`
+ * to [handleIntent]. See README.md in this folder for the manifest entries.
  *
- *   { "idm": "...", "serial": "MRT-XXXX", "balanceBdt": 425, "trips": [ ... ] }
+ * `scanCard()` blocks the WebView JavaScript thread until a card answers, the
+ * timeout expires or [cancelScan] is called. It always returns a JSON string:
+ *
+ *   { "idm": "...", "serial": "", "balanceBdt": 425, "trips": [ ... ] }
  *   { "error": "timeout" | "removed" | "cancelled" | "read_failed" | "disabled" }
  *
- * DMTCL MRT Pass and Rapid Pass cards are Sony FeliCa (NfcF) with a 8-byte IDm
- * and a stored-value block on their transit system. The service code and block
- * layout below are placeholders kept in one place; verify them against a card
- * dump from an authorized card before shipping an APK.
+ * Every frame sent to `NfcF.transceive` starts with a LEN byte that counts
+ * itself, and every response frame starts with a LEN byte too. The response
+ * code is therefore at index 1, not index 0.
+ *
+ * DMTCL MRT Pass and Rapid Pass cards are Sony FeliCa (NfcF). The transit
+ * system code, the service codes and the block layout below are placeholders
+ * kept in one place. Verify them against an authorized card dump before
+ * shipping an APK.
  */
 class MrtFelicaBridge(private val activity: Activity) {
 
@@ -38,10 +49,19 @@ class MrtFelicaBridge(private val activity: Activity) {
         private const val TIMEOUT_MS = 15_000L
         private const val BLOCK_BYTES = 16
 
-        /** Transit system service code (little-endian) for the MRT pass purse. */
+        /** Some cards accept at most 4 blocks per Read Without Encryption. */
+        private const val MAX_BLOCKS_PER_READ = 4
+
+        /**
+         * Poll with the wildcard system code 0xFFFF so no system code is
+         * hard-coded. Replace with the DMTCL transit system code when known.
+         */
+        private const val SYSTEM_CODE = 0xFFFF
+
+        /** Transit system service code (little-endian on the wire) for the purse. */
         private const val SERVICE_PURSE = 0x0009
 
-        /** Tap history: 20 recent entries, written as a ring buffer by the gate. */
+        /** Tap history: 12 blocks, read in chunks, written by the gate. */
         private const val SERVICE_HISTORY = 0x000B
         private const val HISTORY_BLOCKS = 12
 
@@ -52,147 +72,228 @@ class MrtFelicaBridge(private val activity: Activity) {
             0x1007 to "kazipara", 0x1008 to "shewrapara", 0x1009 to "agargaon",
             0x100A to "bijoy_sarani", 0x100B to "farmgate", 0x100C to "karwan_bazar",
             0x100D to "shahbagh", 0x100E to "dhaka_university", 0x100F to "secretariat",
-            0x1010 to "motijheel",
+            0x1010 to "motijheel"
         )
     }
 
-    private val adapter: NfcAdapter? = NfcAdapter.getDefaultAdapter(activity)
-    @Volatile private var currentLatch: CountDownLatch? = null
-    private val currentResult = AtomicReference<String?>(null)
-    @Volatile private var cancelled = false
+    /** One in-flight scan: its own latch and result, so an old scan cannot leak. */
+    private class PendingScan {
+        val latch = CountDownLatch(1)
+        @Volatile var result: String? = null
+    }
 
-    /** Foreground dispatch step 1: listen for FeliCa tags while the app is open. */
+    private val adapter: NfcAdapter? = NfcAdapter.getDefaultAdapter(activity)
+    @Volatile private var pendingScan: PendingScan? = null
+    /** True while a worker thread reads a tag; a second tap is ignored. */
+    private val reading = AtomicBoolean(false)
+
+    /**
+     * Foreground dispatch: listen for FeliCa tags only while the app is open.
+     * Filtering on [NfcF] avoids stealing bank-card (NfcA) taps from other apps.
+     */
     fun enableForegroundDispatch() {
-        // The wrapper keeps the plain dispatch; filtering on NfcF avoids
-        // stealing bank-card (NfcA) taps from other apps.
+        val nfc = adapter ?: return
+        // A small explicit Intent, not activity.intent: a null data URI keeps
+        // the PendingIntent small enough for the foreground dispatch call.
+        val intent = Intent(activity, activity.javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(activity, 0, intent, flags)
+        val filter = IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED)
+        val techLists = arrayOf(arrayOf(NfcF::class.java.name))
         activity.runOnUiThread {
-            adapter?.enableForegroundDispatch(
-                activity,
-                android.app.PendingIntent.getActivity(
-                    activity, 0, activity.intent,
-                    android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                ),
-                null, null
-            )
+            nfc.enableForegroundDispatch(activity, pendingIntent, arrayOf(filter), techLists)
         }
     }
 
-    /** Foreground dispatch step 2: release the reader when the app pauses. */
+    /** Release the reader when the app pauses. */
     fun disableForegroundDispatch() {
-        activity.runOnUiThread { adapter?.disableForegroundDispatch(activity) }
+        val nfc = adapter ?: return
+        activity.runOnUiThread { nfc.disableForegroundDispatch(activity) }
     }
 
     /** Host Activity forwards `onNewIntent` here. */
-    fun handleIntent(intent: android.content.Intent?) {
+    @Suppress("DEPRECATION")
+    fun handleIntent(intent: Intent?) {
         val tag: Tag = intent?.getParcelableExtra(NfcAdapter.EXTRA_TAG) ?: return
-        if (tag.techList.none { it == NfcF::class.java.name }) return
-        // Read on a worker thread so the main thread is free to draw the radar.
+        if (tag.techList == null || tag.techList.none { it == NfcF::class.java.name }) return
+        // Ignore taps when no scan is waiting, or while another tap is read.
+        val scan = pendingScan ?: return
+        if (!reading.compareAndSet(false, true)) return
+        // Read on a worker thread so the main thread stays free to draw the UI.
         Thread {
             val json = try {
                 readCard(tag).toString()
+            } catch (e: TagLostException) {
+                // The card left the field before the read finished.
+                errorJson("removed")
             } catch (e: Exception) {
-                JSONObject().put("error", "read_failed").put("message", e.message ?: "").toString()
+                errorJson("read_failed", e.message)
             }
-            // Store before releasing the latch, so scanCard() sees the result.
-            currentResult.set(json)
-            currentLatch?.countDown()
+            try {
+                // Only the scan this tap was started for gets the result.
+                if (pendingScan === scan && scan.result == null) {
+                    scan.result = json
+                    scan.latch.countDown()
+                }
+            } finally {
+                reading.set(false)
+            }
         }.start()
     }
 
     @JavascriptInterface
     fun isEnabled(): Boolean = adapter != null && adapter.isEnabled
 
-    /** Blocks until the card is read or the timeout expires; returns JSON. */
+    /** Blocks until the card is read, the timeout expires or cancelScan() runs. */
     @JavascriptInterface
     fun scanCard(): String {
-        if (!isEnabled()) return JSONObject().put("error", "disabled").toString()
-        cancelled = false
-        // A fresh latch per scan: each JS call runs on its own WebView thread.
-        val scanLatch = CountDownLatch(1)
-        currentLatch = scanLatch
-        currentResult.set(null)
+        if (!isEnabled()) return errorJson("disabled")
+        val scan = PendingScan()
+        val previous = pendingScan
+        pendingScan = scan
+        // A second concurrent call supersedes the first one.
+        if (previous != null) {
+            previous.result = errorJson("cancelled")
+            previous.latch.countDown()
+        }
         return try {
-            if (!scanLatch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                JSONObject().put("error", if (cancelled) "cancelled" else "timeout").toString()
-            } else {
-                currentResult.get() ?: JSONObject().put("error", "read_failed").toString()
-            }
+            val answered = scan.latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (!answered) errorJson("timeout") else (scan.result ?: errorJson("read_failed"))
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            errorJson("cancelled")
         } finally {
-            currentLatch = null
-            currentResult.set(null)
+            if (pendingScan === scan) pendingScan = null
         }
     }
 
     @JavascriptInterface
     fun cancelScan() {
-        cancelled = true
-        currentResult.set(JSONObject().put("error", "cancelled").toString())
-        currentLatch?.countDown()
+        val scan = pendingScan ?: return
+        if (scan.result == null) {
+            scan.result = errorJson("cancelled")
+            scan.latch.countDown()
+        }
+    }
+
+    private fun errorJson(code: String, message: String? = null): String {
+        val json = JSONObject().put("error", code)
+        if (!message.isNullOrEmpty()) json.put("message", message)
+        return json.toString()
     }
 
     /** Poll the card, read the purse and history blocks, and map them to JSON. */
     private fun readCard(tag: Tag): JSONObject {
         val nfcF = NfcF.get(tag) ?: throw IllegalStateException("Not a FeliCa tag")
-        nfcF.use { tech ->
+        return nfcF.use { tech ->
             tech.connect()
-            val idm = tech.tag.id
-            val pmm = tech.manufacturer
-            val systemCode = bytesToInt(pmm, 2, 2)
-            // Polling (0x00) with the system code selects the transit system.
-            val poll = byteArrayOf(0x00, (systemCode and 0xFF).toByte(), ((systemCode shr 8) and 0xFF).toByte(), 0x01, 0x00)
-            val polled = tech.transceive(poll)
-            if (polled.size < 10) throw IllegalStateException("Card did not answer polling")
-
-            val purse = readWithoutEncryption(tech, 0x80, SERVICE_PURSE, 1)
+            val idm = poll(tech, SYSTEM_CODE)
+            val purse = readWithoutEncryption(tech, idm, SERVICE_PURSE, 0, 1)
+            // Placeholder layout: balance in whole BDT at bytes 0-3, little-endian.
             val balanceBdt = purse?.let { bytesToInt(it, 0, 4) } ?: 0
-            val history = readWithoutEncryption(tech, 0x80, SERVICE_HISTORY, HISTORY_BLOCKS)
+            val history = readBlockRange(tech, idm, SERVICE_HISTORY, HISTORY_BLOCKS)
             val trips = history?.let { parseHistory(it) } ?: JSONArray()
-
-            val json = JSONObject()
-                .put("idm", idm.joinToString("") { "%02X".format(it) })
+            JSONObject()
+                .put("idm", idm.joinToString("") { "%02X".format(it.toInt() and 0xFF) })
+                // FeliCa has no printed serial number on the card.
                 .put("serial", "")
                 .put("balanceBdt", balanceBdt)
                 .put("trips", trips)
-            // Leaving the field early is the commonest user error; report it
-            // before the timeout hides the reason.
-            if (cancelled) return JSONObject().put("error", "cancelled")
-            return json
         }
     }
 
     /**
-     * FeliCa Read Without Encryption (0x06) for `blockCount` blocks starting at
-     * block 0. Returns the raw block bytes or null when the card refuses.
+     * Polling command 0x00. Frame: LEN(6), 0x00, system code (big-endian),
+     * request code 0x01, time slot 0x00. Response: LEN, 0x01, IDm (8), PMm (8).
+     * Returns the 8-byte IDm.
      */
-    private fun readWithoutEncryption(tech: NfcF, cards: Int, serviceCode: Int, blockCount: Int): ByteArray? {
-        val blocks = (0..<blockCount).map { it.toByte() } // 0x00-0x0F: plain blocks, block 0 is 0x8000
-        val cmd = ArrayList<Byte>()
-        cmd.add(0x06) // Read Without Encryption
-        cmd.add((cards and 0xFF).toByte())
-        cmd.add((serviceCode and 0xFF).toByte())
-        cmd.add(((serviceCode shr 8) and 0xFF).toByte())
-        cmd.add((blocks.size and 0xFF).toByte())
-        for (index in blocks.indices) {
-            // Two-byte block element: 0x80xx means "plain block xx".
-            cmd.add(0x80.toByte())
-            cmd.add(blocks[index])
+    private fun poll(tech: NfcF, systemCode: Int): ByteArray {
+        val command = byteArrayOf(
+            0x06,
+            0x00,
+            ((systemCode shr 8) and 0xFF).toByte(),
+            (systemCode and 0xFF).toByte(),
+            0x01,
+            0x00
+        )
+        val response = tech.transceive(command)
+        if (response.size < 18 || (response[1].toInt() and 0xFF) != 0x01) {
+            throw IllegalStateException("Card did not answer polling")
         }
-        val response = tech.transceive(cmd.toByteArray())
-        if (response.size < 12 || response[0].toInt() != 0x07) return null
+        return response.copyOfRange(2, 10)
+    }
+
+    /**
+     * Read Without Encryption (0x06) for `blockCount` blocks starting at
+     * `startBlock`. Returns the block bytes or null when the card refuses.
+     *
+     * Command: LEN, 0x06, IDm (8), number of services (1), service code
+     * (little-endian, 2), number of blocks (1), then (0x80, block number) per
+     * block. Response: LEN, 0x07, IDm (8), Status Flag1, Status Flag2, number
+     * of blocks, 16 bytes of data per block.
+     */
+    private fun readWithoutEncryption(
+        tech: NfcF,
+        idm: ByteArray,
+        serviceCode: Int,
+        startBlock: Int,
+        blockCount: Int
+    ): ByteArray? {
+        if (idm.size != 8 || blockCount < 1) return null
+        val command = ByteArray(14 + blockCount * 2)
+        command[0] = command.size.toByte() // LEN includes itself
+        command[1] = 0x06 // Read Without Encryption
+        System.arraycopy(idm, 0, command, 2, 8)
+        command[10] = 0x01 // one service
+        command[11] = (serviceCode and 0xFF).toByte() // service code, little-endian
+        command[12] = ((serviceCode shr 8) and 0xFF).toByte()
+        command[13] = blockCount.toByte()
+        for (i in 0 until blockCount) {
+            // Two-byte block element: 0x80 means a plain block.
+            command[14 + i * 2] = 0x80.toByte()
+            command[15 + i * 2] = (startBlock + i).toByte()
+        }
+        val response = tech.transceive(command)
+        if (response.size < 13 || (response[1].toInt() and 0xFF) != 0x07) return null
         val status1 = response[10].toInt() and 0xFF
         val status2 = response[11].toInt() and 0xFF
-        if ((status1 and 0x01) != 0 && status2 != 0) return null
-        return response.copyOfRange(12, response.size)
+        if (status1 != 0x00 || status2 != 0x00) return null
+        val returned = response[12].toInt() and 0xFF
+        if (returned < 1 || response.size < 13 + returned * BLOCK_BYTES) return null
+        return response.copyOfRange(13, 13 + returned * BLOCK_BYTES)
+    }
+
+    /** Read a block range in chunks no larger than MAX_BLOCKS_PER_READ. */
+    private fun readBlockRange(
+        tech: NfcF,
+        idm: ByteArray,
+        serviceCode: Int,
+        blockCount: Int
+    ): ByteArray? {
+        val out = ByteArrayOutputStream()
+        var start = 0
+        while (start < blockCount) {
+            val count = Math.min(MAX_BLOCKS_PER_READ, blockCount - start)
+            val chunk = readWithoutEncryption(tech, idm, serviceCode, start, count) ?: break
+            out.write(chunk)
+            start += count
+        }
+        return if (out.size() > 0) out.toByteArray() else null
     }
 
     /**
-     * History block layout (per 16-byte entry, placeholder for the DMTCL format):
-     *   bytes 0-1: transaction sequence on the card (monotonic)
-     *   byte 2   : 0x00 ride, 0x01 top-up
-     *   bytes 3-4: entry station code
-     *   bytes 5-6: exit station code
-     *   bytes 7-8: fare in whole BDT
-     *   bytes 9-10: balance after the transaction in whole BDT
+     * History block layout, one 16-byte entry per transaction. Placeholder for
+     * the DMTCL format; values are little-endian until verified:
+     *   bytes 0-1  : transaction sequence on the card (monotonic)
+     *   byte 2     : 0x00 ride, 0x01 top-up
+     *   bytes 3-4  : entry station code
+     *   bytes 5-6  : exit station code
+     *   bytes 7-8  : fare in whole BDT
+     *   bytes 9-10 : balance after the transaction in whole BDT
      *   bytes 11-15: unix time in seconds
      */
     private fun parseHistory(raw: ByteArray): JSONArray {
@@ -205,7 +306,8 @@ class MrtFelicaBridge(private val activity: Activity) {
             val toCode = bytesToInt(raw, offset + 5, 2)
             val amount = bytesToInt(raw, offset + 7, 2)
             val balance = bytesToInt(raw, offset + 9, 2)
-            val seconds = bytesToInt(raw, offset + 11, 5).toLong()
+            // 5 bytes can overflow Int: parse as Long.
+            val seconds = bytesToLong(raw, offset + 11, 5)
             if (txSeq > 0) {
                 val trip = JSONObject()
                     .put("txSeq", txSeq)
@@ -214,8 +316,12 @@ class MrtFelicaBridge(private val activity: Activity) {
                     .put("balanceAfterBdt", balance)
                     .put("timestamp", seconds * 1000L)
                 if (kind != 0x01) {
-                    trip.put("fromStationCode", fromCode)
-                    trip.put("toStationCode", toCode)
+                    // Send the known station id when possible; the JS bridge
+                    // falls back to the raw FeliCa code for unknown stations.
+                    val fromId = STATION_CODES[fromCode]
+                    val toId = STATION_CODES[toCode]
+                    if (fromId != null) trip.put("fromStationId", fromId) else trip.put("fromStationCode", fromCode)
+                    if (toId != null) trip.put("toStationId", toId) else trip.put("toStationCode", toCode)
                 }
                 array.put(trip)
             }
@@ -224,11 +330,17 @@ class MrtFelicaBridge(private val activity: Activity) {
         return array
     }
 
-    private fun bytesToInt(bytes: ByteArray, offset: Int, length: Int): Int {
-        var value = 0
-        for (i in 0 until length) {
-            if (offset + i >= bytes.size) break
-            value = (value shl 8) or (bytes[offset + i].toInt() and 0xFF)
+    /** Little-endian integer from up to 4 bytes. */
+    private fun bytesToInt(bytes: ByteArray, offset: Int, length: Int): Int =
+        bytesToLong(bytes, offset, length).toInt()
+
+    /** Little-endian integer from up to 8 bytes (timestamps use 5). */
+    private fun bytesToLong(bytes: ByteArray, offset: Int, length: Int): Long {
+        var value = 0L
+        for (i in length - 1 downTo 0) {
+            val index = offset + i
+            if (index < 0 || index >= bytes.size) continue
+            value = (value shl 8) or (bytes[index].toLong() and 0xFF)
         }
         return value
     }

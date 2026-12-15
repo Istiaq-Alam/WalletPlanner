@@ -3652,6 +3652,98 @@ a,
   color: #fff;
 }
 
+/* Log-a-ride sheet stays compact on phones: tighter paddings, the two station
+   pickers side by side, saved routes in one scrolling row and full-width
+   actions so no label gets clipped at the screen edge. */
+
+.mrt-ride-sheet .sheet-head {
+  padding: 12px 14px 2px;
+}
+
+.mrt-ride-sheet .sheet-title {
+  font-size: 18px;
+}
+
+.mrt-ride-sheet .sheet-body {
+  gap: 8px;
+  padding: 4px 14px 10px;
+}
+
+.mrt-ride-sheet .field {
+  gap: 4px;
+  min-width: 0;
+}
+
+.mrt-ride-sheet .mrt-sheet-sub {
+  margin: 0;
+  font-size: 12px;
+}
+
+.mrt-ride-sheet .mrt-route-chips {
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-bottom: 0;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mrt-ride-sheet .mrt-route-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.mrt-ride-sheet .mrt-route-chip-wrap {
+  flex: 0 0 auto;
+}
+
+.mrt-ride-sheet .mrt-route-chip {
+  white-space: nowrap;
+}
+
+.mrt-ride-sheet .mrt-station-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mrt-ride-sheet .mrt-station-row .input {
+  min-width: 0;
+  min-height: 44px;
+  padding-left: 10px;
+}
+
+.mrt-ride-sheet .mrt-fare-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+
+.mrt-ride-sheet .mrt-fare-amount {
+  font-size: 20px;
+}
+
+.mrt-ride-sheet .mrt-fare-meta {
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.mrt-ride-sheet .input {
+  min-height: 44px;
+}
+
+/* Stacked full-width buttons cannot overflow a 320px-wide phone. */
+.mrt-ride-sheet .sheet-actions {
+  grid-auto-flow: row;
+  gap: 8px;
+  padding: 2px 0 0;
+}
+
+.mrt-ride-sheet .sheet-actions .btn {
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mrt-radar span {
     animation: none;
