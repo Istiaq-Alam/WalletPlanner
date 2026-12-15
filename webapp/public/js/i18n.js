@@ -73,11 +73,14 @@ export function translateCategoryName(category) {
   return category.name;
 }
 
-/** The default cash wallet follows the language. Renamed wallets keep the user's name. */
+/** Default wallet names (cash or a type name) follow the language. Renamed wallets keep the user's name. */
 export function translateWalletName(wallet) {
   if (!wallet) return '';
   const isDefault = wallet.id === 'wal_cash' || /^wal_.+_cash$/.test(wallet.id);
   if (isDefault && wallet.name === 'Cash') return t('wallets.cash');
+  const typeLabel = (code) => lookup(DICTIONARIES[code], `walletTypes.${wallet.type}`);
+  const typeLabels = Object.keys(DICTIONARIES).map(typeLabel).filter(Boolean);
+  if (wallet.name && typeLabels.includes(wallet.name)) return t(`walletTypes.${wallet.type}`);
   return wallet.name;
 }
 

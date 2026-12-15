@@ -484,8 +484,7 @@ function openWalletSheet(wallet, walletCount, root) {
       </div>
       <div class="sheet-body">
         <div class="field"><label class="label" for="w-name">${t('common.name')}</label>
-          <input class="input" id="w-name" maxlength="40" placeholder="${t('settings.walletNamePlaceholder')}" value="${escapeHtml(wallet?.name || '')}" required />
-          <p class="field-error" id="w-error" hidden>${t('settings.walletNameError')}</p>
+          <input class="input" id="w-name" maxlength="40" placeholder="${escapeHtml(walletTypeLabel(wallet?.type || 'cash'))}" value="${escapeHtml(wallet?.name || '')}" />
         </div>
         <div class="field">
           <span class="label" id="w-type-label">${t('settings.walletTypeLabel')}</span>
@@ -521,6 +520,7 @@ function openWalletSheet(wallet, walletCount, root) {
     mount: (sheet, close) => {
       sheet.querySelector('[data-act="close"]').addEventListener('click', close);
       let selectedType = wallet?.type || 'cash';
+      const nameInput = sheet.querySelector('#w-name');
       const currencyField = sheet.querySelector('#w-currency-field');
       const currencySelect = sheet.querySelector('#w-currency');
       const typeButtons = sheet.querySelectorAll('[data-type-option]');
@@ -528,16 +528,14 @@ function openWalletSheet(wallet, walletCount, root) {
         selectedType = button.dataset.typeOption;
         typeButtons.forEach((other) => other.setAttribute('aria-checked', String(other === button)));
         currencyField.hidden = !supportsCurrency(selectedType);
+        nameInput.placeholder = walletTypeLabel(selectedType);
       }));
       const toggle = sheet.querySelector('[data-default]');
       toggle.addEventListener('click', () => toggle.setAttribute('aria-checked', String(toggle.getAttribute('aria-checked') !== 'true')));
       const save = sheet.querySelector('[data-act="save"]');
       save.addEventListener('click', async () => {
-        const name = sheet.querySelector('#w-name').value.trim();
-        if (!name) {
-          sheet.querySelector('#w-error').hidden = false;
-          return;
-        }
+        // An empty name follows the selected wallet type in the current language.
+        const name = nameInput.value.trim() || walletTypeLabel(selectedType);
         setBusy(save, true);
         try {
           const makeDefault = toggle.getAttribute('aria-checked') === 'true';

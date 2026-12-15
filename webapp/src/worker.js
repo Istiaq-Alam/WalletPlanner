@@ -114,6 +114,11 @@ const TABLES = {
   },
 };
 
+/** Default wallet names when the client leaves the name empty. */
+const WALLET_DEFAULT_NAMES = {
+  cash: 'Cash', bank: 'Bank', card: 'Card', savings: 'Savings', bkash: 'bKash', nagad: 'Nagad',
+};
+
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -249,6 +254,9 @@ async function upsertRow(env, table, input, now, userId) {
     if (column in input) row[column] = coerce(column, input[column]);
   }
   if (row.id === undefined || row.id === null || row.id === '') row.id = newId(table.slice(0, 3));
+  if (table === 'wallets' && (row.name == null || row.name === '')) {
+    row.name = WALLET_DEFAULT_NAMES[row.type] || 'Cash';
+  }
   for (const field of spec.required) {
     if (row[field] === undefined || row[field] === null || row[field] === '') {
       throw Object.assign(new Error(`Missing required field "${field}" for ${table}`), { status: 422 });
