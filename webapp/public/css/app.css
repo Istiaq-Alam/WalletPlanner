@@ -2438,8 +2438,12 @@ body.is-onboarding .view {
 
 @media (max-width: 359px) {
   .brand-name { display: none; }
-  /* Icon only: keeps the month pill and the two hero buttons on one row. */
+}
+
+/* Icon only: keeps the month pill and the two hero buttons on one row. */
+@media (max-width: 400px) {
   .hero-metro-btn span { display: none; }
+  .hero-metro-btn { padding: 0 9px; }
 }
 
 /* Touch screens get full-size hits on the flip controls. */
@@ -3572,7 +3576,7 @@ a,
   margin-top: auto;
   padding: 5px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 4px 12px -6px rgba(11, 53, 80, 0.35);
 }
 
