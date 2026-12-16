@@ -1219,6 +1219,19 @@
   gap: 10px;
 }
 
+.chart-title-group {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chart-sub {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+}
+
 /* Series switch */
 .segmented-pill {
   display: inline-flex;
@@ -2781,6 +2794,31 @@ body.is-onboarding .view {
   max-width: 100%;
   border-radius: var(--radius-pill) !important;
   overflow: hidden;
+}
+
+.auth-google-native {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 400px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-btn);
+}
+
+.auth-google-native:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .auth-or {

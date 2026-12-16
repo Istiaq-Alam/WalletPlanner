@@ -70,6 +70,7 @@ const SHELL = [
   '/img/metro-card.webp',
   '/img/metro.svg',
   '/screenshots/home.png',
+  '/screenshots/home-metro.png',
   '/screenshots/activity.png',
   '/screenshots/auth.png',
   '/screenshots/home-wide.png',

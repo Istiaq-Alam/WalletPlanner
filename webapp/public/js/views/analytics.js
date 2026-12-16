@@ -4,7 +4,7 @@
  * Charts are hand-written SVG; no chart library is loaded.
  */
 
-import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency } from '../store.js';
+import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency, isMetroTransaction } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMonth, fmtDate, icon, donutChart, monthBounds, currentMonth,
   sumBy,
@@ -20,6 +20,7 @@ const MAX_POINTS = 60;
 
 let period = 'month';
 let series = 'expense';
+let cardSeries = 'expense';
 let last = null;
 
 export async function render(root) {
@@ -28,18 +29,20 @@ export async function render(root) {
   const wallets = walletMap(data);
   const rows = transactionsBetween(data.transactions, range.start, range.end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
-  const stats = totals(rows, wallets);
-  // The chart and the split only count money in the base currency.
-  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets));
+  const stats = totals(rows, wallets, { scope: 'main' });
+  // The main trend counts money in the base currency outside the Metro card.
+  // The card gets its own trend below, so the two never mix.
+  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
+  const metroRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && isMetroTransaction(tx, wallets));
   const split = spendingByCategory(data, range.start, range.end);
   const previous = periodRange(period, true);
-  const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end), wallets);
+  const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end), wallets, { scope: 'main' });
   const saved = stats.income - stats.expense;
   const days = Math.max(Math.round((range.end - range.start) / 86400000), 1);
   const balance = totalBalance(data);
   const now = currentMonth();
 
-  last = { range, rows: baseRows, data };
+  last = { range, rows: baseRows, metroRows, data };
   root.className = 'view view-insights';
   root.innerHTML = `
     <section class="hero hero-compact" aria-labelledby="insight-balance">
@@ -78,6 +81,21 @@ export async function render(root) {
         </div>
         <div class="spline" data-spline></div>
       </section>
+
+      ${metroRows.length ? `
+      <section class="card chart-card" aria-labelledby="card-trend-title">
+        <div class="chart-head">
+          <div class="chart-title-group">
+            <p class="card-title" id="card-trend-title">${t('analytics.cardTrend')}</p>
+            <p class="chart-sub">${t('analytics.cardTrendSub')}</p>
+          </div>
+          <div class="segmented-pill" role="group" aria-label="${t('analytics.cardSeries')}">
+            <button class="seg ${cardSeries === 'income' ? 'is-on seg-income' : ''}" type="button" data-card-series="income" aria-pressed="${cardSeries === 'income'}">${t('dashboard.income')}</button>
+            <button class="seg ${cardSeries === 'expense' ? 'is-on seg-expense' : ''}" type="button" data-card-series="expense" aria-pressed="${cardSeries === 'expense'}">${t('dashboard.expense')}</button>
+          </div>
+        </div>
+        <div class="spline" data-card-spline></div>
+      </section>` : ''}
 
       <section class="card chart-card">
         <p class="card-title">${t('analytics.categoryBreakdown')}</p>
@@ -139,6 +157,19 @@ export async function render(root) {
       paintChart(root);
     });
   });
+  root.querySelectorAll('[data-card-series]').forEach((button) => {
+    button.addEventListener('click', () => {
+      cardSeries = button.dataset.cardSeries;
+      root.querySelectorAll('[data-card-series]').forEach((other) => {
+        const on = other.dataset.cardSeries === cardSeries;
+        other.classList.toggle('is-on', on);
+        other.classList.toggle('seg-income', on && cardSeries === 'income');
+        other.classList.toggle('seg-expense', on && cardSeries === 'expense');
+        other.setAttribute('aria-pressed', String(on));
+      });
+      paintChart(root);
+    });
+  });
   root.querySelectorAll('[data-route]').forEach((link) => {
     link.addEventListener('click', (event) => {
       event.preventDefault();
@@ -147,12 +178,32 @@ export async function render(root) {
   });
 }
 
-/** Draws the spline for the current series and wires scrubbing. */
+/** Draws the main spline and the separate Metro card spline. */
 function paintChart(root) {
-  const host = root.querySelector('[data-spline]');
-  if (!host || !last) return;
-  const { range, rows } = last;
-  const buckets = bucketize(rows, range, series);
+  if (!last) return;
+  paintSpline(root.querySelector('[data-spline]'), {
+    rows: last.rows,
+    range: last.range,
+    type: series,
+    key: `main-${series}`,
+    ariaSeries: series === 'income' ? t('dashboard.income') : t('analytics.spending'),
+  });
+  const cardHost = root.querySelector('[data-card-spline]');
+  if (cardHost) {
+    paintSpline(cardHost, {
+      rows: last.metroRows,
+      range: last.range,
+      type: cardSeries,
+      key: `card-${cardSeries}`,
+      ariaSeries: `${t('mrt.cardLabel')} ${cardSeries === 'income' ? t('dashboard.income') : t('analytics.spending')}`,
+    });
+  }
+}
+
+/** Draws one spline series and wires scrubbing. */
+function paintSpline(host, { rows, range, type, key, ariaSeries }) {
+  if (!host) return;
+  const buckets = bucketize(rows, range, type);
   const max = niceMax(Math.max(...buckets.values, 1));
   const points = buckets.values.map((value, index) => [
     buckets.values.length === 1 ? CHART_W / 2 : (index / (buckets.values.length - 1)) * CHART_W,
@@ -162,24 +213,24 @@ function paintChart(root) {
   const area = `${line} L${CHART_W},${CHART_H} L0,${CHART_H} Z`;
   // Income follows the accent color, spending stays red, so a theme change
   // also shows in the chart.
-  const tone = series === 'income'
+  const tone = type === 'income'
     ? { stroke: 'var(--accent-primary)', fill: 'var(--accent-bright)', tip: 'var(--accent-primary)' }
     : { stroke: '#E53935', fill: '#E53935', tip: '#E53935' };
   const ticks = [max, max / 2, 0];
   const labelEvery = Math.max(1, Math.ceil(points.length / 5));
 
   host.innerHTML = `
-    <div class="spline-plot" tabindex="0" role="application" aria-label="${escapeHtml(t('analytics.chartAria', { series: series === 'income' ? t('dashboard.income') : t('analytics.spending') }))}">
+    <div class="spline-plot" tabindex="0" role="application" aria-label="${escapeHtml(t('analytics.chartAria', { series: ariaSeries }))}">
       <div class="spline-yaxis">${ticks.map((tick) => `<span>${escapeHtml(fmtMoney(tick, { compact: true }))}</span>`).join('')}</div>
       <div class="spline-area">
         <svg class="spline-svg" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" aria-hidden="true">
           <defs>
-            <linearGradient id="spline-fill-${series}" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="spline-fill-${key}" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="${tone.fill}" stop-opacity="0.28" />
               <stop offset="100%" stop-color="${tone.fill}" stop-opacity="0" />
             </linearGradient>
           </defs>
-          <path class="spline-area-fill" d="${area}" fill="url(#spline-fill-${series})" />
+          <path class="spline-area-fill" d="${area}" fill="url(#spline-fill-${key})" />
           <path class="spline-path" d="${line}" fill="none" stroke="${tone.stroke}" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke" />
         </svg>
         <div class="spline-cursor" hidden></div>

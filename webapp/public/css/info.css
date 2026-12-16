@@ -172,7 +172,7 @@ main { display: block; }
 }
 .phone-tabs {
   position: absolute; left: 9px; right: 9px; bottom: 9px; z-index: 3;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
   padding: 8px 4px calc(8px + 6px); border-radius: 0 0 32px 32px;
   background: var(--surface-card);
   border-top: 1px solid var(--border-subtle);

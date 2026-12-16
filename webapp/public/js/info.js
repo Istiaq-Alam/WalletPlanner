@@ -65,6 +65,7 @@ function applyTheme() {
 // The 3D phone shows the real captures, so what people see is what they get.
 const PHONE_SHOTS = {
   home: '/screenshots/home.png',
+  metro: '/screenshots/home-metro.png',
   budgets: '/screenshots/budgets.png',
   insights: '/screenshots/insights.png',
   goals: '/screenshots/goals.png',

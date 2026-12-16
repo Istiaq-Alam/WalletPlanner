@@ -8,6 +8,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +29,10 @@ class WebViewShell extends StatefulWidget {
 
   static const String appUrl = 'https://walletplanner.pages.dev/';
   static const String allowedHost = 'walletplanner.pages.dev';
+  static const String _authConfigUrl =
+      'https://walletplanner.pages.dev/api/auth/config';
+  static const String _fallbackGoogleClientId =
+      '102769318501-himb0pl66rgksbtiihegsho21m9iok24.apps.googleusercontent.com';
 
   @override
   State<WebViewShell> createState() => _WebViewShellState();
@@ -49,6 +54,7 @@ class _WebViewShellState extends State<WebViewShell> {
   bool _offlineScanning = false;
   Map<String, dynamic>? _offlineScan;
   Timer? _offlineFallbackTimer;
+  String? _googleClientIdCache;
 
   static const String _mobileChromeUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
@@ -113,12 +119,7 @@ class _WebViewShellState extends State<WebViewShell> {
   }
 
   bool _isInternalHost(String host) {
-    final value = host.toLowerCase();
-    return value == WebViewShell.allowedHost ||
-        value == 'google.com' ||
-        value.endsWith('.google.com') ||
-        value.endsWith('.googleusercontent.com') ||
-        value.endsWith('.gstatic.com');
+    return host.toLowerCase() == WebViewShell.allowedHost;
   }
 
   /// Origin-locked JavaScript bridge. `allowedOriginRules` limits injection to
@@ -134,6 +135,32 @@ class _WebViewShellState extends State<WebViewShell> {
   try {
     if (document.documentElement) document.documentElement.setAttribute('data-native-app', 'true');
   } catch (e) {}
+  // Android WebView cannot run Google's web sign-in popup. The app exposes a
+  // native Google Sign-In bridge instead, and the auth page uses this button.
+  if (${android ? 'true' : 'false'}) {
+    window.WalletPlannerAuth = {
+      available: true,
+      signIn: function () {
+        return new Promise(function (resolve) {
+          var tries = 0;
+          (function attempt() {
+            if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+              window.flutter_inappwebview.callHandler('walletPlannerAuth', 'signIn', {}).then(function (value) {
+                if (typeof value === 'string') {
+                  try { value = JSON.parse(value); } catch (e) { value = { error: 'failed' }; }
+                }
+                resolve(value || { error: 'failed' });
+              }).catch(function () { resolve({ error: 'failed' }); });
+              return;
+            }
+            if (tries++ > 150) return resolve({ error: 'failed' });
+            setTimeout(attempt, 20);
+          })();
+        });
+      }
+    };
+  }
+
   if (window.WalletPlannerNFC) return;
 
   var NATIVE = ${android ? 'true' : 'false'};
@@ -272,6 +299,84 @@ class _WebViewShellState extends State<WebViewShell> {
         }
       },
     );
+  }
+
+  void _registerAuthHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerAuth',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'error': 'forbidden'};
+        }
+        final method = args.isNotEmpty ? args[0]?.toString() ?? '' : '';
+        if (method == 'signIn') return _signInWithGoogle();
+        return <String, dynamic>{'error': 'unsupported'};
+      },
+    );
+  }
+
+  Future<String> _googleClientId() async {
+    final cached = _googleClientIdCache;
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 8);
+      final request = await client.getUrl(Uri.parse(WebViewShell._authConfigUrl));
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      client.close();
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(body);
+        final id = decoded is Map ? decoded['data']?['google_client_id'] : null;
+        if (id is String && id.isNotEmpty) {
+          _googleClientIdCache = id;
+          return id;
+        }
+      }
+    } catch (_) {
+      // Use the known web client id when the config request fails.
+    }
+    return WebViewShell._fallbackGoogleClientId;
+  }
+
+  Future<Map<String, dynamic>> _signInWithGoogle() async {
+    if (!Platform.isAndroid) return <String, dynamic>{'error': 'unsupported'};
+    try {
+      final clientId = await _googleClientId();
+      final googleSignIn = GoogleSignIn(
+        scopes: const <String>['email', 'profile'],
+        serverClientId: clientId,
+      );
+      final account = await googleSignIn.signIn();
+      if (account == null) return <String, dynamic>{'error': 'cancelled'};
+      final auth = await account.authentication;
+      final token = auth.idToken;
+      if (token == null || token.isEmpty) {
+        return <String, dynamic>{'error': 'no_token'};
+      }
+      return <String, dynamic>{
+        'credential': token,
+        'email': account.email,
+        'name': account.displayName ?? '',
+        'avatar_url': account.photoUrl ?? '',
+      };
+    } on PlatformException catch (error) {
+      if (error.code == GoogleSignIn.kSignInCanceledError ||
+          error.code == 'sign_in_canceled' ||
+          error.code == 'canceled') {
+        return <String, dynamic>{'error': 'cancelled'};
+      }
+      if (error.code == GoogleSignIn.kNetworkError) {
+        return <String, dynamic>{'error': 'network'};
+      }
+      return <String, dynamic>{
+        'error': 'failed',
+        'message': error.message ?? '',
+      };
+    } catch (error) {
+      return <String, dynamic>{'error': 'failed', 'message': error.toString()};
+    }
   }
 
   Future<void> _dispatchPassiveCard(Map<String, dynamic> payload) async {
@@ -648,6 +753,7 @@ class _WebViewShellState extends State<WebViewShell> {
                 onWebViewCreated: (controller) {
                   _controller = controller;
                   _registerNfcHandler(controller);
+                  _registerAuthHandler(controller);
                 },
                 onLoadStop: _onLoadStop,
                 onReceivedError: _onReceivedError,

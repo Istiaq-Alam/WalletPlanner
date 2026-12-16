@@ -85,13 +85,26 @@ export function inBaseCurrency(tx, walletById, base = null) {
   return transactionCurrency(tx, walletById, base) === (base || getSettings().currency);
 }
 
+/** True when the entry belongs to a Metro Card wallet. */
+export function isMetroTransaction(tx, walletById) {
+  if (!tx || !walletById) return false;
+  const wallet = walletById.get(tx.wallet_id);
+  return Boolean(wallet && isMetroWallet(wallet));
+}
+
 /**
  * Income and expense sums. Only base-currency entries count: minor units of
  * two different currencies cannot be added. `walletById` is a Map of wallets.
+ * `scope` picks the main ledger, the Metro card ledger or both.
  */
-export function totals(transactions, walletById = null) {
+export function totals(transactions, walletById = null, { scope = 'all' } = {}) {
   const base = getSettings().currency;
-  const rows = (transactions || []).filter((tx) => inBaseCurrency(tx, walletById, base));
+  const rows = (transactions || []).filter((tx) => {
+    if (!inBaseCurrency(tx, walletById, base)) return false;
+    if (scope === 'main') return !isMetroTransaction(tx, walletById);
+    if (scope === 'metro') return isMetroTransaction(tx, walletById);
+    return true;
+  });
   return {
     income: sumBy(rows.filter((tx) => tx.type === 'income'), (tx) => tx.amount_minor),
     expense: sumBy(rows.filter((tx) => tx.type === 'expense'), (tx) => tx.amount_minor),
@@ -151,7 +164,7 @@ export function budgetProgress(data, year, month) {
   const { start, end } = monthBounds(year, month);
   const wallets = walletMap(data);
   const monthTx = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
   const categorySpent = new Map();
   for (const tx of monthTx) {
     categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
@@ -198,7 +211,7 @@ export function budgetProgress(data, year, month) {
 export function safeToSpend(data, year, month, now = new Date()) {
   const { start, end } = monthBounds(year, month);
   const monthTx = transactionsBetween(data.transactions, start, end);
-  const stats = totals(monthTx, walletMap(data));
+  const stats = totals(monthTx, walletMap(data), { scope: 'main' });
   const budget = findingPlan(data, year, month);
   const monthlyIncome = Number(data.settings.monthly_income_minor) || 0;
   const balance = totalBalance(data);
@@ -250,7 +263,7 @@ export function spendingByCategory(data, start, end) {
   const categories = categoryMap(data);
   const wallets = walletMap(data);
   const expenses = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
   const map = new Map();
   for (const tx of expenses) {
     const entry = map.get(tx.category_id) || { categoryId: tx.category_id, value: 0 };

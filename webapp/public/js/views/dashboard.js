@@ -5,7 +5,7 @@
 
 import {
   loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
-  transactionCurrency,
+  transactionCurrency, isMetroTransaction,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
@@ -16,7 +16,7 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode } from '../mrt.js';
+import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode, isMetroWallet } from '../mrt.js';
 import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
@@ -165,13 +165,17 @@ export async function render(root, { keepMetro = false } = {}) {
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
-  const stats = totals(monthTx, wallets);
+  // The balance card counts the main wallets only. Metro card rows stay in
+  // Recent activity, but they never change the main balance card figures.
+  const mainTx = monthTx.filter((tx) => !isMetroTransaction(tx, wallets));
+  const stats = totals(monthTx, wallets, { scope: 'main' });
   const budgets = budgetProgress(data, month.year, month.month);
   const safe = safeToSpend(data, month.year, month.month);
   const goals = goalProgress(data);
   const categories = new Map(data.categories.map((category) => [category.id, category]));
-  const topIncome = topCategoryName(monthTx.filter((tx) => tx.type === 'income'), categories);
-  const topExpense = topCategoryName(monthTx.filter((tx) => tx.type === 'expense'), categories);
+  const topIncome = topCategoryName(mainTx.filter((tx) => tx.type === 'income'), categories);
+  const topExpense = topCategoryName(mainTx.filter((tx) => tx.type === 'expense'), categories);
+  const mainWalletCount = data.wallets.filter((wallet) => !isMetroWallet(wallet)).length;
   const recent = monthTx.slice(0, 6);
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
@@ -221,8 +225,8 @@ export async function render(root, { keepMetro = false } = {}) {
               <span class="balance-mask" aria-hidden="true">${escapeHtml(symbol)}••••••</span>
             </p>
             <p class="hero-note">${escapeHtml(t('dashboard.thisMonth', {
-              wallets: `${localizeDigits(data.wallets.length)} ${t(data.wallets.length === 1 ? 'common.wallet' : 'common.wallets')}`,
-              entries: `${localizeDigits(monthTx.length)} ${t(monthTx.length === 1 ? 'common.entry' : 'common.entries')}`,
+              wallets: `${localizeDigits(mainWalletCount)} ${t(mainWalletCount === 1 ? 'common.wallet' : 'common.wallets')}`,
+              entries: `${localizeDigits(mainTx.length)} ${t(mainTx.length === 1 ? 'common.entry' : 'common.entries')}`,
             }))}</p>
             <div class="hero-split ${hidden ? 'is-masked' : ''}">
               <div class="hero-half hero-half-income">
