@@ -1,7 +1,7 @@
 {
   "name": "wallet-planner",
   "private": true,
-  "version": "1.6.8",
+  "version": "1.6.9",
   "description": "Offline-first pocket-money, allowance and budget tracker PWA on Cloudflare Workers, D1 and R2.",
   "type": "module",
   "scripts": {

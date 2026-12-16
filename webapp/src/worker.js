@@ -82,7 +82,7 @@ const TABLES = {
     required: ['id', 'type', 'category_id', 'amount_minor', 'transaction_at'],
   },
   recurring_transactions: {
-    columns: ['id', 'user_id', 'type', 'category_id', 'amount_minor', 'note', 'repeat_type', 'repeat_start_date_millis',
+    columns: ['id', 'user_id', 'type', 'category_id', 'amount_minor', 'note', 'icon_key', 'repeat_type', 'repeat_start_date_millis',
       'repeat_end_type', 'repeat_end_date_millis', 'repeat_interval', 'repeat_week_days', 'repeat_month_days',
       'last_processed_date_millis', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'repeat_type'],
@@ -314,6 +314,7 @@ async function upsertRow(env, table, input, now, userId) {
   if (table === 'recurring_transactions') {
     if (row.repeat_week_days == null) row.repeat_week_days = '';
     if (row.repeat_month_days == null) row.repeat_month_days = '';
+    if (row.icon_key == null || row.icon_key === '') row.icon_key = 'repeat';
   }
   if (table === 'goals' && row.saved_amount_minor == null) row.saved_amount_minor = 0;
 

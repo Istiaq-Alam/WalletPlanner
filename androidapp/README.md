@@ -47,3 +47,37 @@ Injected only on `https://walletplanner.pages.dev` at document start:
 Ambient taps dispatch `window.dispatchEvent(new CustomEvent('wp:nfc-card-scanned',
 { detail: payload }))` while the foreground passive listener is active. The web
 app listens with `initPassiveMrtScanListener()`.
+
+## iOS build
+
+Steps
+
+1. Install Xcode from the Mac App Store. Open it once and accept the license.
+2. Install Flutter and CocoaPods on the Mac. Run `flutter doctor` and fix any red items.
+3. Open Terminal in the `androidapp` folder:
+
+```bash
+cd androidapp
+flutter pub get
+cd ios
+pod install
+```
+
+4. Open `ios/Runner.xcworkspace` in Xcode. Use the `.xcworkspace` file, not `.xcodeproj`.
+5. In Xcode, select the Runner target → Signing & Capabilities → choose your Apple Developer Team. The bundle ID is `dev.pages.walletplanner`. Change it if it is already taken.
+6. Connect your iPhone with a USB cable. Trust the phone. Select it in Xcode and press Run. For the simulator, select an iPhone simulator and press Run.
+7. For a release build, run:
+
+```bash
+flutter build ipa --release
+```
+
+The IPA file goes to `androidapp/build/ios/ipa/`. Upload it to App Store Connect with Xcode Organizer or Transporter.
+
+Notes
+
+- The `ios/Podfile` is missing in the repo right now. The iOS plugins need CocoaPods. If `pod install` says there is no Podfile, tell me and I will add one.
+- The iOS app loads `https://walletplanner.pages.dev/`. Deploy the web changes first.
+- Native MRT FeliCa card scan is Android-only. On iOS, the app uses manual mode.
+- Camera permission text is already in `Info.plist`. The iOS target is 13.0.
+- App Store and TestFlight need an Apple Developer Program account. A free Apple ID can test on your own iPhone for 7 days.

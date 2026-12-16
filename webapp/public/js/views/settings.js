@@ -113,6 +113,7 @@ const THEME_COLORS = {
 };
 
 const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles', 'mobile', 'subscription', 'wifi', 'coffee', 'car', 'movie', 'music', 'shirt', 'fuel', 'plane', 'health', 'water', 'pets'];
+const RECURRING_ICON_CHOICES = ['repeat', ...ICON_CHOICES];
 const COLORS = ['#0f6f5c', '#1c6fa8', '#1f7a5a', '#9a6a12', '#c2410c', '#a16207', '#b23a48', '#b35c44', '#7c5c2e', '#2f9e6e'];
 
 export function applyTheme() {
@@ -287,7 +288,7 @@ export async function render(root) {
     <div class="list-card">
       ${recurring.length ? recurring.map((row) => `
         <button class="setting-row" type="button" data-recurring="${escapeHtml(row.id)}">
-          <span class="setting-icon setting-icon-soft">${icon('repeat', 20)}</span>
+          <span class="setting-icon setting-icon-soft">${icon(row.icon_key || 'repeat', 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(row.note || t('settings.recurringFallback'))}</span>
             <span class="setting-sub">${escapeHtml(repeatLabel(row))}</span>
@@ -922,6 +923,11 @@ function openRecurringSheet(existing, data, root) {
             ${data.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${existing?.category_id === category.id ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('')}
           </select>
         </div>
+        <div class="field"><span class="label">${t('settings.iconLabel')}</span>
+          <div class="chips" id="r-icons">
+            ${RECURRING_ICON_CHOICES.map((key) => `<button class="chip" type="button" data-icon="${key}" aria-pressed="${(existing?.icon_key || 'repeat') === key}" aria-label="${key}">${icon(key, 18)}</button>`).join('')}
+          </div>
+        </div>
         <div class="form-row">
           <div class="field"><label class="label" for="r-repeat">${t('settings.repeat')}</label>
             <select class="select" id="r-repeat">
@@ -939,7 +945,14 @@ function openRecurringSheet(existing, data, root) {
         </div>
       </div>`,
     mount: (sheet, close) => {
+      let iconKey = existing?.icon_key || 'repeat';
       sheet.querySelector('[data-act="close"]').addEventListener('click', close);
+      sheet.querySelector('#r-icons').addEventListener('click', (event) => {
+        const button = event.target.closest('[data-icon]');
+        if (!button) return;
+        iconKey = button.dataset.icon;
+        sheet.querySelectorAll('#r-icons [data-icon]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      });
       const save = sheet.querySelector('[data-act="save"]');
       save.addEventListener('click', async () => {
         const minor = parseAmountToMinor(sheet.querySelector('#r-amount').value);
@@ -955,6 +968,7 @@ function openRecurringSheet(existing, data, root) {
             amount_minor: minor,
             type: sheet.querySelector('#r-type').value,
             category_id: sheet.querySelector('#r-category').value,
+            icon_key: iconKey,
             repeat_type: sheet.querySelector('#r-repeat').value,
             repeat_month_days: sheet.querySelector('#r-day').value || '',
             repeat_start_date_millis: existing?.repeat_start_date_millis || Date.now(),
