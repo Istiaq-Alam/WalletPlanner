@@ -13,7 +13,9 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mrt_nfc_service.dart';
+import '../theme/native_palette.dart';
 import '../widgets/animated_splash.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/offline_loading_screen.dart';
 import '../widgets/offline_screen.dart';
 
@@ -422,6 +424,49 @@ class _WebViewShellState extends State<WebViewShell> {
     }
   }
 
+  Future<NativePalette> _readNativePalette() async {
+    final fallbackBrightness = Theme.of(context).brightness;
+    final controller = _controller;
+    if (controller == null) return NativePalette.fallback(fallbackBrightness);
+    try {
+      const script = r'''
+(function () {
+  try {
+    var root = document.documentElement;
+    var style = getComputedStyle(root);
+    function read(name) { return style.getPropertyValue(name).trim(); }
+    return JSON.stringify({
+      dark: root.dataset.theme === 'dark',
+      skin: root.dataset.skin || 'classic',
+      surface: read('--surface-elevated') || read('--surface-card'),
+      text: read('--text-primary'),
+      textSecondary: read('--text-secondary'),
+      border: read('--border-subtle'),
+      accent: read('--accent-primary'),
+      accentStrong: read('--accent-strong'),
+      accentBright: read('--accent-bright'),
+      accentWeak: read('--accent-weak'),
+      accentContrast: read('--accent-contrast'),
+      overlay: read('--overlay')
+    });
+  } catch (e) {
+    return '';
+  }
+})()
+''' ;
+      final raw = await controller.evaluateJavascript(source: script);
+      if (raw is String && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          return NativePalette.fromWeb(decoded, fallbackBrightness);
+        }
+      }
+    } catch (_) {
+      // Fall back to the Flutter theme when the page is not ready.
+    }
+    return NativePalette.fallback(fallbackBrightness);
+  }
+
   Future<void> _handleDownload(DownloadStartRequest request) async {
     try {
       final uri = Uri.parse(request.url.toString());
@@ -466,9 +511,24 @@ class _WebViewShellState extends State<WebViewShell> {
       ], subject: safeName);
     } catch (_) {
       if (!mounted) return;
+      final palette = await _readNativePalette();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not download the file. Try again.'),
+        SnackBar(
+          content: Text(
+            'Could not download the file. Try again.',
+            style: TextStyle(
+              color: palette.text,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          backgroundColor: palette.surface,
+          elevation: 0,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: palette.border),
+          ),
         ),
       );
     }
@@ -481,22 +541,16 @@ class _WebViewShellState extends State<WebViewShell> {
       return;
     }
     if (!mounted) return;
-    final exit = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Close WalletPlanner?'),
-        content: const Text('Your data stays saved on this device.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Stay'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+    final palette = await _readNativePalette();
+    if (!mounted) return;
+    final exit = await showAppConfirmDialog(
+      context,
+      palette: palette,
+      icon: Icons.power_settings_new_rounded,
+      title: 'Close WalletPlanner?',
+      message: 'Your data stays saved on this device.',
+      cancelLabel: 'Stay',
+      confirmLabel: 'Close',
     );
     if (exit == true) {
       await SystemNavigator.pop();
