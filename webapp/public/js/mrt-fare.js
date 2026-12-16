@@ -66,6 +66,9 @@ export function getMrtStation(id) {
 export function getMrtStationByFelicaCode(code) {
   const numeric = typeof code === 'string' ? parseInt(code, 16) : Number(code);
   if (!Number.isFinite(numeric)) return null;
+  // Cards use single-byte codes 0x01..0x10 in station order (0x01 = Uttara
+  // North). The legacy 0x1001..0x1010 codes in MRT_STATIONS still resolve.
+  if (numeric >= 1 && numeric <= MRT_STATIONS.length) return MRT_STATIONS[numeric - 1] || null;
   return MRT_STATIONS.find((station) => station.felicaCode === numeric) || null;
 }
 

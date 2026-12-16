@@ -59,6 +59,7 @@ const ERROR_KEYS = {
   nfc_disabled: 'mrt.errors.nfcDisabled',
   unsupported: 'mrt.errors.nfcUnsupported',
   read_failed: 'mrt.errors.nfcReadFailed',
+  felica_unsupported: 'mrt.errors.nfcFelicaUnsupported',
   no_card: 'mrt.errors.nfcRemoved',
   permission: 'mrt.errors.nfcPermission',
 };
@@ -77,6 +78,85 @@ function stationFromTrip(rawStationId, rawStationCode) {
   return station ? station.id : null;
 }
 
+/** Raw 16-byte block as a byte array (accepts a hex string or a byte list). */
+function hexBytes(value) {
+  if (Array.isArray(value)) return value.map((byte) => Number(byte) & 0xFF);
+  const hex = String(value || '').replace(/[^0-9a-fA-F]/g, '');
+  const bytes = [];
+  for (let i = 0; i + 1 < hex.length; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+  return bytes;
+}
+
+/** Little-endian integer from `length` bytes at `offset`. */
+function leInt(bytes, offset, length) {
+  let value = 0;
+  for (let i = length - 1; i >= 0; i -= 1) value = value * 256 + (bytes[offset + i] || 0);
+  return value;
+}
+
+/**
+ * Packed date in bytes 4-5: big-endian 16-bit field with 7 bits of year
+ * since 2000, 4 bits month and 5 bits day. Time of day is not in the field.
+ */
+function decodePackedDate(hi, lo, order) {
+  const packed = ((hi & 0xFF) << 8) | (lo & 0xFF);
+  const year = 2000 + ((packed >> 9) & 0x7F);
+  const month = (packed >> 5) & 0x0F;
+  const day = packed & 0x1F;
+  if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    return new Date(year, month - 1, day).getTime();
+  }
+  return Date.now() - order * 60000;
+}
+
+/**
+ * Decode raw 16-byte FeliCa history blocks (Block 0 = newest tap):
+ * bytes 0-1 event type, 2-3 subtype, 4-5 date, 6 entry station, 7 exit
+ * station (0 = mid-journey), 10-12 balance Taka (LE), 13-15 sequence (LE).
+ * The fare or top-up amount is the balance difference to the older block.
+ */
+export function decodeFelicaBlocks(rawBlocks) {
+  const taps = [];
+  (Array.isArray(rawBlocks) ? rawBlocks : []).forEach((value) => {
+    const bytes = hexBytes(value);
+    if (bytes.length < 16) return;
+    const txSeq = leInt(bytes, 13, 3);
+    if (!txSeq) return;
+    taps.push({
+      txSeq,
+      entry: bytes[6],
+      exit: bytes[7],
+      balance: leInt(bytes, 10, 3),
+      timestamp: decodePackedDate(bytes[4], bytes[5], taps.length),
+    });
+  });
+  if (!taps.length) return { balanceBdt: null, trips: [], inTransit: null };
+  const trips = taps.map((tap, index) => {
+    const older = taps[index + 1];
+    const delta = older ? tap.balance - older.balance : 0;
+    const isTopup = delta > 0;
+    const midJourney = !isTopup && tap.exit === 0 && tap.entry !== 0;
+    return {
+      txSeq: tap.txSeq,
+      type: isTopup ? 'topup' : 'ride',
+      fromStationId: isTopup ? null : stationFromTrip(null, tap.entry),
+      fromStationCode: isTopup ? null : tap.entry,
+      toStationId: isTopup || midJourney ? null : stationFromTrip(null, tap.exit),
+      toStationCode: isTopup || midJourney ? null : tap.exit,
+      amountBdt: Math.abs(delta),
+      balanceAfterBdt: tap.balance,
+      timestamp: tap.timestamp,
+      midJourney,
+    };
+  });
+  const latest = taps[0];
+  const latestDelta = taps.length > 1 ? taps[0].balance - taps[1].balance : 0;
+  const inTransit = latestDelta <= 0 && latest.exit === 0 && latest.entry !== 0
+    ? { fromStationId: stationFromTrip(null, latest.entry), fromStationCode: latest.entry, txSeq: latest.txSeq }
+    : null;
+  return { balanceBdt: latest.balance, trips, inTransit };
+}
+
 /** Normalize raw native output into the documented scan payload. */
 export function normalizeMrtScan(raw) {
   let data = raw;
@@ -91,31 +171,58 @@ export function normalizeMrtScan(raw) {
   if (data.error) throw toLocalizedError(data.error || { code: data.error, message: data.message });
   const idm = String(data.idm || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
   if (!idm) throw nfcError('mrt.errors.nfcReadFailed', 'read_failed');
-  const trips = Array.isArray(data.trips) ? data.trips : [];
-  // Web NFC cannot read the FeliCa purse; a null balance means "not known".
-  const rawBalance = data.balanceBdt;
+  let trips = Array.isArray(data.trips) ? data.trips : [];
+  let rawBalance = data.balanceBdt;
+  let rawInTransit = data.inTransit;
+  // A bridge that sends raw FeliCa blocks instead of parsed trips still works.
+  if (!trips.length && Array.isArray(data.blocks) && data.blocks.length) {
+    const decoded = decodeFelicaBlocks(data.blocks);
+    trips = decoded.trips;
+    if (rawBalance == null) rawBalance = decoded.balanceBdt;
+    if (!rawInTransit) rawInTransit = decoded.inTransit;
+  }
+  // A null balance means "not known" (Web NFC, or a failed block read).
   const hasBalance = rawBalance != null && rawBalance !== '' && Number.isFinite(Number(rawBalance));
+  const normalizedTrips = trips
+    .map((trip) => {
+      const txSeq = Number(trip?.txSeq);
+      if (!Number.isFinite(txSeq)) return null;
+      const isTopup = String(trip.type || '').toLowerCase() === 'topup';
+      const rawFrom = trip.fromStationCode ?? trip.fromCode;
+      const rawTo = trip.toStationCode ?? trip.toCode;
+      const fromStationId = isTopup ? null : stationFromTrip(trip.fromStationId, rawFrom);
+      const toStationId = isTopup ? null : stationFromTrip(trip.toStationId, rawTo);
+      const midJourney = !isTopup && (Boolean(trip.midJourney) || (trip.toStationId == null && Number(rawTo) === 0));
+      return {
+        txSeq,
+        type: isTopup ? 'topup' : 'ride',
+        fromStationId,
+        toStationId: midJourney ? null : toStationId,
+        amountBdt: Math.max(0, Math.round(Number(trip.amountBdt ?? trip.amount) || 0)),
+        balanceAfterBdt: Math.max(0, Math.round(Number(trip.balanceAfterBdt ?? trip.balance) || 0)),
+        timestamp: Number(trip.timestamp) || Date.now(),
+        midJourney,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.txSeq - b.txSeq);
+  // The newest tap is an entry with no exit yet: the rider is in transit.
+  const latest = normalizedTrips[normalizedTrips.length - 1] || null;
+  let inTransit = null;
+  if (latest?.midJourney) {
+    inTransit = { fromStationId: latest.fromStationId || null, txSeq: latest.txSeq };
+  } else if (rawInTransit && typeof rawInTransit === 'object') {
+    inTransit = {
+      fromStationId: stationFromTrip(rawInTransit.fromStationId, rawInTransit.fromStationCode),
+      txSeq: Number(rawInTransit.txSeq) || 0,
+    };
+  }
   return {
     idm,
     serial: String(data.serial || '').trim(),
     balanceBdt: hasBalance ? Math.max(0, Math.round(Number(rawBalance))) : null,
-    trips: trips
-      .map((trip) => {
-        const txSeq = Number(trip?.txSeq);
-        if (!Number.isFinite(txSeq)) return null;
-        const isTopup = String(trip.type || '').toLowerCase() === 'topup';
-        return {
-          txSeq,
-          type: isTopup ? 'topup' : 'ride',
-          fromStationId: isTopup ? null : stationFromTrip(trip.fromStationId, trip.fromStationCode ?? trip.fromCode),
-          toStationId: isTopup ? null : stationFromTrip(trip.toStationId, trip.toStationCode ?? trip.toCode),
-          amountBdt: Math.max(0, Math.round(Number(trip.amountBdt ?? trip.amount) || 0)),
-          balanceAfterBdt: Math.max(0, Math.round(Number(trip.balanceAfterBdt ?? trip.balance) || 0)),
-          timestamp: Number(trip.timestamp) || Date.now(),
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.txSeq - b.txSeq),
+    trips: normalizedTrips,
+    inTransit,
   };
 }
 
@@ -200,7 +307,10 @@ async function scanWithWebNfc({ timeoutMs }) {
         const payload = readNdefPayload(event?.message);
         finish(resolve, { idm, serial: '', balanceBdt: payload.balanceBdt, trips: payload.trips });
       };
-      reader.onreadingerror = () => finish(reject, nfcError('mrt.errors.nfcReadFailed', 'read_failed'));
+      // Web NFC is NDEF-only. Rapid Pass and MRT Pass are FeliCa cards with
+      // no NDEF, so Chrome reports a reading error for every tap. Say that
+      // plainly instead of asking the user to try again forever.
+      reader.onreadingerror = () => finish(reject, nfcError('mrt.errors.nfcFelicaUnsupported', 'felica_unsupported'));
       Promise.resolve()
         .then(() => reader.scan({ signal: controller.signal }))
         .catch((error) => {

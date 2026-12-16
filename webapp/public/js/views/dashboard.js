@@ -16,7 +16,7 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult, mrtCardType } from '../mrt.js';
+import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode } from '../mrt.js';
 import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
@@ -56,6 +56,11 @@ function setMetroScanUi(root, scanning) {
 
 function armMetroScan(root, data, delayMs = 0) {
   stopMetroScan();
+  // Manual mode: no tap loop, the user enters amounts by hand.
+  if (mrtCardMode(mrtCardWallets(data)[0]) === 'manual') {
+    setMetroScanUi(root, false);
+    return;
+  }
   const run = metroScanRun;
   const start = () => {
     metroScanTimer = null;
@@ -68,6 +73,7 @@ function armMetroScan(root, data, delayMs = 0) {
 
 async function runMetroScan(root, data, run) {
   if (run !== metroScanRun || !metroOpen) return;
+  if (mrtCardMode(mrtCardWallets(data)[0]) === 'manual') return;
   const status = getMrtNfcStatus();
   if (!status.supported) return;
   if (!status.enabled) {
@@ -102,6 +108,18 @@ async function runMetroScan(root, data, run) {
     if (run !== metroScanRun || !metroOpen) return;
     const code = error?.code || '';
     if (code === 'cancelled' || code === 'canceled') return;
+    if (code === 'felica_unsupported') {
+      // Web NFC cannot read a FeliCa card: stop tapping and ask by hand.
+      setMetroScanUi(root, false);
+      toast(t(error.key), 'error');
+      metroHoldUntil = 0;
+      if (metroSheetOpener) {
+        const card = mrtCardWallets(data)[0] || null;
+        if (card) metroSheetOpener(() => openMrtReconcileSheet({ wallet: card, root, onDone: metroFinish }));
+        else metroSheetOpener(() => openMrtSetupSheet({ root, onDone: metroFinish }));
+      }
+      return;
+    }
     if (code === 'timeout' || code === 'removed' || code === 'card_removed' || code === 'no_card') {
       // No card on the reader yet: listen again without a message.
       metroScanTimer = setTimeout(() => {
@@ -356,13 +374,27 @@ function wire(root, data) {
   root.querySelector('[data-mrt-sync]')?.addEventListener('click', () => {
     // NFC is only live while the flipped Metro Card is open.
     if (!deck?.classList.contains('is-flipped')) return;
-    // Without the native FeliCa reader, the balance is checked by hand at the gate.
-    if (!getMrtNfcStatus().supported) {
+    // In manual mode, or without NFC, the balance is checked by hand at the gate.
+    if (metroMode(mrtWallet) !== 'nfc' || !getMrtNfcStatus().supported) {
       openMetroSheet(() => openMrtReconcileSheet({ wallet: mrtWallet, root, onDone: done }));
       return;
     }
     metroHoldUntil = 0;
     armMetroScan(root, data);
+  });
+  root.querySelector('[data-mrt-mode]')?.addEventListener('click', async () => {
+    if (!mrtWallet) return;
+    const next = metroMode(mrtWallet) === 'nfc' ? 'manual' : 'nfc';
+    if (next === 'nfc' && !getMrtNfcStatus().supported) {
+      toast(t('mrt.errors.nfcUnsupported'), 'error');
+      return;
+    }
+    stopMetroScan();
+    setMetroScanUi(root, false);
+    await setMrtCardMode(mrtWallet, next);
+    metroHoldUntil = 0;
+    render(root, { keepMetro: true });
+    toast(t(next === 'nfc' ? 'mrt.nfcModeOn' : 'mrt.manualModeOn'));
   });
   // A flipped Metro Card listens for a tap at once; after a scan it re-arms.
   if (metroOpen) armMetroScan(root, data, Math.max(0, metroHoldUntil - Date.now()));
@@ -424,6 +456,13 @@ function wire(root, data) {
   });
 }
 
+/** Reading mode of one card: saved mode, or the phone's NFC support by default. */
+function metroMode(wallet) {
+  const stored = mrtCardMode(wallet);
+  if (stored) return stored;
+  return getMrtNfcStatus().supported ? 'nfc' : 'manual';
+}
+
 /** Card details are stored as one JSON string on the wallet row. */
 function mrtDetails(wallet) {
   try {
@@ -442,12 +481,18 @@ function mrtMaskedSerial(wallet) {
 
 /** Back face of the balance deck: the Metro Card, opened after a double tap. */
 function metroCardHtml(wallet, balance) {
-  const nfc = getMrtNfcStatus().supported;
+  const nfc = metroMode(wallet) === 'nfc' && getMrtNfcStatus().supported;
   const rapid = mrtCardType(wallet) === 'Rapid Pass Card';
   const serial = mrtMaskedSerial(wallet);
   const name = wallet.name || t('mrt.passDefaultName');
   const lastSync = wallet.last_nfc_sync_at
     ? t('mrt.lastSynced', { when: fmtDate(wallet.last_nfc_sync_at) })
+    : '';
+  const transit = mrtInTransit(wallet);
+  const transitTag = transit
+    ? escapeHtml(transit.fromStationId
+      ? t('mrt.inTransitFrom', { station: t(`mrt.stations.${transit.fromStationId}`) })
+      : t('mrt.inTransit'))
     : '';
   return `
     <article class="metro-card metro-${rapid ? 'rapid' : 'mrt'} card-face card-face-back" aria-labelledby="mrt-title" aria-hidden="true" inert>
@@ -458,7 +503,8 @@ function metroCardHtml(wallet, balance) {
             <span class="metro-mark" aria-hidden="true"><i></i><i></i><i></i></span>
             <p class="metro-wordmark" id="mrt-title">${escapeHtml(t(rapid ? 'mrt.cardTypeRapid' : 'mrt.cardTypeMrt'))}</p>
           </div>
-          <span class="metro-badge">${escapeHtml(t(nfc ? 'mrt.nfcBadge' : 'mrt.manualBadge'))}</span>
+          <button class="metro-badge metro-mode-toggle pressable" type="button" data-mrt-mode
+            aria-label="${escapeHtml(t(nfc ? 'mrt.switchToManual' : 'mrt.switchToNfc'))}">${escapeHtml(t(nfc ? 'mrt.nfcBadge' : 'mrt.manualBadge'))}</button>
         </div>
         <div class="metro-meta">
           <span class="metro-name">${escapeHtml(name)}</span>
@@ -468,7 +514,7 @@ function metroCardHtml(wallet, balance) {
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
           <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, walletCurrency(wallet)))}</p>
           <p class="metro-scan-line" data-mrt-scanning hidden><span class="metro-scan-dot" aria-hidden="true"></span>${escapeHtml(t('mrt.scanning'))}</p>
-          ${lastSync ? `<div class="metro-tags"><span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span></div>` : ''}
+          ${(transitTag || lastSync) ? `<div class="metro-tags">${transitTag ? `<span class="metro-tag metro-tag-transit">${transitTag}</span>` : ''}${lastSync ? `<span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span>` : ''}</div>` : ''}
         </div>
         <div class="metro-actions">
           <button class="metro-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>

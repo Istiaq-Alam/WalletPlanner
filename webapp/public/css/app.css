@@ -3507,6 +3507,23 @@ a,
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
+/* Badge doubles as the Manual / NFC mode switch; hit area reaches 44px. */
+.metro-mode-toggle {
+  position: relative;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.metro-mode-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -14px;
+}
+
+.metro-mode-toggle:active { transform: scale(0.96); }
+
 .metro-meta {
   display: flex;
   align-items: center;
@@ -3632,6 +3649,12 @@ a,
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
+.metro-tag-transit {
+  background: rgba(217, 119, 6, 0.85);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #fff;
+}
+
 .metro-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3704,20 +3727,54 @@ a,
   margin-top: auto;
 }
 
-/* Scan sheet */
+/* Scan sheet: compact card-setup sheet that fits a short phone screen. */
 
+.mrt-setup-sheet .sheet-head {
+  padding: 12px 14px 2px;
+}
+
+.mrt-setup-sheet .sheet-title {
+  font-size: 18px;
+}
+
+.mrt-setup-sheet .sheet-body {
+  gap: 8px;
+  padding: 4px 14px 10px;
+}
+
+.mrt-setup-sheet .field {
+  gap: 4px;
+  min-width: 0;
+}
+
+.mrt-setup-sheet .input {
+  min-height: 44px;
+}
+
+.mrt-setup-sheet .sheet-actions {
+  padding: 4px 0 0;
+}
+
+/* Radar sits left as a small badge beside the title and hint. */
 .mrt-scan-card {
   display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 12px 0 4px;
-  text-align: center;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--surface-muted);
+  text-align: left;
 }
 
 .mrt-radar {
   position: relative;
-  width: 120px;
-  height: 120px;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
   color: var(--accent-primary);
@@ -3751,24 +3808,38 @@ a,
 }
 
 .mrt-scan-title {
-  margin: 4px 0 0;
+  grid-column: 2;
+  align-self: end;
+  margin: 0;
+  font-size: 14px;
   font-weight: 700;
+  line-height: 1.25;
 }
 
 .mrt-scan-sub {
+  grid-column: 2;
+  align-self: start;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.mrt-scan-card .btn {
+  grid-column: 1 / -1;
+  min-height: 44px;
 }
 
 .mrt-scan-error {
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--danger, #dc2626);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
 .mrt-manual {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .mrt-manual-toggle {

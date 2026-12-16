@@ -69,6 +69,34 @@ export function isMetroWallet(wallet) {
   return String(wallet.currency || '').toUpperCase() === LEGACY_MRT_CURRENCY;
 }
 
+/**
+ * Reading mode stored on a Metro Card wallet: 'nfc' or 'manual'. Returns ''
+ * when the user has not chosen one yet.
+ */
+export function mrtCardMode(wallet) {
+  const mode = parseCardDetails(wallet?.details).mrtMode;
+  return mode === 'manual' || mode === 'nfc' ? mode : '';
+}
+
+/** Save the reading mode ('nfc' or 'manual') on one Metro Card wallet. */
+export async function setMrtCardMode(wallet, mode) {
+  const next = mode === 'manual' ? 'manual' : 'nfc';
+  const details = parseCardDetails(wallet?.details);
+  details.mrtMode = next;
+  return putRow('wallets', { ...wallet, details: JSON.stringify(details) });
+}
+
+/**
+ * Open journey stored on a Metro Card wallet after a scan: an entry tap with
+ * no exit yet. Returns `{ fromStationId, txSeq }` or null.
+ */
+export function mrtInTransit(wallet) {
+  const state = parseCardDetails(wallet?.details).metroInTransit;
+  if (!state || typeof state !== 'object') return null;
+  const fromStationId = state.fromStationId && getMrtStation(state.fromStationId) ? state.fromStationId : null;
+  return { fromStationId, txSeq: Number(state.txSeq) || 0 };
+}
+
 /** 10^decimals of the base currency, to turn whole taka into minor units. */
 function baseFactor() {
   return 10 ** currencyInfo(getSettings().currency).decimals;
@@ -173,7 +201,7 @@ export async function createManualMrtWallet({ name = '', cardType = '', balanceM
     type: 'card',
     currency: String(currency || 'BDT').trim().toUpperCase(),
     opening_balance_minor: Math.max(0, Math.round(Number(balanceMinor) || 0)),
-    details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: type, cardType: type, metroCard: true }),
+    details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: type, cardType: type, metroCard: true, mrtMode: 'manual' }),
     color_hex: MRT_CARD_COLOR,
     is_default: 0,
   });
@@ -203,7 +231,7 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
       type: 'card',
       currency: String(currency || 'BDT').trim().toUpperCase(),
       opening_balance_minor: 0,
-      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: type, cardType: type, metroCard: true }),
+      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: type, cardType: type, metroCard: true, mrtMode: 'nfc' }),
       card_idm: idm,
       color_hex: MRT_CARD_COLOR,
       is_default: 0,
@@ -228,6 +256,9 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   let imported = 0;
   let skipped = 0;
   for (const trip of scanPayload.trips || []) {
+    // An entry with no exit yet has no fare and is not a ledger row.
+    if (trip.midJourney) continue;
+    // IDm + card sequence is unique: a repeat scan never duplicates a row.
     const ref = `mrt:${idm}:${trip.txSeq}`;
     if (knownRefs.has(ref)) { skipped += 1; continue; }
     knownRefs.add(ref);
@@ -256,12 +287,26 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   const balanceKnown = scanPayload?.balanceBdt != null && Number.isFinite(Number(scanPayload.balanceBdt));
   const target = balanceKnown ? Math.round(Math.max(0, Number(scanPayload.balanceBdt)) * baseFactor()) : computed;
   const delta = target - computed;
+  // Block 0 tells whether the card is mid-journey; keep that on the wallet.
+  const inTransit = scanPayload?.inTransit && typeof scanPayload.inTransit === 'object'
+    ? {
+      fromStationId: getMrtStation(scanPayload.inTransit.fromStationId) ? scanPayload.inTransit.fromStationId : null,
+      txSeq: Number(scanPayload.inTransit.txSeq) || 0,
+    }
+    : null;
+  const details = parseCardDetails(wallet.details);
+  const detailsChanged = JSON.stringify(details.metroInTransit || null) !== JSON.stringify(inTransit);
+  if (detailsChanged) {
+    if (inTransit) details.metroInTransit = inTransit;
+    else delete details.metroInTransit;
+  }
   wallet = await putRow('wallets', {
     ...wallet,
     opening_balance_minor: (Number(wallet.opening_balance_minor) || 0) + delta,
     last_nfc_sync_at: Date.now(),
+    ...(detailsChanged ? { details: JSON.stringify(details) } : {}),
   });
-  return { wallet, imported, skipped, created, balance: target, balanceKnown };
+  return { wallet, imported, skipped, created, balance: target, balanceKnown, inTransit };
 }
 
 /**

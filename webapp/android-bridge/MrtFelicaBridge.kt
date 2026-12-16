@@ -38,10 +38,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * itself, and every response frame starts with a LEN byte too. The response
  * code is therefore at index 1, not index 0.
  *
- * DMTCL MRT Pass and Rapid Pass cards are Sony FeliCa (NfcF). The transit
- * system code, the service codes and the block layout below are placeholders
- * kept in one place. Verify them against an authorized card dump before
- * shipping an APK.
+ * DTCA Rapid Pass and DMTCL MRT Pass cards are Sony FeliCa (NfcF). The bridge
+ * sends Polling (system code 0x8008, then wildcard 0xFFFF) and Read Without
+ * Encryption on service 0x220F (transaction history). Block 0 is the newest
+ * tap and carries the live balance.
  */
 class MrtFelicaBridge(private val activity: Activity) {
 
@@ -53,26 +53,23 @@ class MrtFelicaBridge(private val activity: Activity) {
         private const val MAX_BLOCKS_PER_READ = 4
 
         /**
-         * Poll with the wildcard system code 0xFFFF so no system code is
-         * hard-coded. Replace with the DMTCL transit system code when known.
+         * Poll the DTCA/DMTCL transit system code 0x8008 first, then the FeliCa
+         * wildcard 0xFFFF, so both Rapid Pass and MRT Pass answer.
          */
-        private const val SYSTEM_CODE = 0xFFFF
+        private val SYSTEM_CODES = intArrayOf(0x8008, 0xFFFF)
 
-        /** Transit system service code (little-endian on the wire) for the purse. */
-        private const val SERVICE_PURSE = 0x0009
+        /** FeliCa service 0x220F: transaction history (Block 0 = newest tap). */
+        private const val SERVICE_HISTORY = 0x220F
 
-        /** Tap history: 12 blocks, read in chunks, written by the gate. */
-        private const val SERVICE_HISTORY = 0x000B
-        private const val HISTORY_BLOCKS = 12
+        /** Cards keep 10-20 tap log blocks; empty slots have sequence 0. */
+        private const val HISTORY_BLOCKS = 20
 
-        /** Station codes must match `felicaCode` in public/js/mrt-fare.js. */
-        private val STATION_CODES = mapOf(
-            0x1001 to "uttara_north", 0x1002 to "uttara_center", 0x1003 to "uttara_south",
-            0x1004 to "pallabi", 0x1005 to "mirpur_11", 0x1006 to "mirpur_10",
-            0x1007 to "kazipara", 0x1008 to "shewrapara", 0x1009 to "agargaon",
-            0x100A to "bijoy_sarani", 0x100B to "farmgate", 0x100C to "karwan_bazar",
-            0x100D to "shahbagh", 0x100E to "dhaka_university", 0x100F to "secretariat",
-            0x1010 to "motijheel"
+        /** Station codes 0x01..0x10 follow MRT_STATIONS order in public/js/mrt-fare.js. */
+        private val STATION_IDS = listOf(
+            "uttara_north", "uttara_center", "uttara_south", "pallabi",
+            "mirpur_11", "mirpur_10", "kazipara", "shewrapara",
+            "agargaon", "bijoy_sarani", "farmgate", "karwan_bazar",
+            "shahbagh", "dhaka_university", "secretariat", "motijheel"
         )
     }
 
@@ -232,24 +229,42 @@ class MrtFelicaBridge(private val activity: Activity) {
         return json.toString()
     }
 
-    /** Poll the card, read the purse and history blocks, and map them to JSON. */
+    /** Poll the card, read the history blocks, and map them to JSON. */
     private fun readCard(tag: Tag): JSONObject {
         val nfcF = NfcF.get(tag) ?: throw IllegalStateException("Not a FeliCa tag")
         return nfcF.use { tech ->
             tech.connect()
-            val idm = poll(tech, SYSTEM_CODE)
-            val purse = readWithoutEncryption(tech, idm, SERVICE_PURSE, 0, 1)
-            // Placeholder layout: balance in whole BDT at bytes 0-3, little-endian.
-            val balanceBdt = purse?.let { bytesToInt(it, 0, 4) } ?: 0
+            val idm = pollAny(tech)
             val history = readBlockRange(tech, idm, SERVICE_HISTORY, HISTORY_BLOCKS)
-            val trips = history?.let { parseHistory(it) } ?: JSONArray()
+            val parsed = history?.let { parseHistory(it) }
             JSONObject()
                 .put("idm", idm.joinToString("") { "%02X".format(it.toInt() and 0xFF) })
                 // FeliCa has no printed serial number on the card.
                 .put("serial", "")
-                .put("balanceBdt", balanceBdt)
-                .put("trips", trips)
+                // Block 0 holds the live balance; null means "not known".
+                .put("balanceBdt", parsed?.balanceBdt ?: JSONObject.NULL)
+                .put("trips", parsed?.trips ?: JSONArray())
+                .put("inTransit", parsed?.inTransit ?: JSONObject.NULL)
         }
+    }
+
+    /** True while the newest tap is a gate entry with no exit yet. */
+    private fun isMidJourney(entryCode: Int, exitCode: Int, delta: Int): Boolean =
+        delta <= 0 && exitCode == 0 && entryCode != 0
+
+    /** Try each system code until the card answers Polling. */
+    private fun pollAny(tech: NfcF): ByteArray {
+        var last: Exception? = null
+        for (code in SYSTEM_CODES) {
+            try {
+                return poll(tech, code)
+            } catch (e: TagLostException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: IllegalStateException("Card did not answer polling")
     }
 
     /**
@@ -331,49 +346,117 @@ class MrtFelicaBridge(private val activity: Activity) {
         return if (out.size() > 0) out.toByteArray() else null
     }
 
+    /** Decoded card state: live balance, tap rows, and an open journey. */
+    private class HistoryResult(
+        val balanceBdt: Int?,
+        val trips: JSONArray,
+        val inTransit: JSONObject?
+    )
+
     /**
-     * History block layout, one 16-byte entry per transaction. Placeholder for
-     * the DMTCL format; values are little-endian until verified:
-     *   bytes 0-1  : transaction sequence on the card (monotonic)
-     *   byte 2     : 0x00 ride, 0x01 top-up
-     *   bytes 3-4  : entry station code
-     *   bytes 5-6  : exit station code
-     *   bytes 7-8  : fare in whole BDT
-     *   bytes 9-10 : balance after the transaction in whole BDT
-     *   bytes 11-15: unix time in seconds
+     * History block layout (one 16-byte block per tap, Block 0 = newest):
+     *   bytes 0-1   : terminal / event type (gate entry, gate exit, bus, AVM)
+     *   bytes 2-3   : transaction subtype
+     *   bytes 4-5   : packed date (year since 2000, month, day)
+     *   byte 6      : entry station code (0x01 = Uttara North .. 0x10 = Motijheel)
+     *   byte 7      : exit station code (0x00 while the rider is mid-journey)
+     *   bytes 10-12 : balance after the tap, 3 bytes little-endian Taka
+     *   bytes 13-15 : execution sequence counter, 3 bytes little-endian
+     *
+     * The card stores a running balance only, so the fare or top-up amount is
+     * the balance difference against the older block (Block n+1).
      */
-    private fun parseHistory(raw: ByteArray): JSONArray {
-        val array = JSONArray()
+    private fun parseHistory(raw: ByteArray): HistoryResult {
+        val taps = ArrayList<JSONObject>()
+        val balances = ArrayList<Int>()
         var offset = 0
         while (offset + BLOCK_BYTES <= raw.size) {
-            val txSeq = bytesToInt(raw, offset, 2)
-            val kind = raw[offset + 2].toInt() and 0xFF
-            val fromCode = bytesToInt(raw, offset + 3, 2)
-            val toCode = bytesToInt(raw, offset + 5, 2)
-            val amount = bytesToInt(raw, offset + 7, 2)
-            val balance = bytesToInt(raw, offset + 9, 2)
-            // 5 bytes can overflow Int: parse as Long.
-            val seconds = bytesToLong(raw, offset + 11, 5)
+            val txSeq = bytesToLong(raw, offset + 13, 3)
             if (txSeq > 0) {
-                val trip = JSONObject()
+                val tap = JSONObject()
                     .put("txSeq", txSeq)
-                    .put("type", if (kind == 0x01) "topup" else "ride")
-                    .put("amountBdt", amount)
-                    .put("balanceAfterBdt", balance)
-                    .put("timestamp", seconds * 1000L)
-                if (kind != 0x01) {
-                    // Send the known station id when possible; the JS bridge
-                    // falls back to the raw FeliCa code for unknown stations.
-                    val fromId = STATION_CODES[fromCode]
-                    val toId = STATION_CODES[toCode]
-                    if (fromId != null) trip.put("fromStationId", fromId) else trip.put("fromStationCode", fromCode)
-                    if (toId != null) trip.put("toStationId", toId) else trip.put("toStationCode", toCode)
-                }
-                array.put(trip)
+                    .put("entry", raw[offset + 6].toInt() and 0xFF)
+                    .put("exit", raw[offset + 7].toInt() and 0xFF)
+                    .put("balance", bytesToInt(raw, offset + 10, 3))
+                    .put("dateHi", raw[offset + 4].toInt() and 0xFF)
+                    .put("dateLo", raw[offset + 5].toInt() and 0xFF)
+                taps.add(tap)
+                balances.add(bytesToInt(raw, offset + 10, 3))
             }
             offset += BLOCK_BYTES
         }
-        return array
+        if (taps.isEmpty()) return HistoryResult(null, JSONArray(), null)
+
+        val array = JSONArray()
+        for (i in taps.indices) {
+            val tap = taps[i]
+            val entry = tap.getInt("entry")
+            val exit = tap.getInt("exit")
+            // Block i+1 is the older tap before this one.
+            val delta = if (i + 1 < taps.size) balances[i] - balances[i + 1] else 0
+            val topup = delta > 0
+            val midJourney = isMidJourney(entry, exit, delta)
+            val trip = JSONObject()
+                .put("txSeq", tap.getLong("txSeq"))
+                .put("type", if (topup) "topup" else "ride")
+                .put("amountBdt", Math.abs(delta))
+                .put("balanceAfterBdt", balances[i])
+                .put("timestamp", decodeTimestamp(tap.getInt("dateHi"), tap.getInt("dateLo"), i))
+                .put("midJourney", midJourney)
+            if (!topup) {
+                val fromCode = normalizeStationCode(entry)
+                val toCode = normalizeStationCode(exit)
+                if (fromCode != null) {
+                    val fromId = STATION_IDS.getOrNull(fromCode - 1)
+                    if (fromId != null) trip.put("fromStationId", fromId) else trip.put("fromStationCode", fromCode)
+                }
+                // A mid-journey entry has no exit station yet.
+                if (!midJourney && toCode != null) {
+                    val toId = STATION_IDS.getOrNull(toCode - 1)
+                    if (toId != null) trip.put("toStationId", toId) else trip.put("toStationCode", toCode)
+                }
+            }
+            array.put(trip)
+        }
+
+        val latestDelta = if (taps.size > 1) balances[0] - balances[1] else 0
+        val latestEntry = taps[0].getInt("entry")
+        val latestExit = taps[0].getInt("exit")
+        val inTransit = if (isMidJourney(latestEntry, latestExit, latestDelta)) {
+            val code = normalizeStationCode(latestEntry)
+            val state = JSONObject().put("txSeq", taps[0].getLong("txSeq"))
+            val fromId = STATION_IDS.getOrNull((code ?: 0) - 1)
+            if (fromId != null) state.put("fromStationId", fromId)
+            if (code != null) state.put("fromStationCode", code)
+            state
+        } else null
+        return HistoryResult(balances[0], array, inTransit)
+    }
+
+    /** Accept single-byte station codes 0x01..0x10 and legacy 0x1001..0x1010. */
+    private fun normalizeStationCode(raw: Int): Int? = when {
+        raw in 1..16 -> raw
+        raw in 0x1001..0x1010 -> raw - 0x1000
+        else -> null
+    }
+
+    /**
+     * Bytes 4-5 pack the tap date as a big-endian 16-bit field: 7 bits of
+     * year since 2000, 4 bits month, 5 bits day. The time of day is not in
+     * the field, so the tap time is midnight; unknown dates fall back to now.
+     */
+    private fun decodeTimestamp(hi: Int, lo: Int, order: Int): Long {
+        val packed = (hi shl 8) or lo
+        val year = 2000 + ((packed ushr 9) and 0x7F)
+        val month = (packed ushr 5) and 0x0F
+        val day = packed and 0x1F
+        if (month in 1..12 && day in 1..31) {
+            val calendar = java.util.Calendar.getInstance()
+            calendar.clear()
+            calendar.set(year, month - 1, day)
+            return calendar.timeInMillis
+        }
+        return System.currentTimeMillis() - order * 60_000L
     }
 
     /** Little-endian integer from up to 4 bytes. */

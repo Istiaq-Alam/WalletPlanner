@@ -10,7 +10,7 @@ import { getActiveUserId, putRow } from '../db-offline.js';
 import { t, localizeDigits } from '../i18n.js';
 import {
   escapeHtml, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
-  parseAmountToMinor, currencyInfo, currencySymbol, walletCurrency, walletTypeLabel,
+  parseAmountToMinor, currencyInfo, currencySymbol, walletCurrency,
   CURRENCIES, currencyName,
 } from '../ui.js';
 import { loadAll, walletBalances } from '../store.js';
@@ -108,6 +108,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
 
   openSheet({
     title: t('mrt.setupTitle'),
+    className: 'mrt-setup-sheet',
     render: () => `
       <div class="sheet-head"><h2 class="sheet-title">${t('mrt.setupTitle')}</h2>
         <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
@@ -116,7 +117,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
         ${typeField()}
         ${nfc ? `
           <div class="mrt-scan-card" id="mrt-scan-card">
-            <div class="mrt-radar" aria-hidden="true"><span></span><span></span><span></span>${icon('card', 26)}</div>
+            <div class="mrt-radar" aria-hidden="true"><span></span><span></span><span></span>${icon('card', 20)}</div>
             <p class="mrt-scan-title">${t('mrt.scanTitle')}</p>
             <p class="mrt-scan-sub">${t('mrt.scanPrompt')}</p>
             <button class="btn primary block" type="button" data-act="scan">${icon('repeat', 16)} ${t('mrt.scanButton')}</button>
@@ -167,6 +168,13 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
           setBusy(scanButton, false);
           errorBox.textContent = error?.key ? t(error.key) : (error.message || t('mrt.errors.nfcReadFailed'));
           errorBox.hidden = false;
+          // A FeliCa card never reads over Web NFC: show the manual fields now.
+          if (error?.code === 'felica_unsupported') {
+            manualOpen = true;
+            manual.hidden = false;
+            toggle?.setAttribute('aria-expanded', 'true');
+            if (toggle) toggle.textContent = t('mrt.useNfcScan');
+          }
         }
       });
 
@@ -398,7 +406,7 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
         <div class="field">
           <label class="label" for="mrt-topup-source">${t('mrt.payFrom')}</label>
           <select class="input" id="mrt-topup-source">
-            ${sources.map((row) => `<option value="${escapeHtml(row.wallet.id)}" ${row.wallet.id === defaultSource.wallet.id ? 'selected' : ''}>${escapeHtml(`${row.wallet.name} · ${walletTypeLabel(row.wallet.type)} · ${fmtWalletMoney(row.balance, row.currency)}`)}</option>`).join('')}
+            ${sources.map((row) => `<option value="${escapeHtml(row.wallet.id)}" ${row.wallet.id === defaultSource.wallet.id ? 'selected' : ''}>${escapeHtml(`${row.wallet.name} · ${fmtWalletMoney(row.balance, row.currency)}`)}</option>`).join('')}
           </select>
         </div>
         <div class="field">

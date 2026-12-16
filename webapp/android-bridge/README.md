@@ -92,11 +92,15 @@ returns the same JSON string.
 next scan finishes. `scanCard()` returns the same JSON string directly, never
 throws:
 
-- Success: `{ "idm": "0123...", "serial": "", "balanceBdt": 425, "trips": [ ... ] }`
+- Success: `{ "idm": "0123...", "serial": "", "balanceBdt": 425, "trips": [ ... ], "inTransit": null }`
   - Each trip: `txSeq`, `type` (`ride` or `topup`), `amountBdt`,
-    `balanceAfterBdt`, `timestamp` (Unix ms). Rides also carry
-    `fromStationId`/`toStationId` when the station code is known, or
-    `fromStationCode`/`toStationCode` otherwise.
+    `balanceAfterBdt`, `timestamp` (Unix ms), `midJourney` (true for a gate
+    entry with no exit yet). Rides also carry `fromStationId`/`toStationId`
+    when the station code is known, or `fromStationCode`/`toStationCode`
+    otherwise.
+  - `inTransit`: `{ fromStationId, fromStationCode, txSeq }` when Block 0 is a
+    gate entry with exit code `0x00`, otherwise `null`.
+  - `balanceBdt` is `null` when the history cannot be read.
 - Failure: `{ "error": "timeout" | "removed" | "cancelled" | "read_failed" | "disabled" }`
 
 `isEnabled()` returns whether NFC is present and turned on.
@@ -105,18 +109,21 @@ throws:
 The frames follow the FeliCa / Android `NfcF` convention: the first byte of
 every request and response is LEN, counting itself.
 
-## Placeholders: verify before shipping
+## Card layout
 
-The card layout is not public. Edit these constants at the top of the class
-after checking an authorized card dump:
+Rapid Pass (DTCA) and MRT Pass (DMTCL) use FeliCa with this layout:
 
-- `SYSTEM_CODE` (currently `0xFFFF`, the polling wildcard)
-- `SERVICE_PURSE` (`0x0009`) and `SERVICE_HISTORY` (`0x000B`)
-- `HISTORY_BLOCKS` (`12`)
-- The purse block layout (bytes 0-3) and the history entry layout and byte
-  order in `parseHistory()`
-- `STATION_CODES`, which must match `felicaCode` in
-  `public/js/mrt-fare.js`
+- Polling `0x00` under system code `0x8008`, then wildcard `0xFFFF`.
+- Service code `0x220F` (transaction history), read with Read Without
+  Encryption `0x06`, up to 20 blocks of 16 bytes (`Block 0` = newest tap).
+- Block bytes: `0-1` terminal/event type, `2-3` subtype, `4-5` packed date
+  (7 bits year since 2000, 4 bits month, 5 bits day), `6` entry station code
+  (`0x01` = Uttara North ... `0x10` = Motijheel), `7` exit station code
+  (`0x00` = mid-journey), `10-12` balance in Taka (3 bytes little-endian),
+  `13-15` sequence counter (3 bytes little-endian).
+- The fare or top-up amount is the balance difference against the older block.
+- Station codes live in `STATION_IDS` and must stay in step with
+  `MRT_STATIONS` in `public/js/mrt-fare.js`.
 
 Reading does not write to the card. It only sends Polling and Read Without
 Encryption.
