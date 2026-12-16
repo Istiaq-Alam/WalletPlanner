@@ -14,27 +14,28 @@ export const MRT_PASS_DISCOUNT = 0.1;
 export const MRT_MAX_SAVED_ROUTES = 3;
 
 /**
- * Stations North -> South. `felicaCode` is the logical station code the native
- * FeliCa bridge decodes from tap history blocks; keep it in step with the
- * station table in android-bridge/MrtFelicaBridge.kt.
+ * Stations North -> South. `felicaCode` is the station code stored in FeliCa
+ * tap history blocks on MRT Pass / Rapid Pass cards (10 Motijheel, 20
+ * Secretariat ... 90 Uttara North); keep it in step with the station table
+ * in ../androidapp/android/app/src/main/kotlin/dev/pages/walletplanner/MrtFelicaReader.kt.
  */
 export const MRT_STATIONS = [
-  { id: 'uttara_north', code: 'UN', en: 'Uttara North', bn: 'উত্তরা উত্তর', felicaCode: 0x1001 },
-  { id: 'uttara_center', code: 'UC', en: 'Uttara Center', bn: 'উত্তরা সেন্টার', felicaCode: 0x1002 },
-  { id: 'uttara_south', code: 'US', en: 'Uttara South', bn: 'উত্তরা দক্ষিণ', felicaCode: 0x1003 },
-  { id: 'pallabi', code: 'PB', en: 'Pallabi', bn: 'পল্লবী', felicaCode: 0x1004 },
-  { id: 'mirpur_11', code: 'M11', en: 'Mirpur 11', bn: 'মিরপুর ১১', felicaCode: 0x1005 },
-  { id: 'mirpur_10', code: 'M10', en: 'Mirpur 10', bn: 'মিরপুর ১০', felicaCode: 0x1006 },
-  { id: 'kazipara', code: 'KP', en: 'Kazipara', bn: 'কাজীপাড়া', felicaCode: 0x1007 },
-  { id: 'shewrapara', code: 'SW', en: 'Shewrapara', bn: 'শেওড়াপাড়া', felicaCode: 0x1008 },
-  { id: 'agargaon', code: 'AG', en: 'Agargaon', bn: 'আগারগাঁও', felicaCode: 0x1009 },
-  { id: 'bijoy_sarani', code: 'BS', en: 'Bijoy Sarani', bn: 'বিজয় সরণি', felicaCode: 0x100A },
-  { id: 'farmgate', code: 'FG', en: 'Farmgate', bn: 'ফার্মগেট', felicaCode: 0x100B },
-  { id: 'karwan_bazar', code: 'KB', en: 'Karwan Bazar', bn: 'কারওয়ান বাজার', felicaCode: 0x100C },
-  { id: 'shahbagh', code: 'SB', en: 'Shahbagh', bn: 'শাহবাগ', felicaCode: 0x100D },
-  { id: 'dhaka_university', code: 'DU', en: 'Dhaka University', bn: 'ঢাকা বিশ্ববিদ্যালয়', felicaCode: 0x100E },
-  { id: 'secretariat', code: 'BD', en: 'Secretariat', bn: 'বাংলাদেশ সচিবালয়', felicaCode: 0x100F },
-  { id: 'motijheel', code: 'MJ', en: 'Motijheel', bn: 'মতিঝিল', felicaCode: 0x1010 },
+  { id: 'uttara_north', code: 'UN', en: 'Uttara North', bn: 'উত্তরা উত্তর', felicaCode: 90 },
+  { id: 'uttara_center', code: 'UC', en: 'Uttara Center', bn: 'উত্তরা সেন্টার', felicaCode: 85 },
+  { id: 'uttara_south', code: 'US', en: 'Uttara South', bn: 'উত্তরা দক্ষিণ', felicaCode: 80 },
+  { id: 'pallabi', code: 'PB', en: 'Pallabi', bn: 'পল্লবী', felicaCode: 75 },
+  { id: 'mirpur_11', code: 'M11', en: 'Mirpur 11', bn: 'মিরপুর ১১', felicaCode: 70 },
+  { id: 'mirpur_10', code: 'M10', en: 'Mirpur 10', bn: 'মিরপুর ১০', felicaCode: 65 },
+  { id: 'kazipara', code: 'KP', en: 'Kazipara', bn: 'কাজীপাড়া', felicaCode: 60 },
+  { id: 'shewrapara', code: 'SW', en: 'Shewrapara', bn: 'শেওড়াপাড়া', felicaCode: 55 },
+  { id: 'agargaon', code: 'AG', en: 'Agargaon', bn: 'আগারগাঁও', felicaCode: 50 },
+  { id: 'bijoy_sarani', code: 'BS', en: 'Bijoy Sarani', bn: 'বিজয় সরণি', felicaCode: 45 },
+  { id: 'farmgate', code: 'FG', en: 'Farmgate', bn: 'ফার্মগেট', felicaCode: 40 },
+  { id: 'karwan_bazar', code: 'KB', en: 'Karwan Bazar', bn: 'কারওয়ান বাজার', felicaCode: 35 },
+  { id: 'shahbagh', code: 'SB', en: 'Shahbagh', bn: 'শাহবাগ', felicaCode: 30 },
+  { id: 'dhaka_university', code: 'DU', en: 'Dhaka University', bn: 'ঢাকা বিশ্ববিদ্যালয়', felicaCode: 25 },
+  { id: 'secretariat', code: 'BD', en: 'Secretariat', bn: 'বাংলাদেশ সচিবালয়', felicaCode: 20 },
+  { id: 'motijheel', code: 'MJ', en: 'Motijheel', bn: 'মতিঝিল', felicaCode: 10 },
 ];
 
 /** Undiscounted base fare in whole BDT, in MRT_STATIONS order (symmetric). */
@@ -64,13 +65,16 @@ export function getMrtStation(id) {
 
 /** Station record for a FeliCa station code from the native bridge, or null. */
 export function getMrtStationByFelicaCode(code) {
-  const numeric = typeof code === 'string' ? parseInt(code, 16) : Number(code);
+  const text = typeof code === 'string' ? code.trim() : code;
+  const numeric = typeof text === 'string'
+    ? (/^0x/i.test(text) ? parseInt(text, 16) : parseInt(text, 10))
+    : Number(text);
   if (!Number.isFinite(numeric)) return null;
-  // Cards use single-byte codes 0x01..0x10 in station order (0x01 = Uttara
-  // North). The legacy 0x1001..0x1010 codes in MRT_STATIONS still resolve.
-  if (numeric >= 1 && numeric <= MRT_STATIONS.length) return MRT_STATIONS[numeric - 1] || null;
   return MRT_STATIONS.find((station) => station.felicaCode === numeric) || null;
 }
+
+/** Alias used by the native scan contract: FeliCa station code -> station. */
+export const stationByCode = getMrtStationByFelicaCode;
 
 /** Station name in the current language, falling back to English. */
 export function stationName(station, language = 'en') {

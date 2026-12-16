@@ -259,7 +259,7 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     // An entry with no exit yet has no fare and is not a ledger row.
     if (trip.midJourney) continue;
     // IDm + card sequence is unique: a repeat scan never duplicates a row.
-    const ref = `mrt:${idm}:${trip.txSeq}`;
+    const ref = `mrt:${idm}:${trip.uid || trip.txSeq}`;
     if (knownRefs.has(ref)) { skipped += 1; continue; }
     knownRefs.add(ref);
     const isTopup = trip.type === 'topup';

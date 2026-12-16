@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and fill in your upload key.
+# Never commit key.properties or the keystore file.
+storePassword=your-store-password
+keyPassword=your-key-password
+keyAlias=walletplanner
+storeFile=/absolute/path/to/walletplanner-upload-key.jks

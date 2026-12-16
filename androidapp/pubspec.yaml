@@ -1,0 +1,58 @@
+name: walletplanner
+description: "WalletPlanner PWA shell with native Sony FeliCa MRT card scanning."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_inappwebview: ^6.1.5
+  connectivity_plus: ^6.1.0
+  url_launcher: ^6.3.1
+  path_provider: ^2.1.4
+  share_plus: ^10.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.1
+  flutter_native_splash: ^2.4.2
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+    - assets/splash/
+
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: true
+  remove_alpha_ios: true
+  windows:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    icon_size: 256
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#078A6E"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  min_sdk_android: 24
+
+flutter_native_splash:
+  color: "#F6F8F7"
+  image: assets/splash/splash_logo.png
+  color_dark: "#0F1412"
+  image_dark: assets/splash/splash_logo.png
+  android: true
+  ios: true
+  android_12:
+    color: "#F6F8F7"
+    image: assets/splash/splash_logo.png
+    icon_background_color: "#F6F8F7"
+    color_dark: "#0F1412"
+    image_dark: assets/splash/splash_logo.png
+    icon_background_color_dark: "#0F1412"

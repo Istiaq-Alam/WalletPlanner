@@ -1274,7 +1274,9 @@
   grid-column: 2;
   grid-row: 1;
   position: relative;
-  aspect-ratio: 300 / 160;
+  /* Keep the chart compact on tablets and desktops instead of letting the
+     300:160 ratio make it hundreds of pixels tall. */
+  height: clamp(168px, 24vw, 240px);
   border-radius: var(--radius-sm);
 }
 
@@ -1285,12 +1287,11 @@
 }
 
 .spline-path {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition: stroke-dashoffset 1100ms var(--ease-out);
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
 }
 
-.spline-path.is-drawn { stroke-dashoffset: 0; }
+.spline-path.is-drawn { opacity: 1; }
 
 .spline-area-fill {
   opacity: 0;

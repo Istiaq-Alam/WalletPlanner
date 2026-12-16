@@ -6,13 +6,15 @@
 import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
-import { toast, isAccountActive, presenceDot } from './ui.js';
+import { toast, isAccountActive, presenceDot, fmtWalletMoney, walletCurrency } from './ui.js';
 import { startMotion } from './motion.js';
 import { startGestures } from './gestures.js';
 import { applyTheme } from './views/settings.js';
 import { openEntrySheet } from './views/entry-sheet.js';
 import { openAccountSheet } from './views/auth.js';
-import { t, applyTranslations } from './i18n.js';
+import { t, applyTranslations, localizeDigits } from './i18n.js';
+import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
+import { applyMrtScanResult } from './mrt.js';
 
 /**
  * Make the app feel like an installed mobile app: no pinch or double-tap zoom,
@@ -116,6 +118,19 @@ async function boot() {
   }
 
   window.addEventListener('wp:changed', () => refresh());
+  // A card tapped while the app is open (ambient Flutter NFC listener) syncs
+  // the Metro Card in place, without opening the scan sheet.
+  initPassiveMrtScanListener(async (scan) => {
+    const result = await applyMrtScanResult(scan);
+    const message = result.balanceKnown === false
+      ? t('mrt.scanIdOnly', { imported: localizeDigits(result.imported) })
+      : t('mrt.scanSaved', {
+          balance: fmtWalletMoney(result.balance, walletCurrency(result.wallet)),
+          imported: localizeDigits(result.imported),
+        });
+    toast(message);
+    window.dispatchEvent(new Event('wp:changed'));
+  });
   // A finished pull means other devices wrote rows: redraw what is on screen.
   window.addEventListener('wp:synced', () => refresh());
   window.addEventListener('wp:sync', paintSyncState);

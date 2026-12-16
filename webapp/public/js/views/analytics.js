@@ -180,7 +180,7 @@ function paintChart(root) {
             </linearGradient>
           </defs>
           <path class="spline-area-fill" d="${area}" fill="url(#spline-fill-${series})" />
-          <path class="spline-path" d="${line}" pathLength="1" fill="none" stroke="${tone.stroke}" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+          <path class="spline-path" d="${line}" fill="none" stroke="${tone.stroke}" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke" />
         </svg>
         <div class="spline-cursor" hidden></div>
         <div class="spline-dot" hidden style="border-color:${tone.stroke}"></div>

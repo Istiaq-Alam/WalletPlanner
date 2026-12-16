@@ -1,16 +1,13 @@
 /**
  * Metro card reader bridge.
  *
- * Two readers are supported:
- * - The Android wrapper (`window.WalletPlannerNFC`) reads the FeliCa purse and
- *   trip history through the native reader.
- * - Chrome on Android can use Web NFC (`NDEFReader`). It reads the card ID and
- *   any NDEF payload, but it cannot read the FeliCa purse, so the balance is
- *   set by hand after the card is added.
+ * The Flutter Android shell (`window.WalletPlannerNFC`, see androidapp/) reads
+ * the FeliCa purse and trip history through the native reader. Chrome Web NFC
+ * (`NDEFReader`) is NDEF-only and cannot read Rapid Pass / MRT Pass (FeliCa)
+ * cards, so browsers stay in manual mode until the Android app is installed.
  *
- * Browsers without either reader keep working through manual setup; this
- * module turns raw reader output into the shape the MRT engine expects and
- * reports every failure with a localized error code the UI can show.
+ * This module turns raw reader output into the shape the MRT engine expects
+ * and reports every failure with a localized error code the UI can show.
  */
 
 import { t } from './i18n.js';
@@ -30,6 +27,20 @@ export function getMrtNfcStatus() {
   const api = typeof window !== 'undefined' ? window.WalletPlannerNFC : null;
   const native = Boolean(api && (typeof api.scanCard === 'function' || typeof api.scanCardAsync === 'function'));
   if (native) {
+    let status = null;
+    try {
+      if (typeof api.getStatus === 'function') status = api.getStatus();
+    } catch {
+      status = null;
+    }
+    if (status && typeof status === 'object' && typeof status.supported === 'boolean') {
+      const supported = status.supported;
+      return {
+        supported,
+        enabled: supported && status.enabled !== false,
+        mode: supported ? 'native_felica' : 'manual_only',
+      };
+    }
     let enabled = false;
     try {
       enabled = typeof api.isEnabled === 'function' ? Boolean(api.isEnabled()) : true;
@@ -38,7 +49,9 @@ export function getMrtNfcStatus() {
     }
     return { supported: true, enabled, mode: 'native_felica' };
   }
-  if (hasWebNfc()) return { supported: true, enabled: true, mode: 'web_nfc' };
+  // Web NFC is NDEF-only, so Chrome cannot read Rapid Pass / MRT Pass (FeliCa)
+  // cards. Do not offer a scan in the browser; use manual entry until the
+  // Android app (native FeliCa bridge) is installed.
   return { supported: false, enabled: false, mode: 'manual_only' };
 }
 
@@ -95,49 +108,57 @@ function leInt(bytes, offset, length) {
 }
 
 /**
- * Packed date in bytes 4-5: big-endian 16-bit field with 7 bits of year
- * since 2000, 4 bits month and 5 bits day. Time of day is not in the field.
+ * Packed date/time in bytes 4-6 (big-endian 24-bit): hour bits 3-7,
+ * day bits 8-12, month bits 13-16, year (since 2000) bits 17-21.
  */
-function decodePackedDate(hi, lo, order) {
-  const packed = ((hi & 0xFF) << 8) | (lo & 0xFF);
-  const year = 2000 + ((packed >> 9) & 0x7F);
-  const month = (packed >> 5) & 0x0F;
-  const day = packed & 0x1F;
-  if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-    return new Date(year, month - 1, day).getTime();
-  }
-  return Date.now() - order * 60000;
+function decodePackedTimestamp(bytes) {
+  const packed = ((bytes[4] & 0xFF) << 16) | ((bytes[5] & 0xFF) << 8) | (bytes[6] & 0xFF);
+  const hour = (packed >>> 3) & 0x1F;
+  const day = (packed >>> 8) & 0x1F;
+  const month = (packed >>> 13) & 0x0F;
+  const year = 2000 + ((packed >>> 17) & 0x1F);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const timestamp = new Date(year, month - 1, day, hour % 24, 0, 0).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 /**
  * Decode raw 16-byte FeliCa history blocks (Block 0 = newest tap):
- * bytes 0-1 event type, 2-3 subtype, 4-5 date, 6 entry station, 7 exit
- * station (0 = mid-journey), 10-12 balance Taka (LE), 13-15 sequence (LE).
- * The fare or top-up amount is the balance difference to the older block.
+ * bytes 0-3 header, bytes 4-6 packed date/time, byte 8 entry station code,
+ * byte 10 exit station code, bytes 11-13 balance in Taka (LE). Empty blocks
+ * are all 0x00 or all 0xFF. The fare or top-up amount is the balance
+ * difference to the older block. `txSeq` is positional (newest = highest)
+ * while `uid` stays the same for a tap across scans.
  */
 export function decodeFelicaBlocks(rawBlocks) {
+  const list = Array.isArray(rawBlocks) ? rawBlocks : [];
   const taps = [];
-  (Array.isArray(rawBlocks) ? rawBlocks : []).forEach((value) => {
+  list.forEach((value, blockIndex) => {
     const bytes = hexBytes(value);
     if (bytes.length < 16) return;
-    const txSeq = leInt(bytes, 13, 3);
-    if (!txSeq) return;
+    if (bytes.every((byte) => byte === 0x00) || bytes.every((byte) => byte === 0xFF)) return;
+    const timestamp = decodePackedTimestamp(bytes);
+    if (timestamp == null || timestamp < Date.UTC(2020, 0, 1)) return;
+    const packed = ((bytes[4] & 0xFF) << 16) | ((bytes[5] & 0xFF) << 8) | (bytes[6] & 0xFF);
     taps.push({
-      txSeq,
-      entry: bytes[6],
-      exit: bytes[7],
-      balance: leInt(bytes, 10, 3),
-      timestamp: decodePackedDate(bytes[4], bytes[5], taps.length),
+      txSeq: Math.max(1, list.length - blockIndex),
+      uid: `${packed.toString(16).toUpperCase()}-${leInt(bytes, 11, 3)}-${bytes[8]}-${bytes[10]}`,
+      entry: bytes[8],
+      exit: bytes[10],
+      balance: leInt(bytes, 11, 3),
+      timestamp,
     });
   });
   if (!taps.length) return { balanceBdt: null, trips: [], inTransit: null };
   const trips = taps.map((tap, index) => {
     const older = taps[index + 1];
     const delta = older ? tap.balance - older.balance : 0;
-    const isTopup = delta > 0;
+    const isBalanceUpdate = tap.entry === 0 && tap.exit === 0;
+    const isTopup = delta > 0 || (isBalanceUpdate && delta >= 0);
     const midJourney = !isTopup && tap.exit === 0 && tap.entry !== 0;
     return {
       txSeq: tap.txSeq,
+      uid: tap.uid,
       type: isTopup ? 'topup' : 'ride',
       fromStationId: isTopup ? null : stationFromTrip(null, tap.entry),
       fromStationCode: isTopup ? null : tap.entry,
@@ -151,7 +172,8 @@ export function decodeFelicaBlocks(rawBlocks) {
   });
   const latest = taps[0];
   const latestDelta = taps.length > 1 ? taps[0].balance - taps[1].balance : 0;
-  const inTransit = latestDelta <= 0 && latest.exit === 0 && latest.entry !== 0
+  const latestTopup = latestDelta > 0 || (latest.entry === 0 && latest.exit === 0 && latestDelta >= 0);
+  const inTransit = !latestTopup && latest.exit === 0 && latest.entry !== 0
     ? { fromStationId: stationFromTrip(null, latest.entry), fromStationCode: latest.entry, txSeq: latest.txSeq }
     : null;
   return { balanceBdt: latest.balance, trips, inTransit };
@@ -195,6 +217,7 @@ export function normalizeMrtScan(raw) {
       const midJourney = !isTopup && (Boolean(trip.midJourney) || (trip.toStationId == null && Number(rawTo) === 0));
       return {
         txSeq,
+        uid: String(trip.uid || `${txSeq}`),
         type: isTopup ? 'topup' : 'ride',
         fromStationId,
         toStationId: midJourney ? null : toStationId,
@@ -399,4 +422,24 @@ export async function scanMrtCard({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Listen for ambient taps sent by the Flutter shell when a card touches the
+ * phone while the app is open (`wp:nfc-card-scanned`). Returns an unsubscribe
+ * function so a screen can stop listening when it closes.
+ */
+export function initPassiveMrtScanListener(onScanned) {
+  if (typeof window === 'undefined' || typeof onScanned !== 'function') return () => {};
+  const handler = (event) => {
+    let scan = null;
+    try {
+      scan = normalizeMrtScan(event?.detail);
+    } catch {
+      return;
+    }
+    Promise.resolve(onScanned(scan)).catch(() => {});
+  };
+  window.addEventListener('wp:nfc-card-scanned', handler);
+  return () => window.removeEventListener('wp:nfc-card-scanned', handler);
 }

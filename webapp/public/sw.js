@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.5.1';
+const VERSION = 'wallet-planner-v1.6.2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -20,8 +20,11 @@ const SHELL = [
   '/css/app.css',
   '/css/skins.css',
   '/css/splash.css',
+  '/js/boot.js',
   '/js/app.js',
   '/js/splash.js',
+  '/js/version.js',
+  '/js/google-photo.js',
   '/js/motion.js',
   '/js/gestures.js',
   '/js/animate.js',
@@ -65,7 +68,11 @@ const SHELL = [
   '/img/developer.jpg',
   '/img/goal-icon.png',
   '/img/metro-card.webp',
+  '/img/metro.svg',
   '/screenshots/home.png',
+  '/screenshots/activity.png',
+  '/screenshots/auth.png',
+  '/screenshots/home-wide.png',
   '/screenshots/budgets.png',
   '/screenshots/insights.png',
   '/screenshots/entry.png',
@@ -74,6 +81,9 @@ const SHELL = [
   '/img/themes/brutalism-phone.jpg',
   '/img/themes/liquidglass-phone.jpg',
   '/img/themes/vertexone-phone.jpg',
+  '/img/themes/brutalism-1600.jpg',
+  '/img/themes/liquidglass-1600.jpg',
+  '/img/themes/vertexone-1600.jpg',
 ];
 
 // Cache each file on its own. `cache.addAll` fails as a whole when one file
