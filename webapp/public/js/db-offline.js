@@ -44,7 +44,7 @@ export const DEFAULT_CATEGORIES = [
   ['cat_health', 'Health', 'expense', 'heart', '#b23a48'],
   ['cat_shopping', 'Shopping', 'expense', 'bag', '#b35c44'],
   ['cat_savings', 'Savings', 'expense', 'piggy', '#0f6f5c'],
-  ['cat_mrt_recharge', 'MRT Recharge', 'expense', 'bus', '#0f766e'],
+  ['cat_mrt_recharge', 'MRT Recharge', 'expense', 'train', '#0f766e'],
 ];
 
 /** Wallet template. The real row id is `wal_<user_id>_cash`. */

@@ -447,6 +447,9 @@ export function walletTypeLabel(type) {
 }
 
 export function icon(name, size = 20) {
+  if (name === 'train') {
+    return `<i class="fa-graphite fa-thin fa-train" aria-hidden="true" style="font-size:${size}px"></i>`;
+  }
   const path = ICON_PATHS[name] || ICON_PATHS.tag;
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor"
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;

@@ -8,7 +8,7 @@
 import {
   getAll, putRow, softDeleteRow, saveLocalFile, getLocalFile, getSettings,
 } from '../db-offline.js';
-import { syncMrtCard } from '../mrt.js';
+import { syncMrtCard, categoryIconKey } from '../mrt.js';
 import { walletBalances } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
@@ -53,7 +53,7 @@ function categoryChips(categories, activeId) {
   return categories.map((category) => `
     <button class="chip" type="button" data-category="${escapeHtml(category.id)}"
       aria-pressed="${category.id === activeId}">
-      ${icon(category.icon_key, 16)}${escapeHtml(translateCategoryName(category))}
+      ${icon(categoryIconKey(category), 16)}${escapeHtml(translateCategoryName(category))}
     </button>`).join('');
 }
 

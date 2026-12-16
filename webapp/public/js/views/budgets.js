@@ -10,6 +10,7 @@ import {
 import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, dateLocale, translateCategoryName } from '../i18n.js';
 import { animateRings, animateMoneyIn, animateBars, staggerIn } from '../animate.js';
+import { categoryIconKey } from '../mrt.js';
 
 let month = currentMonth();
 
@@ -162,7 +163,7 @@ function categoryCard(category, row, monthSpent = 0) {
   return `
     <article class="card cat-card">
       <div class="cat-top">
-        <span class="tile" style="background:${color}">${icon(category.icon_key || 'tag', 22)}</span>
+        <span class="tile" style="background:${color}">${icon(categoryIconKey(category), 22)}</span>
         <div class="cat-main">
           <p class="cat-name">${escapeHtml(translateCategoryName(category))}</p>
           <p class="budget-values tnum">${row ? escapeHtml(t('budgets.capValue', { amount: fmtMoney(row.amount) })) : t('budgets.noCapSet')}</p>
@@ -269,7 +270,7 @@ function openCategorySheet({ row, categories = [], root }) {
       <div class="sheet-body">
         ${isEdit ? `
           <div class="field"><span class="label">${t('budgets.category')}</span>
-            <p class="cat-name cat-name-row">${icon(row.category.icon_key, 18)} ${escapeHtml(translateCategoryName(row.category))}</p>
+            <p class="cat-name cat-name-row">${icon(categoryIconKey(row.category), 18)} ${escapeHtml(translateCategoryName(row.category))}</p>
           </div>` : `
           <div class="field">
             <label class="label" for="c-category">${t('budgets.category')}</label>

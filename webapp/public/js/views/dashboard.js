@@ -16,7 +16,7 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode } from '../mrt.js';
+import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode, transactionIconKey } from '../mrt.js';
 import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
@@ -794,10 +794,11 @@ function walletLines(data) {
 
 function transactionRow(tx, categories, walletById) {
   const category = categories.get(tx.category_id);
+  const wallet = walletById.get(tx.wallet_id);
   const color = category?.color_hex || '#7b857f';
   return `
     <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
-      <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
+      <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(transactionIconKey(tx, wallet, category), 20)}</span>
       <span class="tx-main">
         <span class="tx-title">${escapeHtml(tx.note || translateCategoryName(category) || t('dashboard.transaction'))}</span>
         <span class="tx-meta">${escapeHtml(fmtDate(tx.transaction_at))}</span>

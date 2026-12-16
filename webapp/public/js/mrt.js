@@ -69,6 +69,18 @@ export function isMetroWallet(wallet) {
   return String(wallet.currency || '').toUpperCase() === LEGACY_MRT_CURRENCY;
 }
 
+/** Category icon for a category row; MRT Recharge always uses the train icon. */
+export function categoryIconKey(category) {
+  if (category?.id === MRT_RECHARGE_CATEGORY) return 'train';
+  return category?.icon_key || 'tag';
+}
+
+/** Transaction icon: all Metro card rows and MRT Recharge use the train icon. */
+export function transactionIconKey(tx, wallet = null, category = null) {
+  if (tx?.category_id === MRT_RECHARGE_CATEGORY || isMetroWallet(wallet)) return 'train';
+  return categoryIconKey(category);
+}
+
 /**
  * Reading mode stored on a Metro Card wallet: 'nfc' or 'manual'. Returns ''
  * when the user has not chosen one yet.

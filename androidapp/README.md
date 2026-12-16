@@ -87,7 +87,7 @@ The IPA file goes to `androidapp/build/ios/ipa/`. Upload it to App Store Connect
 
 Notes
 
-- The `ios/Podfile` is missing in the repo right now. The iOS plugins need CocoaPods. If `pod install` says there is no Podfile, tell me and I will add one.
+- `ios/Podfile` is included for the iOS plugins and uses a minimum iOS version of 13.0.
 - The iOS app loads `https://walletplanner.pages.dev/`. Deploy the web changes first.
 - Native MRT FeliCa card scan is Android-only. On iOS, the app uses manual mode.
 - Camera permission text is already in `Info.plist`. The iOS target is 13.0.

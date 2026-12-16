@@ -7,6 +7,7 @@ import {
   escapeHtml, fmtMoney, fmtDate, fmtDayLabel, icon, openSheet, closeSheet, toast, sumBy,
 } from '../ui.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
+import { transactionIconKey } from '../mrt.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 
 const state = {
@@ -152,7 +153,7 @@ export async function render(root) {
     const meta = [tx.note ? categoryName : null, wallet ? translateWalletName(wallet) : null].filter(Boolean).join(' · ');
     return `
       <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
-        <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(category?.icon_key || 'tag', 20)}</span>
+        <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(transactionIconKey(tx, wallet, category), 20)}</span>
         <span class="tx-main">
           <span class="tx-title">${escapeHtml(tx.note || categoryName)}</span>
           <span class="tx-meta">${escapeHtml(meta)}${tx.receipt_key ? `${meta ? ' · ' : ''}${icon('receipt', 12)}` : ''}</span>

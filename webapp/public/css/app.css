@@ -501,6 +501,20 @@
 .tile-sm { width: 38px; height: 38px; border-radius: 12px; }
 .tile-lg { width: 52px; height: 52px; border-radius: 17px; }
 
+/* Metro transaction icon. Markup uses the fa-graphite fa-thin fa-train classes;
+   the mask keeps the thin train glyph working offline without Font Awesome. */
+.fa-graphite.fa-thin.fa-train {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
+  font-style: normal;
+  line-height: 1;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3.5' width='14' height='12.5' rx='3'/%3E%3Cpath d='M5 10.5h14'/%3E%3Cpath d='M9 3.5v7'/%3E%3Cpath d='M15 3.5v7'/%3E%3Ccircle cx='9' cy='13.5' r='1'/%3E%3Ccircle cx='15' cy='13.5' r='1'/%3E%3Cpath d='M9 16.5l-2.5 4'/%3E%3Cpath d='M15 16.5l2.5 4'/%3E%3Cpath d='M7 20.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3.5' width='14' height='12.5' rx='3'/%3E%3Cpath d='M5 10.5h14'/%3E%3Cpath d='M9 3.5v7'/%3E%3Cpath d='M15 3.5v7'/%3E%3Ccircle cx='9' cy='13.5' r='1'/%3E%3Ccircle cx='15' cy='13.5' r='1'/%3E%3Cpath d='M9 16.5l-2.5 4'/%3E%3Cpath d='M15 16.5l2.5 4'/%3E%3Cpath d='M7 20.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 .tile-teal { background: var(--tile-teal); }
 .tile-blue { background: var(--tile-blue); }
 .tile-orange { background: var(--tile-orange); }

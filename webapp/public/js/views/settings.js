@@ -23,7 +23,7 @@ import {
 import { APP_VERSION } from '../version.js';
 import { request, isOnline } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
-import { isMetroWallet, mrtCardType } from '../mrt.js';
+import { isMetroWallet, mrtCardType, categoryIconKey } from '../mrt.js';
 
 const ACCENTS = [
   { id: 'teal', color: '#0f6f5c' },
@@ -112,7 +112,7 @@ const THEME_COLORS = {
   vertexone: { light: '#F3F5F9', dark: '#0A1224' },
 };
 
-const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles', 'mobile', 'subscription', 'wifi', 'coffee', 'car', 'movie', 'music', 'shirt', 'fuel', 'plane', 'health', 'water', 'pets'];
+const ICON_CHOICES = ['tag', 'coin', 'briefcase', 'cutlery', 'basket', 'bolt', 'bus', 'train', 'book', 'gamepad', 'heart', 'bag', 'piggy', 'gift', 'wallet', 'home', 'flag', 'sparkles', 'mobile', 'subscription', 'wifi', 'coffee', 'car', 'movie', 'music', 'shirt', 'fuel', 'plane', 'health', 'water', 'pets'];
 const RECURRING_ICON_CHOICES = ['repeat', ...ICON_CHOICES];
 const COLORS = ['#0f6f5c', '#1c6fa8', '#1f7a5a', '#9a6a12', '#c2410c', '#a16207', '#b23a48', '#b35c44', '#7c5c2e', '#2f9e6e'];
 
@@ -270,7 +270,7 @@ export async function render(root) {
     <div class="list-card">
       ${data.categories.map((category) => `
         <button class="setting-row" type="button" data-category="${escapeHtml(category.id)}">
-          <span class="setting-icon" style="background:${escapeHtml(category.color_hex)};color:#fff">${icon(category.icon_key, 20)}</span>
+          <span class="setting-icon" style="background:${escapeHtml(category.color_hex)};color:#fff">${icon(categoryIconKey(category), 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(translateCategoryName(category))}</span>
             <span class="setting-sub">${category.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense')}${category.is_default ? escapeHtml(t('settings.builtInTag')) : ''}</span>
@@ -813,7 +813,7 @@ function openCategorySheet(category, root) {
         </div>
         <div class="field"><span class="label">${t('settings.iconLabel')}</span>
           <div class="chips" id="cat-icons">
-            ${ICON_CHOICES.map((key) => `<button class="chip" type="button" data-icon="${key}" aria-pressed="${(category?.icon_key || 'tag') === key}" aria-label="${key}">${icon(key, 18)}</button>`).join('')}
+            ${ICON_CHOICES.map((key) => `<button class="chip" type="button" data-icon="${key}" aria-pressed="${categoryIconKey(category) === key}" aria-label="${key}">${icon(key, 18)}</button>`).join('')}
           </div>
         </div>
         <div class="sheet-actions">
@@ -824,7 +824,7 @@ function openCategorySheet(category, root) {
     mount: (sheet, close) => {
       let type = category?.type || 'expense';
       let color = category?.color_hex || COLORS[0];
-      let iconKey = category?.icon_key || 'tag';
+      let iconKey = categoryIconKey(category);
       sheet.querySelector('[data-act="close"]').addEventListener('click', close);
       sheet.querySelectorAll('[data-cat-type]').forEach((button) => {
         button.addEventListener('click', () => {
