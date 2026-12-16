@@ -194,12 +194,13 @@ export async function migrateLegacyMrtWallets() {
  * The wallet uses the base currency (BDT), and isMetroWallet() keeps it out
  * of the home total balance.
  */
-export async function createManualMrtWallet({ name = '', cardType = '', balanceMinor = 0, cardSerial = '', currency = 'BDT' } = {}) {
+export async function createManualMrtWallet({ name = '', cardType = '', balanceMinor = 0, cardSerial = '', currency = '' } = {}) {
   const type = cleanCardType(cardType);
+  const cardCurrency = String(currency || getSettings().currency).trim().toUpperCase();
   return putRow('wallets', {
     name: String(name || '').trim() || MRT_DEFAULT_CARD_NAME,
     type: 'card',
-    currency: String(currency || 'BDT').trim().toUpperCase(),
+    currency: cardCurrency,
     opening_balance_minor: Math.max(0, Math.round(Number(balanceMinor) || 0)),
     details: JSON.stringify({ cardNumber: String(cardSerial || '').trim(), cardHolder: type, cardType: type, metroCard: true, mrtMode: 'manual' }),
     color_hex: MRT_CARD_COLOR,
@@ -212,7 +213,7 @@ export async function createManualMrtWallet({ name = '', cardType = '', balanceM
  * Trips land as normal ledger rows keyed by external_ref, so scanning the same
  * card again skips what is already here and the balance is corrected exactly.
  */
-export async function applyMrtScanResult(scanPayload, data = null, { cardType = '', currency = 'BDT' } = {}) {
+export async function applyMrtScanResult(scanPayload, data = null, { cardType = '', currency = '' } = {}) {
   const idm = String(scanPayload?.idm || '').trim().toUpperCase();
   if (!idm) {
     throw Object.assign(new Error('Scan result has no card id'), { code: 'invalid_scan' });
@@ -226,10 +227,11 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   const requestedType = String(cardType || '').trim() ? cleanCardType(cardType) : '';
   if (!wallet) {
     const type = requestedType || MRT_DEFAULT_CARD_TYPE;
+    const cardCurrency = String(currency || getSettings().currency).trim().toUpperCase();
     wallet = await putRow('wallets', {
       name: scanPayload.serial ? `${MRT_DEFAULT_CARD_NAME} ${scanPayload.serial}` : MRT_DEFAULT_CARD_NAME,
       type: 'card',
-      currency: String(currency || 'BDT').trim().toUpperCase(),
+      currency: cardCurrency,
       opening_balance_minor: 0,
       details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: type, cardType: type, metroCard: true, mrtMode: 'nfc' }),
       card_idm: idm,

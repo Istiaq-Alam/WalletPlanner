@@ -11,7 +11,6 @@ import { t, localizeDigits } from '../i18n.js';
 import {
   escapeHtml, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
   parseAmountToMinor, currencyInfo, currencySymbol, walletCurrency,
-  CURRENCIES, currencyName,
 } from '../ui.js';
 import { loadAll, walletBalances } from '../store.js';
 import {
@@ -71,8 +70,6 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
   const nfc = status.supported;
   let manualOpen = !nfc;
   let passType = PASS_TYPES[0];
-  // Metro cards start in BDT, like the wallet sheet defaults for a new card.
-  let cardCurrency = CURRENCIES.some((item) => item.code === 'BDT') ? 'BDT' : CURRENCIES[0].code;
 
   const typeField = () => `
     <div class="field">
@@ -87,12 +84,6 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
       <div class="field">
         <label class="label" for="mrt-name">${t('mrt.cardName')}</label>
         <input class="input" id="mrt-name" maxlength="40" autocomplete="off" placeholder="${escapeHtml(t('mrt.passDefaultName'))}" />
-      </div>
-      <div class="field">
-        <label class="label" for="mrt-currency">${t('settings.walletCurrency')}</label>
-        <select class="select" id="mrt-currency">
-          ${CURRENCIES.map((item) => `<option value="${escapeHtml(item.code)}" ${cardCurrency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
-        </select>
       </div>
       <div class="field">
         <label class="label" for="mrt-balance">${t('mrt.currentBalance')}</label>
@@ -135,8 +126,6 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
     mount: (sheet, close) => {
       sheet.querySelector('[data-act="close"]').addEventListener('click', close);
       const manual = sheet.querySelector('#mrt-manual');
-      const currencySelect = sheet.querySelector('#mrt-currency');
-      currencySelect?.addEventListener('change', () => { cardCurrency = currencySelect.value || 'BDT'; });
       const toggle = sheet.querySelector('[data-act="toggle-manual"]');
       toggle?.addEventListener('click', () => {
         manualOpen = !manualOpen;
@@ -159,7 +148,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
         try {
           const scan = await scanMrtCard();
           const data = await loadAll();
-          const result = await applyMrtScanResult(scan, data, { cardType: passType, currency: cardCurrency });
+          const result = await applyMrtScanResult(scan, data, { cardType: passType, currency: data.settings.currency });
           const message = result.balanceKnown === false
             ? t('mrt.scanIdOnly', { imported: localizeDigits(result.imported) })
             : t('mrt.scanSaved', { balance: fmtWalletMoney(result.balance, walletCurrency(result.wallet)), imported: result.imported });
@@ -194,12 +183,14 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
         errorBox.hidden = true;
         setBusy(saveButton, true);
         try {
+          const data = await loadAll();
+          const currency = data.settings.currency;
           await createManualMrtWallet({
             name: sheet.querySelector('#mrt-name').value.trim(),
             cardType: passType,
-            balanceMinor: parseAmountToMinor(rawBalance, cardCurrency),
+            balanceMinor: parseAmountToMinor(rawBalance, currency),
             cardSerial: sheet.querySelector('#mrt-serial').value.trim(),
-            currency: cardCurrency,
+            currency,
           });
           finish(onDone, t('mrt.cardAdded'));
         } catch (error) {

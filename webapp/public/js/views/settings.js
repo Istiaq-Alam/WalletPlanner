@@ -21,7 +21,7 @@ import {
   translateCategoryName, translateWalletName,
 } from '../i18n.js';
 import { APP_VERSION } from '../version.js';
-import { request } from '../api.js';
+import { request, isOnline } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { isMetroWallet, mrtCardType } from '../mrt.js';
 
@@ -1010,6 +1010,10 @@ function download(filename, content, type) {
 }
 
 async function exportJson() {
+  if (!isOnline()) {
+    toast(t('settings.exportNeedsInternet'), 'error');
+    return;
+  }
   const data = await exportAll();
   download(`wallet-planner-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
   toast(t('settings.backupDownloaded'));
@@ -1051,6 +1055,11 @@ function openExportSheet(data) {
       sheet.querySelectorAll('[data-format]').forEach((button) => {
         button.addEventListener('click', () => {
           const format = button.dataset.format;
+          if (!isOnline()) {
+            closeSheet();
+            toast(t('settings.exportNeedsInternet'), 'error');
+            return;
+          }
           closeSheet();
           if (format === 'csv') exportCsv(data);
           else if (format === 'xls') exportExcel(data);

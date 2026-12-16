@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walletplanner/widgets/offline_loading_screen.dart';
 import 'package:walletplanner/widgets/offline_screen.dart';
 
 void main() {
@@ -24,5 +25,16 @@ void main() {
 
     await tester.tap(find.text('Retry'));
     expect(retried, isTrue);
+  });
+
+  testWidgets('offline loading screen shows a circle loader', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: OfflineLoadingScreen()),
+      ),
+    );
+
+    expect(find.text('Offline mode is loading'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 }

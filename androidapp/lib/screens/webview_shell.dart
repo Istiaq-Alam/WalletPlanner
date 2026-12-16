@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mrt_nfc_service.dart';
 import '../widgets/animated_splash.dart';
+import '../widgets/offline_loading_screen.dart';
 import '../widgets/offline_screen.dart';
 
 /// Full-screen WebView host for the WalletPlanner PWA.
@@ -38,12 +39,14 @@ class _WebViewShellState extends State<WebViewShell> {
   bool _online = true;
   bool _showOffline = false;
   bool _showLoading = true;
+  bool _showOfflineLoading = false;
   bool _mainFrameFailed = false;
   bool _pageLoaded = false;
   bool _splashDone = false;
   int _splashKey = 0;
   bool _offlineScanning = false;
   Map<String, dynamic>? _offlineScan;
+  Timer? _offlineFallbackTimer;
 
   static const String _mobileChromeUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
@@ -64,7 +67,17 @@ class _WebViewShellState extends State<WebViewShell> {
       if (mounted) _online = !current.contains(ConnectivityResult.none);
       _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
         if (!mounted) return;
-        setState(() => _online = !results.contains(ConnectivityResult.none));
+        final online = !results.contains(ConnectivityResult.none);
+        final showOfflineLoader =
+            !online && _splashDone && !_pageLoaded && !_showOffline;
+        setState(() {
+          _online = online;
+          if (showOfflineLoader) {
+            _showLoading = false;
+            _showOfflineLoading = true;
+          }
+        });
+        if (showOfflineLoader) _startOfflineFallback();
       });
     } catch (_) {
       _online = true;
@@ -73,9 +86,24 @@ class _WebViewShellState extends State<WebViewShell> {
 
   @override
   void dispose() {
+    _offlineFallbackTimer?.cancel();
     _connectivitySub?.cancel();
     _passiveSub?.cancel();
     super.dispose();
+  }
+
+  bool _isOfflineError(WebResourceErrorType type) {
+    return type == WebResourceErrorType.HOST_LOOKUP ||
+        type == WebResourceErrorType.CANNOT_CONNECT_TO_HOST ||
+        type == WebResourceErrorType.TIMEOUT ||
+        type == WebResourceErrorType.IO ||
+        type == WebResourceErrorType.NETWORK_CONNECTION_LOST ||
+        type == WebResourceErrorType.NOT_CONNECTED_TO_INTERNET ||
+        type == WebResourceErrorType.CANNOT_LOAD_FROM_NETWORK ||
+        type == WebResourceErrorType.SERVER_UNREACHABLE ||
+        type == WebResourceErrorType.CONNECTION_ABORTED ||
+        type == WebResourceErrorType.RESET ||
+        type == WebResourceErrorType.UNKNOWN;
   }
 
   bool _isAllowedHost(WebUri? uri) {
@@ -266,14 +294,29 @@ class _WebViewShellState extends State<WebViewShell> {
     WebUri? url,
   ) async {
     if (!mounted) return;
-    // WebView calls onLoadStop after its own error page too. Keep the native
-    // offline card on screen when the main document failed.
-    if (_mainFrameFailed) return;
+    // WebView calls onLoadStop after its own error page too. When the main
+    // document failed, accept the load only if the app shell is present. This
+    // is the cached offline page served by the service worker.
+    if (_mainFrameFailed) {
+      var hasApp = false;
+      try {
+        final result = await controller.evaluateJavascript(
+          source: "Boolean(document.getElementById('app'))",
+        );
+        hasApp = result == true || result.toString() == 'true';
+      } catch (_) {
+        // Treat an unreadable page as an error page.
+      }
+      if (!hasApp) return;
+    }
+    _cancelOfflineFallback();
     setState(() {
+      _mainFrameFailed = false;
       _showOffline = false;
+      _showOfflineLoading = false;
       _pageLoaded = true;
+      if (_splashDone) _showLoading = false;
     });
-    _maybeHideSplash();
     if (Platform.isAndroid && _isAllowedHost(url)) {
       await MrtNfcService.setPassiveScan(true);
     }
@@ -282,14 +325,43 @@ class _WebViewShellState extends State<WebViewShell> {
   void _onSplashFinished() {
     if (!mounted) return;
     _splashDone = true;
-    _maybeHideSplash();
+    if (_pageLoaded) {
+      setState(() {
+        _showLoading = false;
+        _showOfflineLoading = false;
+      });
+      return;
+    }
+    if (_showOffline) {
+      setState(() => _showLoading = false);
+      return;
+    }
+    if (!_online) {
+      setState(() {
+        _showLoading = false;
+        _showOfflineLoading = true;
+      });
+      _startOfflineFallback();
+      return;
+    }
+    // Online and still loading: keep the splash until the page loads.
   }
 
-  void _maybeHideSplash() {
-    if (!mounted) return;
-    if (_pageLoaded && _splashDone && _showLoading) {
-      setState(() => _showLoading = false);
-    }
+  void _startOfflineFallback() {
+    _offlineFallbackTimer?.cancel();
+    _offlineFallbackTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted || _pageLoaded || _showOffline) return;
+      setState(() {
+        _showLoading = false;
+        _showOfflineLoading = false;
+        _showOffline = true;
+      });
+    });
+  }
+
+  void _cancelOfflineFallback() {
+    _offlineFallbackTimer?.cancel();
+    _offlineFallbackTimer = null;
   }
 
   void _onReceivedError(
@@ -300,12 +372,24 @@ class _WebViewShellState extends State<WebViewShell> {
     if (request.isForMainFrame != true) return;
     if (error.type == WebResourceErrorType.CANCELLED) return;
     if (!mounted) return;
+    final offline = !_online || _isOfflineError(error.type);
     setState(() {
       _mainFrameFailed = true;
-      _showOffline = true;
-      _showLoading = false;
       _pageLoaded = false;
+      if (offline) {
+        _online = false;
+        _showOffline = false;
+        if (_splashDone) {
+          _showLoading = false;
+          _showOfflineLoading = true;
+        }
+      } else {
+        _showOffline = true;
+        _showOfflineLoading = false;
+        if (_splashDone) _showLoading = false;
+      }
     });
+    if (offline) _startOfflineFallback();
   }
 
   Future<NavigationActionPolicy?> _onNavigationAction(
@@ -420,9 +504,11 @@ class _WebViewShellState extends State<WebViewShell> {
   }
 
   Future<void> _retryLoad() async {
+    _cancelOfflineFallback();
     setState(() {
       _mainFrameFailed = false;
       _showOffline = false;
+      _showOfflineLoading = false;
       _showLoading = true;
       _pageLoaded = false;
       _splashDone = false;
@@ -509,11 +595,6 @@ class _WebViewShellState extends State<WebViewShell> {
                   _controller = controller;
                   _registerNfcHandler(controller);
                 },
-                onLoadStart: (controller, url) {
-                  if (mounted && _mainFrameFailed) {
-                    setState(() => _mainFrameFailed = false);
-                  }
-                },
                 onLoadStop: _onLoadStop,
                 onReceivedError: _onReceivedError,
                 shouldOverrideUrlLoading: (controller, action) =>
@@ -553,7 +634,7 @@ class _WebViewShellState extends State<WebViewShell> {
                   duration: const Duration(milliseconds: 450),
                   switchInCurve: Curves.easeOut,
                   switchOutCurve: Curves.easeIn,
-                  child: _showLoading && !_showOffline
+                  child: _showLoading
                       ? AnimatedSplash(
                           key: ValueKey('splash-$_splashKey'),
                           onFinished: _onSplashFinished,
@@ -561,7 +642,19 @@ class _WebViewShellState extends State<WebViewShell> {
                       : const SizedBox.shrink(),
                 ),
               ),
-              if (_showOffline)
+              Positioned.fill(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: _showOfflineLoading
+                      ? const OfflineLoadingScreen(
+                          key: ValueKey('offline-loading'),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
+              if (_showOffline && !_showLoading)
                 Positioned.fill(
                   child: SafeArea(
                     child: OfflineScreen(
