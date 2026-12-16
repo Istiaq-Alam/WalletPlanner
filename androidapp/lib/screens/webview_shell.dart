@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mrt_nfc_service.dart';
+import '../widgets/animated_splash.dart';
 import '../widgets/offline_screen.dart';
 
 /// Full-screen WebView host for the WalletPlanner PWA.
@@ -38,6 +39,9 @@ class _WebViewShellState extends State<WebViewShell> {
   bool _showOffline = false;
   bool _showLoading = true;
   bool _mainFrameFailed = false;
+  bool _pageLoaded = false;
+  bool _splashDone = false;
+  int _splashKey = 0;
   bool _offlineScanning = false;
   Map<String, dynamic>? _offlineScan;
 
@@ -95,6 +99,11 @@ class _WebViewShellState extends State<WebViewShell> {
         '''
 (function () {
   if (window.location.host !== '${WebViewShell.allowedHost}') return;
+  // The Android app shows its own native splash, so skip the web splash.
+  try { sessionStorage.setItem('wp_splash', '1'); } catch (e) {}
+  try {
+    if (document.documentElement) document.documentElement.setAttribute('data-native-app', 'true');
+  } catch (e) {}
   if (window.WalletPlannerNFC) return;
 
   var NATIVE = ${android ? 'true' : 'false'};
@@ -260,14 +269,26 @@ class _WebViewShellState extends State<WebViewShell> {
     // WebView calls onLoadStop after its own error page too. Keep the native
     // offline card on screen when the main document failed.
     if (_mainFrameFailed) return;
-    if (_showOffline || _showLoading) {
-      setState(() {
-        _showOffline = false;
-        _showLoading = false;
-      });
-    }
+    setState(() {
+      _showOffline = false;
+      _pageLoaded = true;
+    });
+    _maybeHideSplash();
     if (Platform.isAndroid && _isAllowedHost(url)) {
       await MrtNfcService.setPassiveScan(true);
+    }
+  }
+
+  void _onSplashFinished() {
+    if (!mounted) return;
+    _splashDone = true;
+    _maybeHideSplash();
+  }
+
+  void _maybeHideSplash() {
+    if (!mounted) return;
+    if (_pageLoaded && _splashDone && _showLoading) {
+      setState(() => _showLoading = false);
     }
   }
 
@@ -283,6 +304,7 @@ class _WebViewShellState extends State<WebViewShell> {
       _mainFrameFailed = true;
       _showOffline = true;
       _showLoading = false;
+      _pageLoaded = false;
     });
   }
 
@@ -402,6 +424,9 @@ class _WebViewShellState extends State<WebViewShell> {
       _mainFrameFailed = false;
       _showOffline = false;
       _showLoading = true;
+      _pageLoaded = false;
+      _splashDone = false;
+      _splashKey++;
     });
     final controller = _controller;
     if (controller != null) {
@@ -523,21 +548,19 @@ class _WebViewShellState extends State<WebViewShell> {
                   );
                 },
               ),
-              if (_showLoading && !_showOffline)
-                const Positioned.fill(
-                  child: IgnorePointer(
-                    child: Center(
-                      child: SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Color(0xFF078A6E),
-                        ),
-                      ),
-                    ),
-                  ),
+              Positioned.fill(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: _showLoading && !_showOffline
+                      ? AnimatedSplash(
+                          key: ValueKey('splash-$_splashKey'),
+                          onFinished: _onSplashFinished,
+                        )
+                      : const SizedBox.shrink(),
                 ),
+              ),
               if (_showOffline)
                 Positioned.fill(
                   child: SafeArea(

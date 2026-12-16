@@ -150,6 +150,9 @@
 /* The splash plays once per session. Later page loads stay instant. */
 :root[data-splash='skip'] .splash { display: none; }
 
+/* The Android app draws its own native splash screen. */
+:root[data-native-app] .splash { display: none !important; }
+
 @keyframes splash-draw {
   to { stroke-dashoffset: 0; }
 }
