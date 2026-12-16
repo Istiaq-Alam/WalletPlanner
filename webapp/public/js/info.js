@@ -13,6 +13,10 @@
 // the coffee button opens a mail draft to the developer.
 const COFFEE_URL = '';
 
+// Android app download. The file is attached to the GitHub release v1.7.3.
+const ANDROID_APK_URL = 'https://github.com/Istiaq-Alam/WalletPlanner/releases/download/v1.7.3/WalletPlanner.Release.v1.7.3.apk';
+const ANDROID_APK_NAME = 'WalletPlanner.Release.v1.7.3.apk';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -297,22 +301,35 @@ const isStandalone = () =>
 const isIOS = () =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = () => /Android/i.test(navigator.userAgent) && !isIOS();
 
 function applyInstallCopy() {
   const labels = $$('[data-install-label]');
   for (const label of labels) {
-    label.textContent = installState === 'done' || installState === 'standalone'
-      ? t('Open app', 'অ্যাপ খুলুন')
-      : installState === 'installing'
-        ? t('Installing…', 'ইনস্টল হচ্ছে…')
-        : isIOS() && installState === 'idle'
-          ? t('Install app', 'ইনস্টল করুন')
-          : t('Install app', 'ইনস্টল করুন');
+    label.textContent = installState === 'downloading'
+      ? t('Downloading…', 'ডাউনলোড হচ্ছে…')
+      : isAndroid()
+        ? t('Download APK', 'APK ডাউনলোড')
+        : installState === 'done' || installState === 'standalone'
+          ? t('Open app', 'অ্যাপ খুলুন')
+          : installState === 'installing'
+            ? t('Installing…', 'ইনস্টল হচ্ছে…')
+            : t('Install app', 'ইনস্টল করুন');
   }
   const help = $('[data-install-help]');
-  if (help) help.hidden = !(installState === 'idle' || installState === 'done');
+  if (help) help.hidden = isAndroid() || !(installState === 'idle' || installState === 'done');
   if (!installNote) return;
-  if (installState === 'standalone') {
+  if (isAndroid()) {
+    installNote.textContent = installState === 'downloading'
+      ? t(
+        'Download started. Open the APK file on your phone to install it. Allow install if Android asks.',
+        'ডাউনলোড শুরু হয়েছে। ইন্সটল করতে ফোনে APK ফাইলটি খুলুন। Android জিজ্ঞেস করলে ইন্সটলের অনুমতি দিন।',
+      )
+      : t(
+        'Android app: press Download APK to get the GitHub release file. Open it to install on your phone.',
+        'Android অ্যাপ: GitHub রিলিজ ফাইল পেতে APK ডাউনলোড চাপুন। ফোনে ইন্সটল করতে ফাইলটি খুলুন।',
+      );
+  } else if (installState === 'standalone') {
     installNote.textContent = t(
       'Installed on this device. It opens full screen from your Home Screen.',
       'এই ডিভাইসে ইনস্টল করা আছে। হোম স্ক্রিন থেকে পুরো স্ক্রিনে খুলবে।',
@@ -393,7 +410,11 @@ async function runBrowserInstall() {
 }
 
 function startInstall() {
-  if (installState === 'installing') return;
+  if (installState === 'installing' || installState === 'downloading') return;
+  if (isAndroid()) {
+    runAndroidDownload();
+    return;
+  }
   if (installState === 'done' || installState === 'standalone' || isStandalone()) {
     location.href = '/';
     return;
@@ -408,6 +429,29 @@ function startInstall() {
   }
   // Firefox and other browsers without the prompt: show the QR instead.
   openSheet('#qr-sheet');
+}
+
+function runAndroidDownload() {
+  setInstallState('downloading');
+  const status = document.createElement('p');
+  status.className = 'status-line';
+  status.setAttribute('role', 'status');
+  status.textContent = t('Download started. Open the APK file to install.', 'ডাউনলোড শুরু হয়েছে। ইন্সটল করতে APK ফাইলটি খুলুন।');
+  $('.store-action')?.appendChild(status);
+
+  const link = document.createElement('a');
+  link.href = ANDROID_APK_URL;
+  link.download = ANDROID_APK_NAME;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => {
+    status.remove();
+    if (installState === 'downloading') setInstallState('idle');
+  }, 2600);
 }
 
 /* -------------------------------- sheets --------------------------------- */
@@ -508,6 +552,7 @@ function wire() {
     for (const link of $$('[data-coffee]')) link.setAttribute('href', COFFEE_URL);
   }
   $('[data-install-help]')?.addEventListener('click', () => {
+    if (isAndroid()) return;
     openSheet(isIOS() ? '#ios-sheet' : '#qr-sheet');
   });
 
