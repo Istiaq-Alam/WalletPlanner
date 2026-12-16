@@ -34,7 +34,7 @@ Cloudflare Pages, Functions, D1 and R2 on the back.
 - **Insights:** spending by category, cashflow over the month, and a month picker.
 - **Sync:** a delta sync between the browser and D1. Changes made offline wait in a queue and go up when the network returns.
 - **Accounts:** email and password, an emailed one-time code to activate, Google sign-in when configured, and account deletion with a code.
-- **Themes:** light, dark and auto, plus four full skins — Classic, Brutalism, Glass and Vertex.
+- **Themes:** light, dark and auto, plus three full skins — Classic, Glass and Vertex.
 - **Install:** the app installs to a phone home screen and runs as a standalone app.
 - **Export and import:** a JSON backup of all local records.
 
@@ -71,7 +71,7 @@ app open this page in a new window, so the phone browser shows it instead of the
 ```text
 WalletPlanner/
 ├── README.md
-├── LICENSE                 MIT
+├── LICENSE                 Proprietary (all rights reserved)
 ├── DESIGN.md               design system and visual rules
 ├── AGENTS.md, CLAUDE.md    notes for AI coding agents
 └── webapp/                 the deployable project
@@ -297,4 +297,4 @@ on in the system settings, the animation is skipped.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Proprietary. All rights reserved. No copying, redistribution or commercial resale without written permission. See [LICENSE](LICENSE).

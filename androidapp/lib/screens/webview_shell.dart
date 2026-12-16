@@ -97,23 +97,6 @@ class _WebViewShellState extends State<WebViewShell> {
   if (window.location.host !== '${WebViewShell.allowedHost}') return;
   if (window.WalletPlannerNFC) return;
 
-  // Flutter SafeArea already keeps the WebView clear of the status bar, notch
-  // and home indicator. Zero the page safe-area tokens so the web header does
-  // not add the same inset a second time.
-  function applySafeAreaFix() {
-    var root = document.documentElement;
-    if (!root) return false;
-    root.setAttribute('data-native-app', 'true');
-    root.style.setProperty('--safe-top', '0px', 'important');
-    root.style.setProperty('--safe-bottom', '0px', 'important');
-    root.style.setProperty('--safe-left', '0px', 'important');
-    root.style.setProperty('--safe-right', '0px', 'important');
-    return true;
-  }
-  if (!applySafeAreaFix()) {
-    document.addEventListener('readystatechange', applySafeAreaFix, { once: true });
-  }
-
   var NATIVE = ${android ? 'true' : 'false'};
   var status = { supported: NATIVE, enabled: NATIVE, platform: '${android ? 'android_felica' : 'manual'}' };
   var pendingResult = null;
@@ -466,8 +449,7 @@ class _WebViewShellState extends State<WebViewShell> {
         },
         child: Scaffold(
           backgroundColor: background,
-          body: SafeArea(
-          child: Stack(
+          body: Stack(
             children: [
               InAppWebView(
                 initialUrlRequest: URLRequest(url: WebUri(WebViewShell.appUrl)),
@@ -558,18 +540,19 @@ class _WebViewShellState extends State<WebViewShell> {
                 ),
               if (_showOffline)
                 Positioned.fill(
-                  child: OfflineScreen(
-                    online: _online,
-                    onRetry: _retryLoad,
-                    onScanCard: _scanOffline,
-                    scanning: _offlineScanning,
-                    scanResult: _offlineScan,
+                  child: SafeArea(
+                    child: OfflineScreen(
+                      online: _online,
+                      onRetry: _retryLoad,
+                      onScanCard: _scanOffline,
+                      scanning: _offlineScanning,
+                      scanResult: _offlineScan,
+                    ),
                   ),
                 ),
             ],
           ),
         ),
-      ),
       ),
     );
   }

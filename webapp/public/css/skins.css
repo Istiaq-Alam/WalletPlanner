@@ -50,6 +50,7 @@
 
 :root[data-skin='liquidglass'] {
   --skin-photo:
+    url('/img/themes/liquidglass-light-1600.jpg'),
     radial-gradient(120% 90% at 12% 8%, rgba(122, 206, 255, 0.92) 0%, rgba(122, 206, 255, 0) 58%),
     radial-gradient(100% 80% at 88% 18%, rgba(176, 132, 255, 0.86) 0%, rgba(176, 132, 255, 0) 60%),
     radial-gradient(115% 95% at 72% 100%, rgba(86, 166, 255, 0.92) 0%, rgba(86, 166, 255, 0) 62%),
@@ -118,6 +119,7 @@
 
 :root[data-skin='liquidglass'][data-theme='dark'] {
   --skin-photo:
+    url('/img/themes/liquidglass-dark-1600.jpg'),
     radial-gradient(120% 90% at 12% 8%, rgba(36, 120, 255, 0.72) 0%, rgba(36, 120, 255, 0) 58%),
     radial-gradient(100% 80% at 88% 18%, rgba(116, 74, 230, 0.68) 0%, rgba(116, 74, 230, 0) 60%),
     radial-gradient(115% 95% at 72% 100%, rgba(20, 100, 220, 0.74) 0%, rgba(20, 100, 220, 0) 62%),
@@ -171,6 +173,20 @@
   --topbar-bg: rgba(8, 18, 40, 0.32);
   --tabbar-bg: rgba(10, 22, 48, 0.34);
   --tabbar-solid: #0b1f38;
+}
+
+/* Portrait screens use the phone crop of the generated background. */
+@media (orientation: portrait) {
+  :root[data-skin='liquidglass'] {
+    --skin-photo:
+      url('/img/themes/liquidglass-light-phone.jpg'),
+      linear-gradient(135deg, #7cc6ff 0%, #b79bff 48%, #6bd4ff 100%);
+  }
+  :root[data-skin='liquidglass'][data-theme='dark'] {
+    --skin-photo:
+      url('/img/themes/liquidglass-dark-phone.jpg'),
+      linear-gradient(135deg, #04143f 0%, #1a1260 48%, #063062 100%);
+  }
 }
 
 /* Frosted panels. The fill stays very light and the backdrop does the work:

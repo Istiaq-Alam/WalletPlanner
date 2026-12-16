@@ -39,7 +39,7 @@ const ACCENTS = [
 /* Theme styles. Each one is a full re-skin from css/skins.css. */
 const SKINS = [
   { id: 'classic', thumb: 'linear-gradient(135deg, #00C698 0%, #078A6E 60%, #056B55 100%)' },
-  { id: 'liquidglass', thumb: 'linear-gradient(135deg, #7cc6ff 0%, #b79bff 48%, #6bd4ff 100%)' },
+  { id: 'liquidglass', thumb: 'url(/img/themes/liquidglass-light-phone.jpg)' },
   { id: 'vertexone', thumb: 'url(/img/themes/vertexone-phone.jpg)' },
 ];
 const SKIN_IDS = new Set(SKINS.map((skin) => skin.id));
