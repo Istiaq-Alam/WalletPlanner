@@ -109,12 +109,14 @@ async function runMetroScan(root, data, run) {
     const code = error?.code || '';
     if (code === 'cancelled' || code === 'canceled') return;
     if (code === 'felica_unsupported') {
-      // Web NFC cannot read a FeliCa card: stop tapping and ask by hand.
+      // Web NFC cannot read a FeliCa card: stop tapping, keep the card in
+      // manual mode and ask for the balance shown at the gate.
       setMetroScanUi(root, false);
-      toast(t(error.key), 'error');
       metroHoldUntil = 0;
+      const card = mrtCardWallets(data)[0] || null;
+      if (card) await setMrtCardMode(card, 'manual');
+      toast(t(error.key), 'error');
       if (metroSheetOpener) {
-        const card = mrtCardWallets(data)[0] || null;
         if (card) metroSheetOpener(() => openMrtReconcileSheet({ wallet: card, root, onDone: metroFinish }));
         else metroSheetOpener(() => openMrtSetupSheet({ root, onDone: metroFinish }));
       }

@@ -667,7 +667,7 @@ export default {
       nfcPermission: 'Allow NFC access for this site in Chrome, then try again.',
       nfcUnsupported: 'This phone cannot read the card. Use manual entry.',
       nfcReadFailed: 'Could not read the card. Try again.',
-      nfcFelicaUnsupported: 'This browser cannot read Rapid Pass or MRT Pass cards. Use the Android app, or enter the balance by hand.',
+      nfcFelicaUnsupported: 'This browser cannot read the card balance. Enter the balance by hand.',
       noCard: 'No Metro card selected.',
       notEnoughBalance: 'Not enough balance on the card.',
       noSourceWallet: 'Choose a wallet to pay from.',

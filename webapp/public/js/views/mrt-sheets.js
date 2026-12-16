@@ -120,7 +120,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
             <div class="mrt-radar" aria-hidden="true"><span></span><span></span><span></span>${icon('card', 20)}</div>
             <p class="mrt-scan-title">${t('mrt.scanTitle')}</p>
             <p class="mrt-scan-sub">${t('mrt.scanPrompt')}</p>
-            <button class="btn primary block" type="button" data-act="scan">${icon('repeat', 16)} ${t('mrt.scanButton')}</button>
+            <button class="btn primary block" type="button" data-act="scan">${icon('repeat', 16)} ${t('mrt.scanCardAction')}</button>
             <p class="mrt-scan-error" id="mrt-scan-error" role="alert" hidden></p>
           </div>
           <button class="btn ghost block mrt-manual-toggle" type="button" data-act="toggle-manual" aria-expanded="${manualOpen}">
