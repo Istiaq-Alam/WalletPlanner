@@ -249,17 +249,19 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   }
 
   // The card is the source of truth for its balance; shift the opening balance
-  // by the difference so walletBalances() shows exactly the card value.
+  // by the difference so walletBalances() shows exactly the card value. When
+  // the reader cannot see the balance (Web NFC), keep the current balance.
   const freshTransactions = liveRows(await getAll('transactions'));
   const computed = walletBalance(wallet, freshTransactions);
-  const target = Math.round(Math.max(0, Number(scanPayload.balanceBdt) || 0) * baseFactor());
+  const balanceKnown = scanPayload?.balanceBdt != null && Number.isFinite(Number(scanPayload.balanceBdt));
+  const target = balanceKnown ? Math.round(Math.max(0, Number(scanPayload.balanceBdt)) * baseFactor()) : computed;
   const delta = target - computed;
   wallet = await putRow('wallets', {
     ...wallet,
     opening_balance_minor: (Number(wallet.opening_balance_minor) || 0) + delta,
     last_nfc_sync_at: Date.now(),
   });
-  return { wallet, imported, skipped, created, balance: target };
+  return { wallet, imported, skipped, created, balance: target, balanceKnown };
 }
 
 /**

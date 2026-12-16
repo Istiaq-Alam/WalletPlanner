@@ -33,6 +33,9 @@ let metroOpen = false;
 let metroScanRun = 0;
 let metroScanTimer = null;
 let metroHoldUntil = 0;
+// Set by wire(): opens a sheet over the Metro card, and closes the card.
+let metroSheetOpener = null;
+let metroFinish = null;
 
 function stopMetroScan() {
   metroScanRun += 1;
@@ -77,6 +80,17 @@ async function runMetroScan(root, data, run) {
     if (run !== metroScanRun || !metroOpen) return;
     const result = await applyMrtScanResult(scan, data);
     if (run !== metroScanRun || !metroOpen) return;
+    if (result.balanceKnown === false) {
+      // Web NFC reads the card ID only. Ask for the balance shown at the gate.
+      toast(t('mrt.scanIdOnly', { imported: localizeDigits(result.imported) }));
+      metroHoldUntil = 0;
+      if (metroSheetOpener) {
+        metroSheetOpener(() => openMrtReconcileSheet({ wallet: result.wallet, root, onDone: metroFinish }));
+      } else {
+        render(root, { keepMetro: true });
+      }
+      return;
+    }
     toast(t('mrt.scanSaved', {
       balance: fmtWalletMoney(result.balance, walletCurrency(result.wallet)),
       imported: localizeDigits(result.imported),
@@ -334,6 +348,8 @@ function wire(root, data) {
         if (metroOpen && deck?.classList.contains('is-flipped')) armMetroScan(root, data);
       });
   };
+  metroSheetOpener = openMetroSheet;
+  metroFinish = done;
   root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMetroSheet(() => openMrtSetupSheet({ root, onDone: done })));
   root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMetroSheet(() => openMrtRideSheet({ wallet: mrtWallet, root, onDone: done })));
   root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMetroSheet(() => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: done })));
