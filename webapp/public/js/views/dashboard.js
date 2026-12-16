@@ -523,7 +523,7 @@ function metroCardHtml(wallet, balance) {
           ${(transitTag || lastSync) ? `<div class="metro-tags">${transitTag ? `<span class="metro-tag metro-tag-transit">${transitTag}</span>` : ''}${lastSync ? `<span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span>` : ''}</div>` : ''}
         </div>
         <div class="metro-actions">
-          <button class="metro-action" type="button" data-mrt-ride>${icon('bus', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>
+          <button class="metro-action" type="button" data-mrt-ride>${icon('train', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>
           <button class="metro-action" type="button" data-mrt-topup>${icon('plus', 16)}<span>${escapeHtml(t('mrt.topUp'))}</span></button>
           <button class="metro-action" type="button" data-mrt-sync>${icon(nfc ? 'card' : 'refresh', 16)}<span>${escapeHtml(t(nfc ? 'mrt.scanCardAction' : 'mrt.scanSync'))}</span></button>
         </div>
