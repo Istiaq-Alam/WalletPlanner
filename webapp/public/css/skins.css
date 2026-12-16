@@ -60,13 +60,13 @@
   --bg-sunken: #cfe2ff;
   /* Liquid glass is the blurred scene itself: keep the fill light so the
      gradient colours show through the heavy blur. */
-  --surface-card: rgba(255, 255, 255, 0.24);
-  --surface-elevated: rgba(255, 255, 255, 0.62);
-  --surface-muted: rgba(255, 255, 255, 0.22);
-  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(255, 255, 255, 0.22) 100%);
-  --glass-hero: linear-gradient(135deg, rgba(86, 164, 255, 0.50) 0%, rgba(130, 96, 240, 0.34) 52%, rgba(46, 132, 244, 0.48) 100%);
-  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.06));
-  --glass-control: rgba(255, 255, 255, 0.26);
+  --surface-card: rgba(255, 255, 255, 0.58);
+  --surface-elevated: rgba(255, 255, 255, 0.82);
+  --surface-muted: rgba(255, 255, 255, 0.42);
+  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.06) 38%, rgba(255, 255, 255, 0.18) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(24, 108, 236, 0.84) 0%, rgba(86, 52, 204, 0.80) 52%, rgba(16, 86, 196, 0.88) 100%);
+  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06));
+  --glass-control: rgba(255, 255, 255, 0.34);
   --glass-rim: rgba(255, 255, 255, 0.78);
 
   --accent-primary: #1a6fe0;
@@ -76,10 +76,10 @@
   --accent-weak: rgba(90, 168, 255, 0.18);
   --accent-contrast: #ffffff;
 
-  --text-primary: #0a2140;
-  --text-secondary: #315072;
-  --text-tertiary: #587594;
-  --text-inactive: #7d97b5;
+  --text-primary: #06182f;
+  --text-secondary: #1f3b5c;
+  --text-tertiary: #3f5f80;
+  --text-inactive: #5f7c9e;
 
   --border-subtle: rgba(255, 255, 255, 0.72);
   --border-strong: rgba(26, 111, 224, 0.34);
@@ -111,8 +111,8 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Manrope', sans-serif;
 
   --ring-track: rgba(255, 255, 255, 0.58);
-  --topbar-bg: rgba(255, 255, 255, 0.34);
-  --tabbar-bg: rgba(255, 255, 255, 0.34);
+  --topbar-bg: rgba(255, 255, 255, 0.58);
+  --tabbar-bg: rgba(255, 255, 255, 0.58);
   --tabbar-solid: #eef6ff;
 }
 
@@ -242,6 +242,11 @@
 :root[data-skin='liquidglass'] .hero::after {
   background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0) 62%);
 }
+
+/* Keep the hero text fully opaque so it stays readable on the glass. */
+:root[data-skin='liquidglass'] .hero-label,
+:root[data-skin='liquidglass'] .hero-note,
+:root[data-skin='liquidglass'] .hero-sub { opacity: 1; }
 
 :root[data-skin='liquidglass'] .month-pill,
 :root[data-skin='liquidglass'] .glass-btn,
