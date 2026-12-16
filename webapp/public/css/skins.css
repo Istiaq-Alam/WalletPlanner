@@ -287,9 +287,15 @@
 
   --bg-primary: #dff0f7;
   --bg-sunken: #cfe7f1;
-  --surface-card: rgba(255, 255, 255, 0.78);
-  --surface-elevated: rgba(250, 254, 255, 0.92);
-  --surface-muted: rgba(255, 255, 255, 0.64);
+  /* Real liquid glass is mostly the blurred scene behind it: keep the fill
+     light so the photo and its colour still show through the blur. */
+  --surface-card: rgba(255, 255, 255, 0.34);
+  --surface-elevated: rgba(250, 254, 255, 0.72);
+  --surface-muted: rgba(255, 255, 255, 0.30);
+  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0.06) 42%, rgba(255, 255, 255, 0.18));
+  --glass-hero: linear-gradient(135deg, rgba(56, 224, 242, 0.46) 0%, rgba(15, 157, 189, 0.34) 52%, rgba(11, 111, 146, 0.42) 100%);
+  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.04));
+  --glass-control: rgba(255, 255, 255, 0.24);
 
   --accent-primary: #0b8fa8;
   --accent-strong: #086b7f;
@@ -303,9 +309,9 @@
   --text-tertiary: #5c7f8c;
   --text-inactive: #7b9aa6;
 
-  --border-subtle: rgba(255, 255, 255, 0.72);
+  --border-subtle: rgba(255, 255, 255, 0.64);
   --border-strong: rgba(11, 143, 168, 0.38);
-  --divider: rgba(255, 255, 255, 0.55);
+  --divider: rgba(255, 255, 255, 0.42);
   --overlay: rgba(4, 34, 43, 0.42);
 
   --tile-teal: #0b8fa8;
@@ -316,12 +322,12 @@
   --tile-slate: #2c4d5c;
   --pill-amber: rgba(255, 255, 255, 0.6);
 
-  --shadow-card: 0 10px 26px rgba(6, 68, 89, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow-hero: 0 18px 40px rgba(4, 62, 82, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  --shadow-fab: 0 12px 26px rgba(4, 62, 82, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  --shadow-tabbar: 0 -6px 24px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --shadow-sheet: 0 -14px 40px rgba(4, 62, 82, 0.24);
-  --shadow-raised: 0 22px 50px rgba(4, 62, 82, 0.22);
+  --shadow-card: 0 1px 2px rgba(6, 68, 89, 0.08), 0 12px 30px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+  --shadow-hero: 0 18px 42px rgba(4, 62, 82, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-fab: 0 12px 26px rgba(4, 62, 82, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --shadow-tabbar: 0 -6px 24px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --shadow-sheet: 0 -14px 40px rgba(4, 62, 82, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --shadow-raised: 0 22px 50px rgba(4, 62, 82, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.75);
 
   --radius-xs: 10px;
   --radius-sm: 14px;
@@ -333,8 +339,8 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Manrope', sans-serif;
 
   --ring-track: rgba(255, 255, 255, 0.55);
-  --topbar-bg: rgba(223, 240, 247, 0.7);
-  --tabbar-bg: rgba(255, 255, 255, 0.62);
+  --topbar-bg: rgba(255, 255, 255, 0.42);
+  --tabbar-bg: rgba(255, 255, 255, 0.40);
   --tabbar-solid: #f2fbfe;
 }
 
@@ -343,9 +349,13 @@
 
   --bg-primary: #06131f;
   --bg-sunken: #081a28;
-  --surface-card: rgba(12, 34, 48, 0.72);
-  --surface-elevated: rgba(10, 29, 42, 0.92);
-  --surface-muted: rgba(255, 255, 255, 0.09);
+  --surface-card: rgba(10, 30, 44, 0.36);
+  --surface-elevated: rgba(8, 24, 36, 0.74);
+  --surface-muted: rgba(255, 255, 255, 0.08);
+  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 42%, rgba(255, 255, 255, 0.06));
+  --glass-hero: linear-gradient(135deg, rgba(34, 211, 238, 0.28) 0%, rgba(15, 61, 78, 0.46) 46%, rgba(43, 42, 99, 0.50) 100%);
+  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+  --glass-control: rgba(255, 255, 255, 0.14);
 
   --accent-primary: #4ad9ea;
   --accent-strong: #86e9f7;
@@ -359,9 +369,9 @@
   --text-tertiary: #97b6c5;
   --text-inactive: #7e9dac;
 
-  --border-subtle: rgba(255, 255, 255, 0.17);
-  --border-strong: rgba(255, 255, 255, 0.28);
-  --divider: rgba(255, 255, 255, 0.10);
+  --border-subtle: rgba(255, 255, 255, 0.22);
+  --border-strong: rgba(255, 255, 255, 0.34);
+  --divider: rgba(255, 255, 255, 0.12);
   --overlay: rgba(0, 8, 12, 0.6);
 
   --tile-teal: #0f9dbd;
@@ -372,20 +382,23 @@
   --tile-slate: #365a6b;
   --pill-amber: rgba(255, 255, 255, 0.09);
 
-  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --shadow-hero: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  --shadow-fab: 0 12px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --shadow-tabbar: 0 -6px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --shadow-sheet: 0 -14px 40px rgba(0, 0, 0, 0.55);
-  --shadow-raised: 0 22px 50px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-hero: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-fab: 0 12px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  --shadow-tabbar: 0 -6px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --shadow-sheet: 0 -14px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-raised: 0 22px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 
   --ring-track: rgba(255, 255, 255, 0.14);
-  --topbar-bg: rgba(6, 19, 31, 0.72);
-  --tabbar-bg: rgba(255, 255, 255, 0.08);
+  --topbar-bg: rgba(6, 19, 31, 0.46);
+  --tabbar-bg: rgba(10, 26, 38, 0.42);
   --tabbar-solid: #0b1f2c;
 }
 
-/* Frosted panels. Strong blur keeps text clear over the photo background. */
+/* Frosted panels. The fill stays light and the backdrop does the work:
+   a wide blur, boosted saturation and a slight brightness lift, plus a
+   diagonal sheen and a bright inner rim so the pane reads as glass rather
+   than a flat translucent rectangle. */
 :root[data-skin='liquidglass'] .card,
 :root[data-skin='liquidglass'] .stat,
 :root[data-skin='liquidglass'] .chart-card,
@@ -398,26 +411,35 @@
 :root[data-skin='liquidglass'] .segmented,
 :root[data-skin='liquidglass'] .pill-btn,
 :root[data-skin='liquidglass'] .cselect-menu {
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
-  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(30px) saturate(185%) brightness(1.06);
+  backdrop-filter: blur(30px) saturate(185%) brightness(1.06);
+  background-color: var(--surface-card);
+  background-image: var(--glass-sheen);
 }
 
 :root[data-skin='liquidglass'] .sheet,
 :root[data-skin='liquidglass'] .cselect-menu {
-  background: var(--surface-elevated);
-  -webkit-backdrop-filter: blur(36px) saturate(180%);
-  backdrop-filter: blur(36px) saturate(180%);
+  background-color: var(--surface-elevated);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: blur(38px) saturate(190%) brightness(1.04);
+  backdrop-filter: blur(38px) saturate(190%) brightness(1.04);
 }
 
 :root[data-skin='liquidglass'] .sheet-backdrop {
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
 }
 
 :root[data-skin='liquidglass'] .topbar,
 :root[data-skin='liquidglass'] .tabbar {
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%) brightness(1.05);
+  backdrop-filter: blur(28px) saturate(185%) brightness(1.05);
+  background-color: var(--topbar-bg);
+  background-image: var(--glass-bar-sheen);
+}
+
+:root[data-skin='liquidglass'] .tabbar {
+  background-color: var(--tabbar-bg);
 }
 
 :root[data-skin='liquidglass'][data-theme='dark'] .card,
@@ -427,8 +449,8 @@
 :root[data-skin='liquidglass'][data-theme='dark'] .install-banner,
 :root[data-skin='liquidglass'][data-theme='dark'] .stat,
 :root[data-skin='liquidglass'][data-theme='dark'] .chart-card {
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: var(--shadow-card);
 }
 
 :root[data-skin='liquidglass'] .card,
@@ -440,21 +462,31 @@
 }
 
 :root[data-skin='liquidglass'] .hero {
+  border: 1px solid rgba(255, 255, 255, 0.55);
   border-radius: 30px;
+  background: var(--glass-hero);
+  -webkit-backdrop-filter: blur(30px) saturate(185%) brightness(1.05);
+  backdrop-filter: blur(30px) saturate(185%) brightness(1.05);
   box-shadow: var(--shadow-hero);
 }
 
+:root[data-skin='liquidglass'][data-theme='dark'] .hero {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
 :root[data-skin='liquidglass'] .hero::after {
-  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 62%);
+  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%);
 }
 
 :root[data-skin='liquidglass'] .month-pill,
 :root[data-skin='liquidglass'] .glass-btn,
 :root[data-skin='liquidglass'] .glass-circle {
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background-color: var(--glass-control);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 4px 12px rgba(4, 34, 43, 0.12);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
 }
 
 :root[data-skin='liquidglass'] .tabbar {
@@ -474,11 +506,11 @@
 :root[data-skin='liquidglass'] .view { padding-bottom: calc(var(--tabbar-h) + 44px); }
 
 :root[data-skin='liquidglass'] .topbar {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
 }
 
 :root[data-skin='liquidglass'][data-theme='dark'] .topbar {
-  border-bottom-color: rgba(255, 255, 255, 0.12);
+  border-bottom-color: rgba(255, 255, 255, 0.16);
 }
 
 /* ============================ VERTEX ONE ===============================
