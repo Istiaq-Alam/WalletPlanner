@@ -13,9 +13,9 @@
 // the coffee button opens a mail draft to the developer.
 const COFFEE_URL = '';
 
-// Android app download. The file is attached to the GitHub release v1.7.3.
-const ANDROID_APK_URL = 'https://github.com/Istiaq-Alam/WalletPlanner/releases/download/v1.7.3/WalletPlanner.Release.v1.7.3.apk';
-const ANDROID_APK_NAME = 'WalletPlanner.Release.v1.7.3.apk';
+// Android app download. The file is attached to the GitHub release v1.0.7.
+const ANDROID_APK_URL = 'https://github.com/Istiaq-Alam/WalletPlanner/releases/download/v1.0.7/WalletPlanner.Release.v1.0.7.apk';
+const ANDROID_APK_NAME = 'WalletPlanner.Release.v1.0.7.apk';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

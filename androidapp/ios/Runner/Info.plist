@@ -51,5 +51,23 @@
 		<string>Take a photo of a receipt to attach it to a transaction.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Choose a receipt photo to attach it to a transaction.</string>
+		<!-- Google Sign-In (iOS). Create an iOS OAuth client in Google Cloud
+		     for bundle ID dev.pages.walletplanner, then replace both
+		     placeholders below. The server client ID is the Web client ID. -->
+		<key>GIDClientID</key>
+		<string>102769318501-9hu8m2qo7ar46rrbcht7dg7ktto49cqr.apps.googleusercontent.com</string>
+		<key>GIDServerClientID</key>
+		<string>102769318501-himb0pl66rgksbtiihegsho21m9iok24.apps.googleusercontent.com</string>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>com.googleusercontent.apps.102769318501-9hu8m2qo7ar46rrbcht7dg7ktto49cqr</string>
+				</array>
+			</dict>
+		</array>
 	</dict>
 </plist>

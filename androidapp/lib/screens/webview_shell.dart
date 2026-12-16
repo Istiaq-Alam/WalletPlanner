@@ -142,6 +142,7 @@ class _WebViewShellState extends State<WebViewShell>
   /// the production host, and the JavaScript checks the host again as a guard.
   UserScript _bridgeScript() {
     final android = Platform.isAndroid;
+    final nativeAuth = Platform.isAndroid || Platform.isIOS;
     final source =
         '''
 (function () {
@@ -151,9 +152,10 @@ class _WebViewShellState extends State<WebViewShell>
   try {
     if (document.documentElement) document.documentElement.setAttribute('data-native-app', 'true');
   } catch (e) {}
-  // Android WebView cannot run Google's web sign-in popup. The app exposes a
-  // native Google Sign-In bridge instead, and the auth page uses this button.
-  if (${android ? 'true' : 'false'}) {
+  // The app WebView cannot run Google's web sign-in popup. The native app
+  // exposes a Google Sign-In bridge for Android and iOS, and the auth page
+  // uses this button instead.
+  if (${nativeAuth ? 'true' : 'false'}) {
     window.WalletPlannerAuth = {
       available: true,
       signIn: function () {
@@ -176,6 +178,28 @@ class _WebViewShellState extends State<WebViewShell>
       }
     };
   }
+
+  // WebViews can lose the URL for programmatic target="_blank" links. Send
+  // external links through the native bridge so payment and help pages always
+  // open in the system browser.
+  document.addEventListener('click', function (event) {
+    var node = event.target;
+    var link = node && node.closest ? node.closest('a[href]') : null;
+    if (!link) return;
+    var raw = link.href;
+    if (!raw) return;
+    var url;
+    try { url = new URL(raw, window.location.href); } catch (e) { return; }
+    var scheme = url.protocol.toLowerCase();
+    if (scheme !== 'http:' && scheme !== 'https:' && scheme !== 'mailto:' && scheme !== 'tel:' && scheme !== 'sms:') return;
+    if (url.hostname === window.location.hostname) return;
+    var target = (link.getAttribute('target') || '').toLowerCase();
+    if (!target || target === '_self' || target === '_top' || target === '_parent') return;
+    if (!(window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.flutter_inappwebview.callHandler('walletPlannerOpen', raw).catch(function () {});
+  }, true);
 
   if (window.WalletPlannerNFC) return;
 
@@ -332,6 +356,29 @@ class _WebViewShellState extends State<WebViewShell>
     );
   }
 
+  void _registerOpenHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerOpen',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) return false;
+        final raw = args.isNotEmpty ? args[0]?.toString().trim() ?? '' : '';
+        final uri = Uri.tryParse(raw);
+        if (uri == null) return false;
+        final scheme = uri.scheme.toLowerCase();
+        if (scheme != 'http' &&
+            scheme != 'https' &&
+            scheme != 'mailto' &&
+            scheme != 'tel' &&
+            scheme != 'sms') {
+          return false;
+        }
+        await _openExternal(uri);
+        return true;
+      },
+    );
+  }
+
   Future<String> _googleClientId() async {
     final cached = _googleClientIdCache;
     if (cached != null && cached.isNotEmpty) return cached;
@@ -358,13 +405,16 @@ class _WebViewShellState extends State<WebViewShell>
   }
 
   Future<Map<String, dynamic>> _signInWithGoogle() async {
-    if (!Platform.isAndroid) return <String, dynamic>{'error': 'unsupported'};
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      return <String, dynamic>{'error': 'unsupported'};
+    }
     try {
-      final clientId = await _googleClientId();
-      final googleSignIn = GoogleSignIn(
-        scopes: const <String>['email', 'profile'],
-        serverClientId: clientId,
-      );
+      final googleSignIn = Platform.isIOS
+          ? GoogleSignIn(scopes: const <String>['email', 'profile'])
+          : GoogleSignIn(
+              scopes: const <String>['email', 'profile'],
+              serverClientId: await _googleClientId(),
+            );
       final account = await googleSignIn.signIn();
       if (account == null) return <String, dynamic>{'error': 'cancelled'};
       final auth = await account.authentication;
@@ -628,9 +678,17 @@ class _WebViewShellState extends State<WebViewShell>
       );
       await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return;
+      Rect? shareOrigin;
+      if (Platform.isIOS) {
+        final renderObject = context.findRenderObject();
+        if (renderObject is RenderBox && renderObject.hasSize) {
+          shareOrigin =
+              renderObject.localToGlobal(Offset.zero) & renderObject.size;
+        }
+      }
       await Share.shareXFiles(<XFile>[
         XFile(file.path, mimeType: request.mimeType),
-      ], subject: safeName);
+      ], subject: safeName, sharePositionOrigin: shareOrigin);
     } catch (_) {
       if (!mounted) return;
       final palette = await _readNativePalette();
@@ -674,7 +732,7 @@ class _WebViewShellState extends State<WebViewShell>
       cancelLabel: 'Stay',
       confirmLabel: 'Close',
     );
-    if (exit == true) {
+    if (exit == true && Platform.isAndroid) {
       await SystemNavigator.pop();
     }
   }
@@ -771,6 +829,7 @@ class _WebViewShellState extends State<WebViewShell>
                   _controller = controller;
                   _registerNfcHandler(controller);
                   _registerAuthHandler(controller);
+                  _registerOpenHandler(controller);
                 },
                 onLoadStop: _onLoadStop,
                 onReceivedError: _onReceivedError,
@@ -782,10 +841,14 @@ class _WebViewShellState extends State<WebViewShell>
                 onCreateWindow: (controller, action) async {
                   final uri = action.request.url;
                   if (uri == null) return false;
-                  if (_isInternalHost(uri.host)) {
+                  final raw = uri.toString().trim();
+                  if (raw.isEmpty || raw == 'about:blank') return false;
+                  final parsed = Uri.tryParse(raw);
+                  if (parsed == null) return false;
+                  if (_isInternalHost(parsed.host)) {
                     await controller.loadUrl(urlRequest: action.request);
                   } else {
-                    await _openExternal(Uri.parse(uri.toString()));
+                    await _openExternal(parsed);
                   }
                   return false;
                 },
@@ -840,6 +903,7 @@ class _WebViewShellState extends State<WebViewShell>
                       onScanCard: _scanOffline,
                       scanning: _offlineScanning,
                       scanResult: _offlineScan,
+                      scanSupported: Platform.isAndroid,
                     ),
                   ),
                 ),

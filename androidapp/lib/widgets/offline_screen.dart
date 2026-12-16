@@ -9,6 +9,7 @@ class OfflineScreen extends StatelessWidget {
     required this.onScanCard,
     required this.scanning,
     required this.scanResult,
+    required this.scanSupported,
   });
 
   final bool online;
@@ -16,6 +17,7 @@ class OfflineScreen extends StatelessWidget {
   final VoidCallback onScanCard;
   final bool scanning;
   final Map<String, dynamic>? scanResult;
+  final bool scanSupported;
 
   @override
   Widget build(BuildContext context) {
@@ -95,100 +97,102 @@ class OfflineScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.contactless_rounded,
-                          color: accent,
-                          size: 22,
+              if (scanSupported) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.contactless_rounded,
+                            color: accent,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Scan MRT Card Offline',
+                              style: TextStyle(
+                                color: textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Read your MRT Pass or Rapid Pass balance without the network.',
+                        style: TextStyle(
+                          color: textSecondary,
+                          fontSize: 13,
+                          height: 1.4,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Scan MRT Card Offline',
-                            style: TextStyle(
-                              color: textPrimary,
-                              fontSize: 15,
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: scanning ? null : onScanCard,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: accent,
+                            side: BorderSide(
+                              color: accent.withValues(alpha: 0.45),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: scanning
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: accent,
+                                  ),
+                                )
+                              : const Icon(Icons.nfc_rounded, size: 19),
+                          label: Text(
+                            scanning
+                                ? 'Hold your card on the phone...'
+                                : 'Scan MRT Card',
+                            style: const TextStyle(
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
+                      ),
+                      if (scanText.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          scanText,
+                          style: TextStyle(
+                            color: scanText.startsWith('Card:')
+                                ? textPrimary
+                                : const Color(0xFFDC2626),
+                            fontSize: 13,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Read your MRT Pass or Rapid Pass balance without the network.',
-                      style: TextStyle(
-                        color: textSecondary,
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: OutlinedButton.icon(
-                        onPressed: scanning ? null : onScanCard,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: accent,
-                          side: BorderSide(
-                            color: accent.withValues(alpha: 0.45),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: scanning
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: accent,
-                                ),
-                              )
-                            : const Icon(Icons.nfc_rounded, size: 19),
-                        label: Text(
-                          scanning
-                              ? 'Hold your card on the phone...'
-                              : 'Scan MRT Card',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (scanText.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        scanText,
-                        style: TextStyle(
-                          color: scanText.startsWith('Card:')
-                              ? textPrimary
-                              : const Color(0xFFDC2626),
-                          fontSize: 13,
-                          height: 1.4,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           ),

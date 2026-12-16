@@ -30,6 +30,13 @@ const PENDING_TOPUP_KEY = 'wp_mrt_pending_topup';
 const PENDING_TOPUP_MAX_AGE_MS = 30 * 60 * 1000;
 
 function openPaymentSite() {
+  // Inside the Android and iOS apps, a same-tab navigation to an external host
+  // is caught by the native WebView and opened in the system browser. This
+  // works for both real taps and programmatic clicks.
+  if (document.documentElement.getAttribute('data-native-app') === 'true') {
+    window.location.href = TOP_UP_URL;
+    return;
+  }
   const link = document.createElement('a');
   link.href = TOP_UP_URL;
   link.target = '_blank';

@@ -17,6 +17,7 @@ void main() {
             onScanCard: () {},
             scanning: false,
             scanResult: null,
+            scanSupported: true,
           ),
         ),
       ),

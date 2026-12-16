@@ -490,8 +490,8 @@ export async function render(root) {
   const paintGoogle = (config) => {
     const clientId = String(config.google_client_id || '');
     if (!clientId || googleProfile) return setGoogleVisible(false);
-    // The Android app injects a native Google Sign-In bridge. The Google web
-    // popup does not work inside a WebView, so use the native sheet there.
+    // The native Android and iOS apps inject a Google Sign-In bridge. The
+    // Google web popup does not work inside a WebView, so use the native sheet.
     const nativeAuth = window.WalletPlannerAuth;
     if (nativeAuth?.available && typeof nativeAuth.signIn === 'function') {
       setGoogleVisible(true);
