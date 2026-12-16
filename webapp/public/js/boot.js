@@ -7,11 +7,13 @@
     var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.accent = raw.accent || 'teal';
-    document.documentElement.dataset.skin = raw.skin || 'classic';
+    var skin = raw.skin;
+    if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
+    document.documentElement.dataset.skin = skin;
     // Apply a local Glass background before first paint so it never flashes.
     try {
       var glassBg = localStorage.getItem('wp_liquidglass_bg');
-      if ((raw.skin || 'classic') === 'liquidglass' && glassBg) {
+      if (skin === 'liquidglass' && glassBg) {
         document.documentElement.style.setProperty('--skin-photo', 'url("' + glassBg.replace(/["\\\n\r]/g, '') + '")');
       }
     } catch (e) { /* storage blocked */ }

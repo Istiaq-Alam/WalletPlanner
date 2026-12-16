@@ -39,10 +39,14 @@ const ACCENTS = [
 /* Theme styles. Each one is a full re-skin from css/skins.css. */
 const SKINS = [
   { id: 'classic', thumb: 'linear-gradient(135deg, #00C698 0%, #078A6E 60%, #056B55 100%)' },
-  { id: 'brutalist', thumb: 'url(/img/themes/brutalism-phone.jpg)' },
-  { id: 'liquidglass', thumb: 'url(/img/themes/liquidglass-phone.jpg)' },
+  { id: 'liquidglass', thumb: 'linear-gradient(135deg, #7cc6ff 0%, #b79bff 48%, #6bd4ff 100%)' },
   { id: 'vertexone', thumb: 'url(/img/themes/vertexone-phone.jpg)' },
 ];
+const SKIN_IDS = new Set(SKINS.map((skin) => skin.id));
+
+function normalizeSkin(skin) {
+  return SKIN_IDS.has(skin) ? skin : 'classic';
+}
 
 const THEME_OPTIONS = ['auto', 'light', 'dark'];
 const GLASS_BG_KEY = 'wp_liquidglass_bg';
@@ -104,7 +108,6 @@ async function prepareGlassBackground(file) {
 
 const THEME_COLORS = {
   classic: { light: '#F6F8F7', dark: '#0F1412' },
-  brutalist: { light: '#E9E9E4', dark: '#121210' },
   liquidglass: { light: '#DFF0F7', dark: '#06131F' },
   vertexone: { light: '#F3F5F9', dark: '#0A1224' },
 };
@@ -118,7 +121,7 @@ export function applyTheme() {
     || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.accent = settings.accent || 'teal';
-  const skin = settings.skin || 'classic';
+  const skin = normalizeSkin(settings.skin);
   document.documentElement.dataset.skin = skin;
   applyGlassBackground(skin);
   /* Two metas exist (light and dark media). Each one needs its own colour,
@@ -139,7 +142,8 @@ export async function render(root) {
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
   const account = getActiveAccount();
   const accountPhoto = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
-  const isGlass = (settings.skin || 'classic') === 'liquidglass';
+  const skin = normalizeSkin(settings.skin);
+  const isGlass = skin === 'liquidglass';
   const glassBg = getGlassBackground();
 
   root.className = 'view view-settings';
@@ -198,10 +202,10 @@ export async function render(root) {
         <span class="setting-icon setting-icon-soft">${icon('grid', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.themeStyle')}</span><span class="setting-sub">${t('settings.themeStyleSub')}</span></span>
         <div class="skin-grid" role="group" aria-label="${t('settings.themeStyle')}">
-          ${SKINS.map((skin) => `<button class="skin-option" type="button" data-set-skin="${skin.id}" aria-pressed="${(settings.skin || 'classic') === skin.id}">
-            <span class="skin-thumb" style="background-image:${skin.thumb}"></span>
-            <span class="skin-name">${t(`settings.skins.${skin.id}Name`)}</span>
-            <span class="skin-sub">${t(`settings.skins.${skin.id}Sub`)}</span>
+          ${SKINS.map((item) => `<button class="skin-option" type="button" data-set-skin="${item.id}" aria-pressed="${skin === item.id}">
+            <span class="skin-thumb" style="background-image:${item.thumb}"></span>
+            <span class="skin-name">${t(`settings.skins.${item.id}Name`)}</span>
+            <span class="skin-sub">${t(`settings.skins.${item.id}Sub`)}</span>
           </button>`).join('')}
         </div>
       </div>
@@ -216,7 +220,7 @@ export async function render(root) {
           ${glassBg ? `<button class="btn danger" type="button" data-clear-glass-bg>${t('settings.glassBackgroundRemove')}</button>` : ''}
         </div>
       </div>` : ''}
-      ${(settings.skin || 'classic') === 'classic' ? `
+      ${skin === 'classic' ? `
       <div class="setting-row setting-row-block">
         <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.accent')}</span><span class="setting-sub">${t('settings.accentSub')}</span></span>

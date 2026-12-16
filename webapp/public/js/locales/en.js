@@ -106,7 +106,6 @@ export default {
     },
     skins: {
       classicName: 'Classic', classicSub: 'Mint cards',
-      brutalistName: 'Brutalism', brutalistSub: 'Concrete and ink',
       liquidglassName: 'Glass', liquidglassSub: 'Frosted panels',
       vertexoneName: 'Vertex', vertexoneSub: 'Blueprint grid',
     },

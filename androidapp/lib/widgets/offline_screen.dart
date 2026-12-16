@@ -36,7 +36,9 @@ class OfflineScreen extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       child: Center(
         child: SingleChildScrollView(
-          child: Column(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
@@ -188,6 +190,7 @@ class OfflineScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

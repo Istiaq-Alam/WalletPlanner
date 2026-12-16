@@ -106,7 +106,6 @@ export default {
     },
     skins: {
       classicName: 'Classic', classicSub: 'মিন্ট কার্ড',
-      brutalistName: 'Brutalism', brutalistSub: 'কনক্রিট ও কালি',
       liquidglassName: 'Glass', liquidglassSub: 'কাচের প্যানেল',
       vertexoneName: 'Vertex', vertexoneSub: 'ব্লুপ্রিন্ট গ্রিড',
     },

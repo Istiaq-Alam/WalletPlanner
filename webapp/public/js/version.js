@@ -3,4 +3,4 @@
  * It comes from `package.json`; `npm run check` copies it here.
  * The service-worker cache name in `public/sw.js` follows the same release.
  */
-export const APP_VERSION = '1.6.5';
+export const APP_VERSION = '1.6.6';

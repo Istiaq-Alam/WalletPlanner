@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.6.5';
+const VERSION = 'wallet-planner-v1.6.6';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -78,10 +78,8 @@ const SHELL = [
   '/screenshots/entry.png',
   '/screenshots/goals.png',
   '/screenshots/settings.png',
-  '/img/themes/brutalism-phone.jpg',
   '/img/themes/liquidglass-phone.jpg',
   '/img/themes/vertexone-phone.jpg',
-  '/img/themes/brutalism-1600.jpg',
   '/img/themes/liquidglass-1600.jpg',
   '/img/themes/vertexone-1600.jpg',
 ];

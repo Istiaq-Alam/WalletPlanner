@@ -1,7 +1,7 @@
 /* WalletPlanner theme styles.
    Loaded after theme.css and app.css. A style re-skins the whole shell:
    surfaces, accent, shape, type, chrome and the photographed page field.
-   Switch it with <html data-skin="brutalist"> (Settings > Appearance).
+   Switch it with <html data-skin="liquidglass"> (Settings > Appearance).
    Classic is the mint-emerald design in theme.css and needs no rules here.
    Built from the reference sheets in css/themes/ and the renders in
    img/themes/. */
@@ -43,278 +43,50 @@
   background-repeat: no-repeat;
 }
 
-/* ============================ BRUTALISM ================================
-   Concrete and ink. Off-white paper, pure black rules, no radius, hard
-   offset shadows, grotesque uppercase headings over monospace numbers. */
-
-:root[data-skin='brutalist'] {
-  --skin-border-w: 2px;
-  --skin-photo: url('/img/themes/brutalism-1600.jpg');
-  --skin-scrim: rgba(233, 233, 228, 0.72);
-
-  --bg-primary: #e9e9e4;
-  --bg-sunken: #e0e0d8;
-  --surface-card: #f7f7f2;
-  --surface-elevated: #ffffff;
-  --surface-muted: #e4e4dd;
-
-  --accent-primary: #0a0a0a;
-  --accent-strong: #000000;
-  --accent-bright: #ff2d00;
-  --accent-gradient: linear-gradient(135deg, #1a1a1a 0%, #0a0a0a 60%, #000000 100%);
-  --accent-gradient-expense: linear-gradient(135deg, #ff5a33 0%, #ff2d00 60%, #c22300 100%);
-  --accent-weak: #d8d8d0;
-  --accent-contrast: #ffffff;
-
-  --text-primary: #0a0a0a;
-  --text-secondary: #242424;
-  --text-tertiary: #454545;
-  --text-inactive: #6b6b6b;
-
-  --border-subtle: #0a0a0a;
-  --border-strong: #0a0a0a;
-  --divider: #c9c9c0;
-  --overlay: rgba(10, 10, 10, 0.55);
-
-  --tile-teal: #0a0a0a;
-  --tile-blue: #0a0a0a;
-  --tile-orange: #ff2d00;
-  --tile-coral: #ff2d00;
-  --tile-amber: #0a0a0a;
-  --tile-slate: #0a0a0a;
-  --pill-amber: #e4e4dd;
-
-  --shadow-card: 6px 6px 0 #0a0a0a;
-  --shadow-hero: 8px 8px 0 #0a0a0a;
-  --shadow-fab: 5px 5px 0 #0a0a0a;
-  --shadow-tabbar: 0 -3px 0 #0a0a0a;
-  --shadow-sheet: 0 -8px 0 #0a0a0a;
-  --shadow-raised: 10px 10px 0 #0a0a0a;
-  --shadow-btn: 3px 3px 0 #0a0a0a;
-  --shadow-btn-press: 1px 1px 0 #0a0a0a;
-  --shadow-tile: 3px 3px 0 #0a0a0a;
-
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-sheet: 0px;
-  --radius-pill: 0px;
-
-  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-
-  --ring-track: #d8d8d0;
-  --topbar-bg: rgba(233, 233, 228, 0.97);
-  --tabbar-bg: rgba(233, 233, 228, 0.97);
-  --tabbar-solid: #e9e9e4;
-}
-
-:root[data-skin='brutalist'][data-theme='dark'] {
-  --skin-scrim: rgba(18, 18, 16, 0.9);
-
-  --bg-primary: #121210;
-  --bg-sunken: #0b0b0a;
-  --surface-card: #1c1c19;
-  --surface-elevated: #232320;
-  --surface-muted: #242421;
-
-  --accent-primary: #f2f2ea;
-  --accent-strong: #ffffff;
-  --accent-bright: #ff5a33;
-  --accent-gradient: linear-gradient(135deg, #2a2a26 0%, #1a1a17 60%, #101010 100%);
-  --accent-weak: #2c2c28;
-  --accent-contrast: #0a0a0a;
-
-  --text-primary: #f2f2ea;
-  --text-secondary: #c9c9c0;
-  --text-tertiary: #9a9a92;
-  --text-inactive: #7b7b74;
-
-  --border-subtle: #f2f2ea;
-  --border-strong: #f2f2ea;
-  --divider: #3a3a35;
-
-  --pill-amber: #2c2c28;
-
-  --shadow-card: 6px 6px 0 rgba(0, 0, 0, 0.65);
-  --shadow-hero: 8px 8px 0 rgba(0, 0, 0, 0.7);
-  --shadow-fab: 5px 5px 0 rgba(0, 0, 0, 0.7);
-  --shadow-raised: 10px 10px 0 rgba(0, 0, 0, 0.7);
-  --shadow-tabbar: 0 -3px 0 #f2f2ea;
-  --shadow-btn: 3px 3px 0 rgba(0, 0, 0, 0.65);
-  --shadow-btn-press: 1px 1px 0 rgba(0, 0, 0, 0.65);
-  --shadow-tile: 3px 3px 0 rgba(0, 0, 0, 0.65);
-
-  --ring-track: #2c2c28;
-  --topbar-bg: rgba(18, 18, 16, 0.97);
-  --tabbar-bg: rgba(18, 18, 16, 0.97);
-  --tabbar-solid: #1c1c19;
-}
-
-:root[data-skin='brutalist'] .hero::after,
-:root[data-skin='brutalist'] .hero-glow { display: none; }
-
-:root[data-skin='brutalist'] .hero {
-  background: #0a0a0a;
-  border: 2px solid #0a0a0a;
-}
-
-:root[data-skin='brutalist'][data-theme='dark'] .hero { border-color: #f2f2ea; }
-
-:root[data-skin='brutalist'] .hero-amount,
-:root[data-skin='brutalist'] .hero-sub-amount,
-:root[data-skin='brutalist'] .tnum,
-:root[data-skin='brutalist'] .month-pill span {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  letter-spacing: -0.02em;
-}
-
-:root[data-skin='brutalist'] .hero-amount { font-weight: 700; text-transform: uppercase; }
-
-:root[data-skin='brutalist'] .month-pill,
-:root[data-skin='brutalist'] .glass-btn,
-:root[data-skin='brutalist'] .glass-circle {
-  background: transparent;
-  border: 2px solid rgba(255, 255, 255, 0.6);
-  color: #fff;
-  border-radius: 0;
-}
-
-:root[data-skin='brutalist'] .card,
-:root[data-skin='brutalist'] .list-card,
-:root[data-skin='brutalist'] .goal-card,
-:root[data-skin='brutalist'] .setting-row {
-  border-width: 2px;
-  border-color: var(--border-subtle);
-}
-
-:root[data-skin='brutalist'] .setting-row { border-bottom-width: 1px; }
-:root[data-skin='brutalist'] .list-card .setting-row:last-child { border-bottom: 0; }
-
-:root[data-skin='brutalist'] .btn,
-:root[data-skin='brutalist'] .pill-action,
-:root[data-skin='brutalist'] .chip,
-:root[data-skin='brutalist'] .pill-btn,
-:root[data-skin='brutalist'] .segmented,
-:root[data-skin='brutalist'] .segmented button,
-:root[data-skin='brutalist'] .select,
-:root[data-skin='brutalist'] .cselect-trigger,
-:root[data-skin='brutalist'] .cselect-menu,
-:root[data-skin='brutalist'] .cselect-option,
-:root[data-skin='brutalist'] .input {
-  border-radius: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 800;
-}
-
-:root[data-skin='brutalist'] .pill-btn,
-:root[data-skin='brutalist'] .chip,
-:root[data-skin='brutalist'] .btn.ghost,
-:root[data-skin='brutalist'] .segmented {
-  border: 1.5px solid var(--border-subtle);
-}
-
-:root[data-skin='brutalist'] .btn.primary,
-:root[data-skin='brutalist'] .fab {
-  border: 2px solid #0a0a0a;
-}
-
-:root[data-skin='brutalist'] .fab {
-  box-shadow: var(--shadow-fab);
-  border-radius: 0;
-}
-
-:root[data-skin='brutalist'] .segmented button[aria-pressed='true'] {
-  box-shadow: 2px 2px 0 #0a0a0a;
-  border: 1.5px solid #0a0a0a;
-}
-
-:root[data-skin='brutalist'][data-theme='dark'] .segmented button[aria-pressed='true'] {
-  box-shadow: 2px 2px 0 #f2f2ea;
-  border-color: #f2f2ea;
-}
-
-:root[data-skin='brutalist'][data-theme='dark'] .btn.primary,
-:root[data-skin='brutalist'][data-theme='dark'] .fab {
-  border-color: #f2f2ea;
-}
-
-:root[data-skin='brutalist'] .section-title,
-:root[data-skin='brutalist'] .settings-section-title,
-:root[data-skin='brutalist'] .settings-head-title,
-:root[data-skin='brutalist'] .card-title,
-:root[data-skin='brutalist'] .strip-title {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-weight: 800;
-}
-
-:root[data-skin='brutalist'] .settings-section-title {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  letter-spacing: 0.14em;
-}
-
-:root[data-skin='brutalist'] .tile,
-:root[data-skin='brutalist'] .setting-icon,
-:root[data-skin='brutalist'] .avatar,
-:root[data-skin='brutalist'] .skin-thumb,
-:root[data-skin='brutalist'] .coin,
-:root[data-skin='brutalist'] .error-icon {
-  border-radius: 0;
-}
-
-:root[data-skin='brutalist'] .tile { border: 1.5px solid #0a0a0a; }
-:root[data-skin='brutalist'] .tabbar { border-top: 2px solid var(--border-subtle); }
-:root[data-skin='brutalist'] .topbar { border-bottom: 2px solid var(--border-subtle); }
-:root[data-skin='brutalist'] .tab span { text-transform: uppercase; letter-spacing: 0.08em; font-size: 10px; }
-:root[data-skin='brutalist'] .tab.active { color: var(--text-primary); }
-:root[data-skin='brutalist'] .tab.active::after {
-  content: '';
-  width: 22px;
-  height: 3px;
-  background: #ff2d00;
-  margin-top: 2px;
-}
-
 /* ============================ LIQUID GLASS =============================
-   iOS-style frosted glass over a photographed teal render. Capsule
-   controls, floating nav, hairline glossy edges. Light and dark. */
+   iOS 26 style liquid glass over a blue-purple gradient field. Heavy
+   backdrop blur, translucent blue-tinted panes, bright specular rims
+   and capsule controls. Light and dark. */
 
 :root[data-skin='liquidglass'] {
-  --skin-photo: url('/img/themes/liquidglass-1600.jpg');
-  --skin-scrim: rgba(224, 244, 250, 0.5);
+  --skin-photo:
+    radial-gradient(120% 90% at 12% 8%, rgba(122, 206, 255, 0.92) 0%, rgba(122, 206, 255, 0) 58%),
+    radial-gradient(100% 80% at 88% 18%, rgba(176, 132, 255, 0.86) 0%, rgba(176, 132, 255, 0) 60%),
+    radial-gradient(115% 95% at 72% 100%, rgba(86, 166, 255, 0.92) 0%, rgba(86, 166, 255, 0) 62%),
+    linear-gradient(135deg, #7cc6ff 0%, #b79bff 48%, #6bd4ff 100%);
+  --skin-scrim: rgba(255, 255, 255, 0.10);
 
-  --bg-primary: #dff0f7;
-  --bg-sunken: #cfe7f1;
-  /* Real liquid glass is mostly the blurred scene behind it: keep the fill
-     light so the photo and its colour still show through the blur. */
-  --surface-card: rgba(255, 255, 255, 0.34);
-  --surface-elevated: rgba(250, 254, 255, 0.72);
-  --surface-muted: rgba(255, 255, 255, 0.30);
-  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0.06) 42%, rgba(255, 255, 255, 0.18));
-  --glass-hero: linear-gradient(135deg, rgba(56, 224, 242, 0.46) 0%, rgba(15, 157, 189, 0.34) 52%, rgba(11, 111, 146, 0.42) 100%);
-  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.04));
-  --glass-control: rgba(255, 255, 255, 0.24);
+  --bg-primary: #dfeeff;
+  --bg-sunken: #cfe2ff;
+  /* Liquid glass is the blurred scene itself: keep the fill light so the
+     gradient colours show through the heavy blur. */
+  --surface-card: rgba(255, 255, 255, 0.24);
+  --surface-elevated: rgba(255, 255, 255, 0.62);
+  --surface-muted: rgba(255, 255, 255, 0.22);
+  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(255, 255, 255, 0.22) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(86, 164, 255, 0.50) 0%, rgba(130, 96, 240, 0.34) 52%, rgba(46, 132, 244, 0.48) 100%);
+  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.06));
+  --glass-control: rgba(255, 255, 255, 0.26);
+  --glass-rim: rgba(255, 255, 255, 0.78);
 
-  --accent-primary: #0b8fa8;
-  --accent-strong: #086b7f;
-  --accent-bright: #22d3ee;
-  --accent-gradient: linear-gradient(135deg, #38e0f2 0%, #0f9dbd 52%, #0b6f92 100%);
-  --accent-weak: rgba(34, 211, 238, 0.18);
-  --accent-contrast: #04222b;
+  --accent-primary: #1a6fe0;
+  --accent-strong: #0b4fb0;
+  --accent-bright: #5aa8ff;
+  --accent-gradient: linear-gradient(135deg, #5aa8ff 0%, #1a6fe0 52%, #0b4fb0 100%);
+  --accent-weak: rgba(90, 168, 255, 0.18);
+  --accent-contrast: #ffffff;
 
-  --text-primary: #082b36;
-  --text-secondary: #335a67;
-  --text-tertiary: #5c7f8c;
-  --text-inactive: #7b9aa6;
+  --text-primary: #0a2140;
+  --text-secondary: #315072;
+  --text-tertiary: #587594;
+  --text-inactive: #7d97b5;
 
-  --border-subtle: rgba(255, 255, 255, 0.64);
-  --border-strong: rgba(11, 143, 168, 0.38);
+  --border-subtle: rgba(255, 255, 255, 0.72);
+  --border-strong: rgba(26, 111, 224, 0.34);
   --divider: rgba(255, 255, 255, 0.42);
-  --overlay: rgba(4, 34, 43, 0.42);
+  --overlay: rgba(8, 24, 56, 0.42);
 
-  --tile-teal: #0b8fa8;
+  --tile-teal: #1a6fe0;
   --tile-blue: #2b7fd0;
   --tile-orange: #ef7d3a;
   --tile-coral: #ef5a5a;
@@ -322,83 +94,89 @@
   --tile-slate: #2c4d5c;
   --pill-amber: rgba(255, 255, 255, 0.6);
 
-  --shadow-card: 0 1px 2px rgba(6, 68, 89, 0.08), 0 12px 30px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.28);
-  --shadow-hero: 0 18px 42px rgba(4, 62, 82, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.18);
-  --shadow-fab: 0 12px 26px rgba(4, 62, 82, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --shadow-tabbar: 0 -6px 24px rgba(6, 68, 89, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --shadow-sheet: 0 -14px 40px rgba(4, 62, 82, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --shadow-raised: 0 22px 50px rgba(4, 62, 82, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --shadow-card: 0 2px 4px rgba(10, 40, 100, 0.08), 0 16px 40px rgba(10, 40, 100, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.30);
+  --shadow-hero: 0 20px 48px rgba(8, 34, 92, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.62), inset 0 -1px 0 rgba(255, 255, 255, 0.20);
+  --shadow-fab: 0 14px 30px rgba(8, 34, 92, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.60);
+  --shadow-tabbar: 0 -8px 30px rgba(8, 34, 92, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --shadow-sheet: 0 -16px 44px rgba(8, 34, 92, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.76);
+  --shadow-raised: 0 24px 54px rgba(8, 34, 92, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.80);
 
-  --radius-xs: 10px;
-  --radius-sm: 14px;
-  --radius-md: 20px;
-  --radius-lg: 26px;
-  --radius-sheet: 30px;
+  --radius-xs: 12px;
+  --radius-sm: 16px;
+  --radius-md: 22px;
+  --radius-lg: 28px;
+  --radius-sheet: 34px;
   --radius-pill: 999px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Manrope', sans-serif;
 
-  --ring-track: rgba(255, 255, 255, 0.55);
-  --topbar-bg: rgba(255, 255, 255, 0.42);
-  --tabbar-bg: rgba(255, 255, 255, 0.40);
-  --tabbar-solid: #f2fbfe;
+  --ring-track: rgba(255, 255, 255, 0.58);
+  --topbar-bg: rgba(255, 255, 255, 0.34);
+  --tabbar-bg: rgba(255, 255, 255, 0.34);
+  --tabbar-solid: #eef6ff;
 }
 
 :root[data-skin='liquidglass'][data-theme='dark'] {
-  --skin-scrim: rgba(4, 24, 34, 0.55);
+  --skin-photo:
+    radial-gradient(120% 90% at 12% 8%, rgba(36, 120, 255, 0.72) 0%, rgba(36, 120, 255, 0) 58%),
+    radial-gradient(100% 80% at 88% 18%, rgba(116, 74, 230, 0.68) 0%, rgba(116, 74, 230, 0) 60%),
+    radial-gradient(115% 95% at 72% 100%, rgba(20, 100, 220, 0.74) 0%, rgba(20, 100, 220, 0) 62%),
+    linear-gradient(135deg, #04143f 0%, #1a1260 48%, #063062 100%);
+  --skin-scrim: rgba(2, 10, 30, 0.32);
 
-  --bg-primary: #06131f;
-  --bg-sunken: #081a28;
-  --surface-card: rgba(10, 30, 44, 0.36);
-  --surface-elevated: rgba(8, 24, 36, 0.74);
+  --bg-primary: #081428;
+  --bg-sunken: #0a1a34;
+  --surface-card: rgba(18, 30, 62, 0.30);
+  --surface-elevated: rgba(14, 24, 52, 0.66);
   --surface-muted: rgba(255, 255, 255, 0.08);
-  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 42%, rgba(255, 255, 255, 0.06));
-  --glass-hero: linear-gradient(135deg, rgba(34, 211, 238, 0.28) 0%, rgba(15, 61, 78, 0.46) 46%, rgba(43, 42, 99, 0.50) 100%);
-  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+  --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 38%, rgba(255, 255, 255, 0.12) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(38, 104, 255, 0.42) 0%, rgba(98, 62, 220, 0.36) 50%, rgba(20, 84, 190, 0.52) 100%);
+  --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
   --glass-control: rgba(255, 255, 255, 0.14);
+  --glass-rim: rgba(255, 255, 255, 0.34);
 
-  --accent-primary: #4ad9ea;
-  --accent-strong: #86e9f7;
-  --accent-bright: #7ef0fc;
-  --accent-gradient: linear-gradient(135deg, #0f3d4e 0%, #124a5c 46%, #2b2a63 100%);
-  --accent-weak: rgba(34, 211, 238, 0.15);
-  --accent-contrast: #e8f8ff;
+  --accent-primary: #6ab0ff;
+  --accent-strong: #9bc8ff;
+  --accent-bright: #8cc0ff;
+  --accent-gradient: linear-gradient(135deg, #1b4fa8 0%, #2a6fd8 46%, #5b3fc0 100%);
+  --accent-weak: rgba(106, 176, 255, 0.18);
+  --accent-contrast: #f4f9ff;
 
-  --text-primary: #eefaff;
-  --text-secondary: #bedbe7;
-  --text-tertiary: #97b6c5;
-  --text-inactive: #7e9dac;
+  --text-primary: #f1f7ff;
+  --text-secondary: #c2d6ee;
+  --text-tertiary: #9bb6d4;
+  --text-inactive: #819cbc;
 
-  --border-subtle: rgba(255, 255, 255, 0.22);
-  --border-strong: rgba(255, 255, 255, 0.34);
-  --divider: rgba(255, 255, 255, 0.12);
-  --overlay: rgba(0, 8, 12, 0.6);
+  --border-subtle: rgba(255, 255, 255, 0.28);
+  --border-strong: rgba(255, 255, 255, 0.42);
+  --divider: rgba(255, 255, 255, 0.14);
+  --overlay: rgba(0, 6, 20, 0.62);
 
-  --tile-teal: #0f9dbd;
-  --tile-blue: #3b8ede;
+  --tile-teal: #3b82f6;
+  --tile-blue: #4f8ee8;
   --tile-orange: #e8823a;
   --tile-coral: #e2646c;
   --tile-amber: #cf9a2a;
   --tile-slate: #365a6b;
   --pill-amber: rgba(255, 255, 255, 0.09);
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-hero: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-  --shadow-fab: 0 12px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  --shadow-tabbar: 0 -6px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-  --shadow-sheet: 0 -14px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --shadow-raised: 0 22px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --shadow-card: 0 2px 4px rgba(0, 0, 0, 0.28), 0 16px 40px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-hero: 0 20px 50px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.40), inset 0 -1px 0 rgba(255, 255, 255, 0.10);
+  --shadow-fab: 0 14px 30px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  --shadow-tabbar: 0 -8px 30px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  --shadow-sheet: 0 -16px 44px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --shadow-raised: 0 24px 54px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 
-  --ring-track: rgba(255, 255, 255, 0.14);
-  --topbar-bg: rgba(6, 19, 31, 0.46);
-  --tabbar-bg: rgba(10, 26, 38, 0.42);
-  --tabbar-solid: #0b1f2c;
+  --ring-track: rgba(255, 255, 255, 0.16);
+  --topbar-bg: rgba(8, 18, 40, 0.32);
+  --tabbar-bg: rgba(10, 22, 48, 0.34);
+  --tabbar-solid: #0b1f38;
 }
 
-/* Frosted panels. The fill stays light and the backdrop does the work:
-   a wide blur, boosted saturation and a slight brightness lift, plus a
-   diagonal sheen and a bright inner rim so the pane reads as glass rather
-   than a flat translucent rectangle. */
+/* Frosted panels. The fill stays very light and the backdrop does the work:
+   a heavy blur, boosted saturation and a slight brightness lift, plus a
+   diagonal sheen and a bright inner rim so every container reads as thick
+   liquid glass rather than a flat translucent rectangle. */
 :root[data-skin='liquidglass'] .card,
 :root[data-skin='liquidglass'] .stat,
 :root[data-skin='liquidglass'] .chart-card,
@@ -406,50 +184,15 @@
 :root[data-skin='liquidglass'] .goal-card,
 :root[data-skin='liquidglass'] .budget-strip,
 :root[data-skin='liquidglass'] .install-banner,
-:root[data-skin='liquidglass'] .toast,
 :root[data-skin='liquidglass'] .chips .chip,
 :root[data-skin='liquidglass'] .segmented,
 :root[data-skin='liquidglass'] .pill-btn,
 :root[data-skin='liquidglass'] .cselect-menu {
-  -webkit-backdrop-filter: blur(30px) saturate(185%) brightness(1.06);
-  backdrop-filter: blur(30px) saturate(185%) brightness(1.06);
+  -webkit-backdrop-filter: blur(44px) saturate(200%) brightness(1.08);
+  backdrop-filter: blur(44px) saturate(200%) brightness(1.08);
   background-color: var(--surface-card);
   background-image: var(--glass-sheen);
-}
-
-:root[data-skin='liquidglass'] .sheet,
-:root[data-skin='liquidglass'] .cselect-menu {
-  background-color: var(--surface-elevated);
-  background-image: var(--glass-sheen);
-  -webkit-backdrop-filter: blur(38px) saturate(190%) brightness(1.04);
-  backdrop-filter: blur(38px) saturate(190%) brightness(1.04);
-}
-
-:root[data-skin='liquidglass'] .sheet-backdrop {
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
-}
-
-:root[data-skin='liquidglass'] .topbar,
-:root[data-skin='liquidglass'] .tabbar {
-  -webkit-backdrop-filter: blur(28px) saturate(185%) brightness(1.05);
-  backdrop-filter: blur(28px) saturate(185%) brightness(1.05);
-  background-color: var(--topbar-bg);
-  background-image: var(--glass-bar-sheen);
-}
-
-:root[data-skin='liquidglass'] .tabbar {
-  background-color: var(--tabbar-bg);
-}
-
-:root[data-skin='liquidglass'][data-theme='dark'] .card,
-:root[data-skin='liquidglass'][data-theme='dark'] .list-card,
-:root[data-skin='liquidglass'][data-theme='dark'] .goal-card,
-:root[data-skin='liquidglass'][data-theme='dark'] .budget-strip,
-:root[data-skin='liquidglass'][data-theme='dark'] .install-banner,
-:root[data-skin='liquidglass'][data-theme='dark'] .stat,
-:root[data-skin='liquidglass'][data-theme='dark'] .chart-card {
-  border-color: rgba(255, 255, 255, 0.24);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
 }
 
@@ -458,35 +201,57 @@
 :root[data-skin='liquidglass'] .goal-card,
 :root[data-skin='liquidglass'] .budget-strip,
 :root[data-skin='liquidglass'] .install-banner {
-  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+:root[data-skin='liquidglass'] .sheet,
+:root[data-skin='liquidglass'] .cselect-menu {
+  background-color: var(--surface-elevated);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: blur(54px) saturate(205%) brightness(1.06);
+  backdrop-filter: blur(54px) saturate(205%) brightness(1.06);
+}
+
+:root[data-skin='liquidglass'] .sheet-backdrop {
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+
+:root[data-skin='liquidglass'] .topbar,
+:root[data-skin='liquidglass'] .tabbar {
+  -webkit-backdrop-filter: blur(38px) saturate(200%) brightness(1.06);
+  backdrop-filter: blur(38px) saturate(200%) brightness(1.06);
+  background-color: var(--topbar-bg);
+  background-image: var(--glass-bar-sheen);
+  border: 1px solid var(--glass-rim);
+}
+
+:root[data-skin='liquidglass'] .tabbar {
+  background-color: var(--tabbar-bg);
 }
 
 :root[data-skin='liquidglass'] .hero {
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  border-radius: 30px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 34px;
   background: var(--glass-hero);
-  -webkit-backdrop-filter: blur(30px) saturate(185%) brightness(1.05);
-  backdrop-filter: blur(30px) saturate(185%) brightness(1.05);
+  -webkit-backdrop-filter: blur(46px) saturate(200%) brightness(1.08);
+  backdrop-filter: blur(46px) saturate(200%) brightness(1.08);
   box-shadow: var(--shadow-hero);
 }
 
-:root[data-skin='liquidglass'][data-theme='dark'] .hero {
-  border-color: rgba(255, 255, 255, 0.26);
-}
-
 :root[data-skin='liquidglass'] .hero::after {
-  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%);
+  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0) 62%);
 }
 
 :root[data-skin='liquidglass'] .month-pill,
 :root[data-skin='liquidglass'] .glass-btn,
 :root[data-skin='liquidglass'] .glass-circle {
   background-color: var(--glass-control);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.04));
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 4px 12px rgba(4, 34, 43, 0.12);
-  -webkit-backdrop-filter: blur(14px) saturate(170%);
-  backdrop-filter: blur(14px) saturate(170%);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.40), rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), 0 6px 16px rgba(4, 24, 64, 0.16);
+  -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.06);
+  backdrop-filter: blur(26px) saturate(190%) brightness(1.06);
 }
 
 :root[data-skin='liquidglass'] .tabbar {
@@ -494,8 +259,8 @@
   right: 12px;
   bottom: calc(10px + var(--safe-bottom));
   padding-bottom: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: 28px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 32px;
   box-shadow: var(--shadow-tabbar);
 }
 
@@ -506,11 +271,11 @@
 :root[data-skin='liquidglass'] .view { padding-bottom: calc(var(--tabbar-h) + 44px); }
 
 :root[data-skin='liquidglass'] .topbar {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
-}
-
-:root[data-skin='liquidglass'][data-theme='dark'] .topbar {
-  border-bottom-color: rgba(255, 255, 255, 0.16);
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 /* Toast text follows the mode: white on dark glass, black on light glass. */

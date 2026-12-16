@@ -96,6 +96,24 @@ class _WebViewShellState extends State<WebViewShell> {
 (function () {
   if (window.location.host !== '${WebViewShell.allowedHost}') return;
   if (window.WalletPlannerNFC) return;
+
+  // Flutter SafeArea already keeps the WebView clear of the status bar, notch
+  // and home indicator. Zero the page safe-area tokens so the web header does
+  // not add the same inset a second time.
+  function applySafeAreaFix() {
+    var root = document.documentElement;
+    if (!root) return false;
+    root.setAttribute('data-native-app', 'true');
+    root.style.setProperty('--safe-top', '0px', 'important');
+    root.style.setProperty('--safe-bottom', '0px', 'important');
+    root.style.setProperty('--safe-left', '0px', 'important');
+    root.style.setProperty('--safe-right', '0px', 'important');
+    return true;
+  }
+  if (!applySafeAreaFix()) {
+    document.addEventListener('readystatechange', applySafeAreaFix, { once: true });
+  }
+
   var NATIVE = ${android ? 'true' : 'false'};
   var status = { supported: NATIVE, enabled: NATIVE, platform: '${android ? 'android_felica' : 'manual'}' };
   var pendingResult = null;
@@ -428,15 +446,27 @@ class _WebViewShellState extends State<WebViewShell> {
         ? const Color(0xFF0F1412)
         : const Color(0xFFF6F8F7);
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleBack();
-      },
-      child: Scaffold(
-        backgroundColor: background,
-        body: SafeArea(
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: background,
+      systemNavigationBarIconBrightness: isDark
+          ? Brightness.light
+          : Brightness.dark,
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _handleBack();
+        },
+        child: Scaffold(
+          backgroundColor: background,
+          body: SafeArea(
           child: Stack(
             children: [
               InAppWebView(
@@ -459,6 +489,11 @@ class _WebViewShellState extends State<WebViewShell> {
                   mediaPlaybackRequiresUserGesture: true,
                   safeBrowsingEnabled: true,
                   verticalScrollBarEnabled: false,
+                  useWideViewPort: true,
+                  loadWithOverviewMode: true,
+                  supportZoom: false,
+                  builtInZoomControls: false,
+                  displayZoomControls: false,
                   allowFileAccess: false,
                   allowContentAccess: true,
                   userAgent: Platform.isAndroid ? _mobileChromeUserAgent : null,
@@ -534,6 +569,7 @@ class _WebViewShellState extends State<WebViewShell> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

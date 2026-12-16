@@ -30,7 +30,9 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.dataset.accent = raw.accent || 'teal';
-        document.documentElement.dataset.skin = raw.skin || 'classic';
+        var skin = raw.skin;
+        if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
+        document.documentElement.dataset.skin = skin;
       } catch (e) { /* defaults are fine */ }
     })();
   </script>
@@ -486,7 +488,6 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
 
     const SKIN_CHOICES = [
       { id: 'classic', label: 'Classic' },
-      { id: 'brutalist', label: 'Brutalism' },
       { id: 'liquidglass', label: 'Glass' },
       { id: 'vertexone', label: 'Vertex' },
     ];
@@ -511,12 +512,14 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       document.documentElement.dataset.accent = settings.accent || 'teal';
-      document.documentElement.dataset.skin = settings.skin || 'classic';
+      var skin = settings.skin;
+      if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
+      document.documentElement.dataset.skin = skin;
     }
 
     function appearanceSection() {
       const s = readSettings();
-      const skin = s.skin || 'classic';
+      const skin = ['classic', 'liquidglass', 'vertexone'].includes(s.skin) ? s.skin : 'classic';
       return \`<div class="set-block" id="admin-appearance">
         <div class="set-head"><h3>Appearance</h3></div>
         <div class="set-row">
