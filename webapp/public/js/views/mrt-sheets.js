@@ -24,6 +24,95 @@ import { getMrtNfcStatus, scanMrtCard } from '../mrt-nfc-bridge.js';
 
 const TOP_UP_AMOUNTS = [100, 200, 500, 1000];
 const PASS_TYPES = MRT_CARD_TYPES;
+// Official Rapid Pass (DTCA / DMTCL) online recharge page.
+const TOP_UP_URL = 'https://rapidpass.com.bd/en/login';
+const PENDING_TOPUP_KEY = 'wp_mrt_pending_topup';
+const PENDING_TOPUP_MAX_AGE_MS = 30 * 60 * 1000;
+
+function openPaymentSite() {
+  const link = document.createElement('a');
+  link.href = TOP_UP_URL;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function savePendingTopUp(pending) {
+  try {
+    localStorage.setItem(PENDING_TOPUP_KEY, JSON.stringify(pending));
+  } catch { /* storage blocked: the payment site still opens */ }
+}
+
+function readPendingTopUp() {
+  try {
+    const raw = localStorage.getItem(PENDING_TOPUP_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object') return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingTopUp() {
+  try { localStorage.removeItem(PENDING_TOPUP_KEY); } catch { /* storage blocked */ }
+}
+
+let completingTopUp = false;
+
+/** After the payment site, add the selected amount to the card once. */
+async function completePendingTopUp() {
+  if (completingTopUp) return;
+  const pending = readPendingTopUp();
+  if (!pending) return;
+  if (!pending.walletId || !pending.sourceId || !pending.amountMinor) {
+    clearPendingTopUp();
+    return;
+  }
+  if (pending.createdAt && Date.now() - Number(pending.createdAt) > PENDING_TOPUP_MAX_AGE_MS) {
+    clearPendingTopUp();
+    return;
+  }
+  completingTopUp = true;
+  clearPendingTopUp();
+  try {
+    const data = await loadAll();
+    const card = data.wallets.find((wallet) => wallet.id === pending.walletId);
+    const source = data.wallets.find((wallet) => wallet.id === pending.sourceId);
+    if (!card || !source) return;
+    const amountMinor = Math.round(Number(pending.amountMinor) || 0);
+    if (amountMinor <= 0) return;
+    const tx = await putRow('transactions', {
+      type: 'expense',
+      category_id: MRT_RECHARGE_CATEGORY,
+      wallet_id: source.id,
+      amount_minor: amountMinor,
+      note: t('mrt.topUpNote', { name: card.name }),
+      transaction_at: Date.now(),
+      is_pending: 0,
+    });
+    await syncMrtCard(null, tx, card);
+    window.dispatchEvent(new Event('wp:changed'));
+    const amount = amountMinor / (10 ** currencyInfo(data.settings.currency).decimals);
+    toast(t('mrt.toppedUp', { amount: taka(amount), wallet: source.name }));
+  } catch (error) {
+    console.warn('Could not add the pending top-up:', error?.message || error);
+  } finally {
+    completingTopUp = false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('visibilitychange', () => {
+    if (!document.hidden) completePendingTopUp();
+  });
+  window.addEventListener('wp:app-resumed', completePendingTopUp);
+  window.addEventListener('wp:ready', () => completePendingTopUp());
+}
 
 /** Locale label for one stored card type. */
 function passTypeLabel(type) {
@@ -378,7 +467,7 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
   // taka and the card receives the same number of whole taka.
   const base = data.settings.currency;
   const sources = walletBalances(data).filter((row) => row.wallet.id && row.wallet.id !== card.id
-    && !row.isMetro && walletCurrency(row.wallet) === base);
+    && !row.isCard && walletCurrency(row.wallet) === base);
   if (!sources.length) {
     toast(t('mrt.errors.noSourceWallet'), 'error');
     return;
@@ -409,6 +498,7 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
           <input class="input" id="mrt-topup-amount" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${escapeHtml(taka(amountBdt))}" />
         </div>
         <p class="field-hint">${escapeHtml(t('mrt.topUpHint'))}</p>
+        <p class="field-hint">${escapeHtml(t('mrt.topUpOfficialNote'))}</p>
         <p class="field-error" id="mrt-topup-error" role="alert" hidden></p>
         <div class="sheet-actions">
           <button class="btn primary" type="button" data-act="topup">${icon('plus', 16)} ${t('mrt.topUpAction')} · <span id="mrt-topup-summary">${escapeHtml(taka(amountBdt))}</span></button>
@@ -445,27 +535,24 @@ export async function openMrtTopUpSheet({ wallet = null, root = null, onDone = n
           return;
         }
         const source = sources.find((row) => row.wallet.id === sheet.querySelector('#mrt-topup-source').value) || defaultSource;
-        setBusy(saveButton, true);
-        try {
-          const minor = amountBdt * 10 ** currencyInfo(data.settings.currency).decimals;
-          const tx = await putRow('transactions', {
-            type: 'expense',
-            category_id: MRT_RECHARGE_CATEGORY,
-            wallet_id: source.wallet.id,
-            amount_minor: minor,
-            note: t('mrt.topUpNote', { name: card.name }),
-            transaction_at: Date.now(),
-            is_pending: 0,
-          });
-          // One call moves the same value onto this card: main balance down,
-          // MRT card up. The card override keeps a second MRT card untouched.
-          await syncMrtCard(null, tx, card);
-          finish(onDone, t('mrt.toppedUp', { amount: taka(amountBdt), wallet: source.wallet.name }));
-        } catch (error) {
-          setBusy(saveButton, false);
-          errorBox.textContent = error?.key ? t(error.key) : t('common.couldNotSave', { message: error.message });
+        const minor = Math.round(amountBdt * 10 ** currencyInfo(data.settings.currency).decimals);
+        if (!minor || minor <= 0) {
+          errorBox.textContent = t('mrt.enterAmount');
           errorBox.hidden = false;
+          return;
         }
+        // Remember the choice, open the official payment page, then add the
+        // top-up to the card when the user returns to the app.
+        savePendingTopUp({
+          walletId: card.id,
+          sourceId: source.wallet.id,
+          amountMinor: minor,
+          createdAt: Date.now(),
+        });
+        closeSheet();
+        toast(t('mrt.topUpOpening'));
+        openPaymentSite();
+        if (typeof onDone === 'function') onDone();
       });
     },
   });

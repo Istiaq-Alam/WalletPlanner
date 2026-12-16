@@ -38,7 +38,8 @@ class WebViewShell extends StatefulWidget {
   State<WebViewShell> createState() => _WebViewShellState();
 }
 
-class _WebViewShellState extends State<WebViewShell> {
+class _WebViewShellState extends State<WebViewShell>
+    with WidgetsBindingObserver {
   InAppWebViewController? _controller;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   StreamSubscription<Map<String, dynamic>>? _passiveSub;
@@ -63,6 +64,7 @@ class _WebViewShellState extends State<WebViewShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initConnectivity();
     _passiveSub = MrtNfcService.onPassiveCardScanned.listen(
       _dispatchPassiveCard,
@@ -94,10 +96,24 @@ class _WebViewShellState extends State<WebViewShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _offlineFallbackTimer?.cancel();
     _connectivitySub?.cancel();
     _passiveSub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final controller = _controller;
+    if (controller == null) return;
+    // Tell the page the user came back from the payment site or another app.
+    controller
+        .evaluateJavascript(
+          source: "window.dispatchEvent(new Event('wp:app-resumed'));",
+        )
+        .catchError((_) {});
   }
 
   bool _isOfflineError(WebResourceErrorType type) {
@@ -328,7 +344,8 @@ class _WebViewShellState extends State<WebViewShell> {
       client.close();
       if (response.statusCode == 200) {
         final decoded = jsonDecode(body);
-        final id = decoded is Map ? decoded['data']?['google_client_id'] : null;
+        final data = decoded is Map ? decoded['data'] : null;
+        final id = data is Map ? data['google_client_id'] : null;
         if (id is String && id.isNotEmpty) {
           _googleClientIdCache = id;
           return id;

@@ -5,7 +5,7 @@
 
 import {
   loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
-  transactionCurrency, isMetroTransaction,
+  transactionCurrency, isCardTransaction, isCardWallet,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
@@ -16,7 +16,7 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode, isMetroWallet } from '../mrt.js';
+import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode } from '../mrt.js';
 import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
@@ -165,9 +165,9 @@ export async function render(root, { keepMetro = false } = {}) {
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
-  // The balance card counts the main wallets only. Metro card rows stay in
-  // Recent activity, but they never change the main balance card figures.
-  const mainTx = monthTx.filter((tx) => !isMetroTransaction(tx, wallets));
+  // The balance card counts the main wallets only. Card rows stay in Recent
+  // activity, but they never change the main balance card figures.
+  const mainTx = monthTx.filter((tx) => !isCardTransaction(tx, wallets));
   const stats = totals(monthTx, wallets, { scope: 'main' });
   const budgets = budgetProgress(data, month.year, month.month);
   const safe = safeToSpend(data, month.year, month.month);
@@ -175,7 +175,7 @@ export async function render(root, { keepMetro = false } = {}) {
   const categories = new Map(data.categories.map((category) => [category.id, category]));
   const topIncome = topCategoryName(mainTx.filter((tx) => tx.type === 'income'), categories);
   const topExpense = topCategoryName(mainTx.filter((tx) => tx.type === 'expense'), categories);
-  const mainWalletCount = data.wallets.filter((wallet) => !isMetroWallet(wallet)).length;
+  const mainWalletCount = data.wallets.filter((wallet) => !isCardWallet(wallet)).length;
   const recent = monthTx.slice(0, 6);
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;

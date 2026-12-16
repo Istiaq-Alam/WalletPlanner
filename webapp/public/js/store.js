@@ -85,11 +85,15 @@ export function inBaseCurrency(tx, walletById, base = null) {
   return transactionCurrency(tx, walletById, base) === (base || getSettings().currency);
 }
 
-/** True when the entry belongs to a Metro Card wallet. */
-export function isMetroTransaction(tx, walletById) {
+/** True for a Metro card or any wallet of type card. Cards stay apart from the main balance. */
+export function isCardWallet(wallet) {
+  return Boolean(wallet && (isMetroWallet(wallet) || String(wallet.type || '').toLowerCase() === 'card'));
+}
+
+/** True when the entry belongs to a card wallet. */
+export function isCardTransaction(tx, walletById) {
   if (!tx || !walletById) return false;
-  const wallet = walletById.get(tx.wallet_id);
-  return Boolean(wallet && isMetroWallet(wallet));
+  return isCardWallet(walletById.get(tx.wallet_id));
 }
 
 /**
@@ -101,8 +105,8 @@ export function totals(transactions, walletById = null, { scope = 'all' } = {}) 
   const base = getSettings().currency;
   const rows = (transactions || []).filter((tx) => {
     if (!inBaseCurrency(tx, walletById, base)) return false;
-    if (scope === 'main') return !isMetroTransaction(tx, walletById);
-    if (scope === 'metro') return isMetroTransaction(tx, walletById);
+    if (scope === 'main') return !isCardTransaction(tx, walletById);
+    if (scope === 'cards') return isCardTransaction(tx, walletById);
     return true;
   });
   return {
@@ -119,11 +123,12 @@ export function walletBalances(data) {
     wallet,
     currency: walletCurrency(wallet),
     isMetro: isMetroWallet(wallet),
+    isCard: isCardWallet(wallet),
     opening: Number(wallet.opening_balance_minor) || 0,
     income: 0,
     expense: 0,
   }]));
-  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, isMetro: false, opening: 0, income: 0, expense: 0 };
+  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, isMetro: false, isCard: false, opening: 0, income: 0, expense: 0 };
   for (const tx of data.transactions) {
     const bucket = byWallet.get(tx.wallet_id) || unassigned;
     if (tx.type === 'income') bucket.income += Number(tx.amount_minor) || 0;
@@ -138,10 +143,10 @@ export function walletBalances(data) {
   }));
 }
 
-/** Total sums base-currency wallets except the separate Metro Card. */
+/** Total sums base-currency wallets except the separate card wallets. */
 export function totalBalance(data) {
   return walletBalances(data)
-    .filter((row) => row.inBaseCurrency && !row.isMetro)
+    .filter((row) => row.inBaseCurrency && !row.isCard)
     .reduce((sum, row) => sum + row.balance, 0);
 }
 
@@ -164,7 +169,7 @@ export function budgetProgress(data, year, month) {
   const { start, end } = monthBounds(year, month);
   const wallets = walletMap(data);
   const monthTx = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
   const categorySpent = new Map();
   for (const tx of monthTx) {
     categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
@@ -263,7 +268,7 @@ export function spendingByCategory(data, start, end) {
   const categories = categoryMap(data);
   const wallets = walletMap(data);
   const expenses = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
   const map = new Map();
   for (const tx of expenses) {
     const entry = map.get(tx.category_id) || { categoryId: tx.category_id, value: 0 };

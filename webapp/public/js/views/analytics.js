@@ -4,7 +4,7 @@
  * Charts are hand-written SVG; no chart library is loaded.
  */
 
-import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency, isMetroTransaction } from '../store.js';
+import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency, isCardTransaction } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMonth, fmtDate, icon, donutChart, monthBounds, currentMonth,
   sumBy,
@@ -30,10 +30,10 @@ export async function render(root) {
   const rows = transactionsBetween(data.transactions, range.start, range.end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
   const stats = totals(rows, wallets, { scope: 'main' });
-  // The main trend counts money in the base currency outside the Metro card.
-  // The card gets its own trend below, so the two never mix.
-  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && !isMetroTransaction(tx, wallets));
-  const metroRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && isMetroTransaction(tx, wallets));
+  // The main trend counts money in the base currency outside card wallets.
+  // Cards get their own trend below, so the two never mix.
+  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
+  const cardRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && isCardTransaction(tx, wallets));
   const split = spendingByCategory(data, range.start, range.end);
   const previous = periodRange(period, true);
   const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end), wallets, { scope: 'main' });
@@ -42,7 +42,7 @@ export async function render(root) {
   const balance = totalBalance(data);
   const now = currentMonth();
 
-  last = { range, rows: baseRows, metroRows, data };
+  last = { range, rows: baseRows, cardRows, data };
   root.className = 'view view-insights';
   root.innerHTML = `
     <section class="hero hero-compact" aria-labelledby="insight-balance">
@@ -82,7 +82,7 @@ export async function render(root) {
         <div class="spline" data-spline></div>
       </section>
 
-      ${metroRows.length ? `
+      ${cardRows.length ? `
       <section class="card chart-card" aria-labelledby="card-trend-title">
         <div class="chart-head">
           <div class="chart-title-group">
@@ -191,7 +191,7 @@ function paintChart(root) {
   const cardHost = root.querySelector('[data-card-spline]');
   if (cardHost) {
     paintSpline(cardHost, {
-      rows: last.metroRows,
+      rows: last.cardRows,
       range: last.range,
       type: cardSeries,
       key: `card-${cardSeries}`,

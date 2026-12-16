@@ -86,6 +86,7 @@ function paintPhone() {
 // wins over the shipped file, so new captures need no code change.
 const GALLERY = {
   home: { file: 'home', label: 'Home dashboard' },
+  metro: { file: 'home-metro', label: 'Metro card home' },
   budgets: { file: 'budgets', label: 'Budget planner' },
   insights: { file: 'insights', label: 'Insights' },
   entry: { file: 'entry', label: 'Fast entry' },
