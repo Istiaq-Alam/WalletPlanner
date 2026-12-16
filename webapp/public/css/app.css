@@ -1871,6 +1871,28 @@ a.setting-row { text-decoration: none; }
   margin-left: 52px;
 }
 
+.glass-bg-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-basis: calc(100% - 52px);
+  margin-left: 52px;
+}
+
+.glass-bg-actions .btn { min-height: 44px; }
+
+.glass-bg-preview {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-sm);
+  background-size: cover;
+  background-position: center;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
 .skin-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

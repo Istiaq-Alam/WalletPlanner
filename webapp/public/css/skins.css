@@ -513,6 +513,32 @@
   border-bottom-color: rgba(255, 255, 255, 0.16);
 }
 
+/* Toast text follows the mode: white on dark glass, black on light glass. */
+:root[data-skin='liquidglass'] .toast {
+  color: #ffffff;
+  background-color: rgba(8, 24, 36, 0.74);
+  background-image: var(--glass-sheen);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+:root[data-skin='liquidglass']:not([data-theme='dark']) .toast {
+  color: #000000;
+  background-color: rgba(255, 255, 255, 0.80);
+  border-color: rgba(255, 255, 255, 0.92);
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .toast.error {
+  color: #ffffff;
+  background-color: rgba(127, 29, 29, 0.86);
+  border-color: rgba(254, 202, 202, 0.35);
+}
+
+:root[data-skin='liquidglass']:not([data-theme='dark']) .toast.error {
+  color: #000000;
+  background-color: rgba(254, 226, 226, 0.92);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
 /* ============================ VERTEX ONE ===============================
    Corporate and technical: cobalt and slate, blueprint grid, monospace
    figures, a numbered hero over a navy network render. */

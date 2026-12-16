@@ -45,6 +45,62 @@ const SKINS = [
 ];
 
 const THEME_OPTIONS = ['auto', 'light', 'dark'];
+const GLASS_BG_KEY = 'wp_liquidglass_bg';
+
+function getGlassBackground() {
+  try {
+    return localStorage.getItem(GLASS_BG_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Apply the local photo only while the Glass style is active. */
+function applyGlassBackground(skin = document.documentElement.dataset.skin) {
+  const root = document.documentElement;
+  const bg = getGlassBackground().replace(/["\\\n\r]/g, '');
+  if (skin === 'liquidglass' && bg) root.style.setProperty('--skin-photo', `url("${bg}")`);
+  else root.style.removeProperty('--skin-photo');
+}
+
+function loadGlassImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
+    img.src = url;
+  });
+}
+
+/** Shrink and compress the photo so it fits in local storage. */
+async function prepareGlassBackground(file) {
+  const img = await loadGlassImage(file);
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  if (!width || !height) throw new Error('empty');
+  const attempts = [
+    { max: 1600, quality: 0.82 },
+    { max: 1280, quality: 0.72 },
+    { max: 1024, quality: 0.62 },
+  ];
+  let dataUrl = '';
+  for (const { max, quality } of attempts) {
+    const scale = Math.min(1, max / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
+    ctx.drawImage(img, 0, 0, w, h);
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrl.length <= 3_500_000) break;
+  }
+  if (!dataUrl) throw new Error('empty');
+  return dataUrl;
+}
 
 const THEME_COLORS = {
   classic: { light: '#F6F8F7', dark: '#0F1412' },
@@ -64,6 +120,7 @@ export function applyTheme() {
   document.documentElement.dataset.accent = settings.accent || 'teal';
   const skin = settings.skin || 'classic';
   document.documentElement.dataset.skin = skin;
+  applyGlassBackground(skin);
   /* Two metas exist (light and dark media). Each one needs its own colour,
      else the dark browser bar keeps the classic tint under a new skin. */
   const colors = THEME_COLORS[skin] || THEME_COLORS.classic;
@@ -82,6 +139,8 @@ export async function render(root) {
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
   const account = getActiveAccount();
   const accountPhoto = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
+  const isGlass = (settings.skin || 'classic') === 'liquidglass';
+  const glassBg = getGlassBackground();
 
   root.className = 'view view-settings';
   root.innerHTML = `
@@ -146,6 +205,17 @@ export async function render(root) {
           </button>`).join('')}
         </div>
       </div>
+      ${isGlass ? `
+      <div class="setting-row setting-row-block glass-bg-row">
+        <span class="setting-icon setting-icon-soft">${icon('image', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.glassBackground')}</span><span class="setting-sub">${t('settings.glassBackgroundSub')}</span></span>
+        <div class="glass-bg-actions">
+          ${glassBg ? `<span class="glass-bg-preview" style="background-image:url('${escapeHtml(glassBg)}')" aria-hidden="true"></span>` : ''}
+          <input type="file" id="glass-bg-input" accept="image/*" class="sr-only" />
+          <label class="btn" for="glass-bg-input">${icon('image', 18)} ${glassBg ? t('settings.glassBackgroundChange') : t('settings.glassBackgroundUpload')}</label>
+          ${glassBg ? `<button class="btn danger" type="button" data-clear-glass-bg>${t('settings.glassBackgroundRemove')}</button>` : ''}
+        </div>
+      </div>` : ''}
       ${(settings.skin || 'classic') === 'classic' ? `
       <div class="setting-row setting-row-block">
         <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
@@ -378,6 +448,37 @@ export async function render(root) {
       toast(t('settings.skinApplied', { name: t(`settings.skins.${button.dataset.setSkin}Name`) }));
       render(root);
     });
+  });
+  root.querySelector('#glass-bg-input')?.addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast(t('settings.glassBackgroundType'), 'error');
+      return;
+    }
+    try {
+      const dataUrl = await prepareGlassBackground(file);
+      try {
+        localStorage.setItem(GLASS_BG_KEY, dataUrl);
+      } catch {
+        toast(t('settings.glassBackgroundTooLarge'), 'error');
+        return;
+      }
+      applyTheme();
+      toast(t('settings.glassBackgroundSaved'));
+      render(root);
+    } catch {
+      toast(t('settings.glassBackgroundError'), 'error');
+    }
+  });
+  root.querySelector('[data-clear-glass-bg]')?.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(GLASS_BG_KEY);
+    } catch { /* storage blocked */ }
+    applyTheme();
+    toast(t('settings.glassBackgroundRemoved'));
+    render(root);
   });
 
   /* Wallets */

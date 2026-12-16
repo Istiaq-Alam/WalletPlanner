@@ -8,6 +8,13 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.accent = raw.accent || 'teal';
     document.documentElement.dataset.skin = raw.skin || 'classic';
+    // Apply a local Glass background before first paint so it never flashes.
+    try {
+      var glassBg = localStorage.getItem('wp_liquidglass_bg');
+      if ((raw.skin || 'classic') === 'liquidglass' && glassBg) {
+        document.documentElement.style.setProperty('--skin-photo', 'url("' + glassBg.replace(/["\\\n\r]/g, '') + '")');
+      }
+    } catch (e) { /* storage blocked */ }
     // Set the language before first paint so Bangla text never flashes in English.
     document.documentElement.lang = raw.lang === 'bn' ? 'bn' : 'en';
   } catch (e) { /* defaults are already in the markup */ }
