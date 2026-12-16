@@ -50,7 +50,18 @@ app listens with `initPassiveMrtScanListener()`.
 
 ## iOS build
 
-Steps
+### Quick steps
+
+When you build on your Mac:
+
+1. Run `flutter pub get`.
+2. Run `cd ios && pod install`.
+3. Open `Runner.xcworkspace` in Xcode.
+4. Select your Apple Team and a unique bundle ID if needed.
+5. Build and run on an iPhone.
+6. Open the login page and tap **Continue with Google**.
+
+### Detailed steps
 
 1. Install Xcode from the Mac App Store. Open it once and accept the license.
 2. Install Flutter and CocoaPods on the Mac. Run `flutter doctor` and fix any red items.
