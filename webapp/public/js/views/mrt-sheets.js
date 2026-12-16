@@ -159,7 +159,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
           const scan = await scanMrtCard();
           const data = await loadAll();
           const result = await applyMrtScanResult(scan, data, { cardType: passType, currency: cardCurrency });
-          finish(onDone, t('mrt.scanSaved', { balance: taka(result.balance), imported: result.imported }));
+          finish(onDone, t('mrt.scanSaved', { balance: fmtWalletMoney(result.balance, walletCurrency(result.wallet)), imported: result.imported }));
         } catch (error) {
           setBusy(scanButton, false);
           errorBox.textContent = error?.key ? t(error.key) : (error.message || t('mrt.errors.nfcReadFailed'));

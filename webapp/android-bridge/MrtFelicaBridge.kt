@@ -84,6 +84,9 @@ class MrtFelicaBridge(private val activity: Activity) {
 
     private val adapter: NfcAdapter? = NfcAdapter.getDefaultAdapter(activity)
     @Volatile private var pendingScan: PendingScan? = null
+    /** Result of the last [scanCardAsync] call, polled by [takeScanResult]. */
+    private val asyncLock = Any()
+    private var asyncResult: String? = null
     /** True while a worker thread reads a tag; a second tap is ignored. */
     private val reading = AtomicBoolean(false)
 
@@ -168,6 +171,49 @@ class MrtFelicaBridge(private val activity: Activity) {
             errorJson("cancelled")
         } finally {
             if (pendingScan === scan) pendingScan = null
+        }
+    }
+
+    /**
+     * Non-blocking scan: returns at once. [takeScanResult] then returns the
+     * JSON result once it is ready, or null while the reader still waits.
+     */
+    @JavascriptInterface
+    fun scanCardAsync() {
+        if (!isEnabled()) {
+            synchronized(asyncLock) { asyncResult = errorJson("disabled") }
+            return
+        }
+        val scan = PendingScan()
+        val previous = pendingScan
+        pendingScan = scan
+        // A second concurrent call supersedes the first one.
+        if (previous != null) {
+            previous.result = errorJson("cancelled")
+            previous.latch.countDown()
+        }
+        synchronized(asyncLock) { asyncResult = null }
+        Thread {
+            val result = try {
+                val answered = scan.latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                if (!answered) errorJson("timeout") else (scan.result ?: errorJson("read_failed"))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                errorJson("cancelled")
+            } finally {
+                if (pendingScan === scan) pendingScan = null
+            }
+            synchronized(asyncLock) { asyncResult = result }
+        }.start()
+    }
+
+    /** Returns the finished [scanCardAsync] result once, or null while waiting. */
+    @JavascriptInterface
+    fun takeScanResult(): String? {
+        synchronized(asyncLock) {
+            val value = asyncResult ?: return null
+            asyncResult = null
+            return value
         }
     }
 

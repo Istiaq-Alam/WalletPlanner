@@ -70,11 +70,32 @@ export function transactionsBetween(transactions, start, end) {
   return transactions.filter((tx) => tx.transaction_at >= start && tx.transaction_at <= end);
 }
 
-export function totals(transactions) {
+/**
+ * Currency of the wallet that paid for an entry. A row stores no currency, so
+ * it always shows the currency of its wallet. Rows without a wallet use the
+ * base currency.
+ */
+export function transactionCurrency(tx, walletById = null, base = null) {
+  const wallet = tx && walletById ? walletById.get(tx.wallet_id) : null;
+  return wallet ? walletCurrency(wallet) : (base || getSettings().currency);
+}
+
+/** True when the entry is money in the base currency, so sums can include it. */
+export function inBaseCurrency(tx, walletById, base = null) {
+  return transactionCurrency(tx, walletById, base) === (base || getSettings().currency);
+}
+
+/**
+ * Income and expense sums. Only base-currency entries count: minor units of
+ * two different currencies cannot be added. `walletById` is a Map of wallets.
+ */
+export function totals(transactions, walletById = null) {
+  const base = getSettings().currency;
+  const rows = (transactions || []).filter((tx) => inBaseCurrency(tx, walletById, base));
   return {
-    income: sumBy(transactions.filter((tx) => tx.type === 'income'), (tx) => tx.amount_minor),
-    expense: sumBy(transactions.filter((tx) => tx.type === 'expense'), (tx) => tx.amount_minor),
-    count: transactions.length,
+    income: sumBy(rows.filter((tx) => tx.type === 'income'), (tx) => tx.amount_minor),
+    expense: sumBy(rows.filter((tx) => tx.type === 'expense'), (tx) => tx.amount_minor),
+    count: rows.length,
   };
 }
 
@@ -128,7 +149,9 @@ export function categoryBudget(data, categoryId, year, month) {
  */
 export function budgetProgress(data, year, month) {
   const { start, end } = monthBounds(year, month);
-  const monthTx = transactionsBetween(data.transactions, start, end).filter((tx) => tx.type === 'expense');
+  const wallets = walletMap(data);
+  const monthTx = transactionsBetween(data.transactions, start, end)
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets));
   const categorySpent = new Map();
   for (const tx of monthTx) {
     categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
@@ -175,7 +198,7 @@ export function budgetProgress(data, year, month) {
 export function safeToSpend(data, year, month, now = new Date()) {
   const { start, end } = monthBounds(year, month);
   const monthTx = transactionsBetween(data.transactions, start, end);
-  const stats = totals(monthTx);
+  const stats = totals(monthTx, walletMap(data));
   const budget = findingPlan(data, year, month);
   const monthlyIncome = Number(data.settings.monthly_income_minor) || 0;
   const balance = totalBalance(data);
@@ -225,7 +248,9 @@ function findingPlan(data, year, month) {
 /** Category spending for a date range, largest first. */
 export function spendingByCategory(data, start, end) {
   const categories = categoryMap(data);
-  const expenses = transactionsBetween(data.transactions, start, end).filter((tx) => tx.type === 'expense');
+  const wallets = walletMap(data);
+  const expenses = transactionsBetween(data.transactions, start, end)
+    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets));
   const map = new Map();
   for (const tx of expenses) {
     const entry = map.get(tx.category_id) || { categoryId: tx.category_id, value: 0 };

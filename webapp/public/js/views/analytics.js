@@ -4,7 +4,7 @@
  * Charts are hand-written SVG; no chart library is loaded.
  */
 
-import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance } from '../store.js';
+import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMonth, fmtDate, icon, donutChart, monthBounds, currentMonth,
   sumBy,
@@ -25,19 +25,21 @@ let last = null;
 export async function render(root) {
   const data = await loadAll();
   const range = periodRange(period);
+  const wallets = walletMap(data);
   const rows = transactionsBetween(data.transactions, range.start, range.end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
-  const stats = totals(rows);
+  const stats = totals(rows, wallets);
+  // The chart and the split only count money in the base currency.
+  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets));
   const split = spendingByCategory(data, range.start, range.end);
   const previous = periodRange(period, true);
-  const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end));
+  const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end), wallets);
   const saved = stats.income - stats.expense;
   const days = Math.max(Math.round((range.end - range.start) / 86400000), 1);
   const balance = totalBalance(data);
   const now = currentMonth();
 
-  last = { range, rows, data };
-
+  last = { range, rows: baseRows, data };
   root.className = 'view view-insights';
   root.innerHTML = `
     <section class="hero hero-compact" aria-labelledby="insight-balance">

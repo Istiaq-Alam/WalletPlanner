@@ -14,7 +14,7 @@ const DEFAULT_TIMEOUT_MS = 15000;
 /** Capability of the current shell: native FeliCa or manual only. */
 export function getMrtNfcStatus() {
   const api = typeof window !== 'undefined' ? window.WalletPlannerNFC : null;
-  const supported = Boolean(api && typeof api.scanCard === 'function');
+  const supported = Boolean(api && (typeof api.scanCard === 'function' || typeof api.scanCardAsync === 'function'));
   let enabled = false;
   if (supported) {
     try {
@@ -116,19 +116,57 @@ export async function scanMrtCard({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const status = getMrtNfcStatus();
   if (!status.supported) throw nfcError('mrt.errors.nfcUnsupported', 'unsupported');
   if (!status.enabled) throw nfcError('mrt.errors.nfcDisabled', 'disabled');
+  const api = window.WalletPlannerNFC;
   let timer = null;
   try {
-    const nativeCall = Promise.resolve().then(() => window.WalletPlannerNFC.scanCard());
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        // Stop the native reader so the radio is not left polling.
+    let raw;
+    if (typeof api.scanCardAsync === 'function' && typeof api.takeScanResult === 'function') {
+      // Non-blocking bridge: start the read and poll for its result, so the
+      // page keeps drawing and stays responsive while the reader waits.
+      raw = await new Promise((resolve, reject) => {
+        const started = Date.now();
+        const poll = () => {
+          let value = null;
+          try {
+            value = api.takeScanResult();
+          } catch {
+            value = null;
+          }
+          if (value != null) {
+            resolve(value);
+            return;
+          }
+          if (Date.now() - started >= timeoutMs) {
+            try {
+              if (typeof api.cancelScan === 'function') api.cancelScan();
+            } catch { /* bridge already gone */ }
+            reject(nfcError('mrt.errors.nfcTimeout', 'timeout'));
+            return;
+          }
+          timer = setTimeout(poll, 60);
+        };
         try {
-          if (typeof window.WalletPlannerNFC.cancelScan === 'function') window.WalletPlannerNFC.cancelScan();
-        } catch { /* bridge already gone */ }
-        reject(nfcError('mrt.errors.nfcTimeout', 'timeout'));
-      }, timeoutMs);
-    });
-    const raw = await Promise.race([nativeCall, timeout]);
+          api.scanCardAsync();
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        poll();
+      });
+    } else {
+      // Older wrapper: scanCard() blocks until a card answers or it times out.
+      const nativeCall = Promise.resolve().then(() => api.scanCard());
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          // Stop the native reader so the radio is not left polling.
+          try {
+            if (typeof api.cancelScan === 'function') api.cancelScan();
+          } catch { /* bridge already gone */ }
+          reject(nfcError('mrt.errors.nfcTimeout', 'timeout'));
+        }, timeoutMs);
+      });
+      raw = await Promise.race([nativeCall, timeout]);
+    }
     return normalizeMrtScan(raw);
   } catch (error) {
     throw toLocalizedError(error);

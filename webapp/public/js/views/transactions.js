@@ -2,7 +2,7 @@
  * Activity: searchable, filterable history grouped by day.
  */
 
-import { loadAll } from '../store.js';
+import { loadAll, totals, transactionCurrency } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtDate, fmtDayLabel, icon, openSheet, closeSheet, toast, sumBy,
 } from '../ui.js';
@@ -22,10 +22,13 @@ export async function render(root) {
   const data = await loadAll();
   const categories = new Map(data.categories.map((category) => [category.id, category]));
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
+  const base = data.settings.currency;
+  const rowCurrency = (tx) => transactionCurrency(tx, wallets, base);
   const filtered = filterRows(data.transactions, state);
   const groups = groupByDay(filtered);
-  const income = sumBy(filtered.filter((tx) => tx.type === 'income'), (tx) => tx.amount_minor);
-  const expense = sumBy(filtered.filter((tx) => tx.type === 'expense'), (tx) => tx.amount_minor);
+  const sums = totals(filtered, wallets);
+  const income = sums.income;
+  const expense = sums.expense;
   const activeFilters = [state.wallet !== 'all', state.category !== 'all', Boolean(state.from || state.to)].filter(Boolean).length;
 
   root.className = 'view';
@@ -123,12 +126,14 @@ export async function render(root) {
       map.get(key).push(tx);
     }
     return [...map.entries()].map(([key, list]) => {
-      const net = sumBy(list, (tx) => (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor));
+      // Only base-currency rows add into one net figure.
+      const counted = list.filter((tx) => rowCurrency(tx) === base);
+      const net = sumBy(counted, (tx) => (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor));
       return `
         <div>
           <div class="tx-group-label">
             <span>${escapeHtml(fmtDayLabel(list[0].transaction_at))}</span>
-            <span>${net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(net))}</span>
+            ${counted.length ? `<span>${net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(net))}</span>` : ''}
           </div>
           <div class="tx-list">
             ${list.map((tx) => row(tx)).join('')}
@@ -152,7 +157,7 @@ export async function render(root) {
           <span class="tx-title">${escapeHtml(tx.note || categoryName)}</span>
           <span class="tx-meta">${escapeHtml(meta)}${tx.receipt_key ? `${meta ? ' · ' : ''}${icon('receipt', 12)}` : ''}</span>
         </span>
-        <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${fmtMoney(tx.amount_minor)}</span>
+        <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${fmtMoney(tx.amount_minor, { currency: rowCurrency(tx) })}</span>
       </button>`;
   }
 }

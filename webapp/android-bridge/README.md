@@ -78,13 +78,19 @@ override fun onNewIntent(intent: Intent) {
 }
 ```
 
-Load the app URL in the WebView. When the user taps **Scan card**, the page
-calls `WalletPlannerNFC.scanCard()`, which waits on a background thread until a
-card answers, the timeout runs out or `cancelScan()` is called.
+Load the app URL in the WebView. The page calls `WalletPlannerNFC.scanCardAsync()`
+and then polls `takeScanResult()` until a card answers, the timeout runs out or
+`cancelScan()` is called. These calls return at once, so the WebView stays
+responsive and the "Card is scanning" state can paint. Older wrappers that only
+expose `scanCard()` still work: that call waits on a background thread and
+returns the same JSON string.
 
 ## Bridge contract
 
-`scanCard()` returns a JSON string, never throws:
+`scanCardAsync()` starts a scan and returns `true` when it starts.
+`takeScanResult()` returns the JSON string below once, then `null` until the
+next scan finishes. `scanCard()` returns the same JSON string directly, never
+throws:
 
 - Success: `{ "idm": "0123...", "serial": "", "balanceBdt": 425, "trips": [ ... ] }`
   - Each trip: `txSeq`, `type` (`ride` or `topup`), `amountBdt`,

@@ -5,7 +5,7 @@
  */
 
 import {
-  loadAll, walletBalances, defaultWallet,
+  loadAll, walletBalances, defaultWallet, transactionCurrency,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
@@ -945,20 +945,25 @@ function openExportSheet(data) {
 /** Transaction rows as plain values, shared by every format. */
 function transactionRows(data) {
   const categories = new Map(data.categories.map((row) => [row.id, row.name]));
-  const wallets = new Map(data.wallets.map((row) => [row.id, row.name]));
-  const symbol = currencyInfo(getSettings().currency).symbol;
+  const wallets = new Map(data.wallets.map((row) => [row.id, row]));
   return data.transactions
     .slice()
     .sort((a, b) => a.transaction_at - b.transaction_at)
-    .map((tx) => ({
-      date: new Date(tx.transaction_at).toISOString().slice(0, 10),
-      type: tx.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
-      category: categories.get(tx.category_id) || '',
-      wallet: wallets.get(tx.wallet_id) || '',
-      amount: (tx.amount_minor / 100).toFixed(2),
-      symbol,
-      note: tx.note || '',
-    }));
+    .map((tx) => {
+      const wallet = wallets.get(tx.wallet_id);
+      const currency = wallet ? walletCurrency(wallet) : getSettings().currency;
+      return {
+        date: new Date(tx.transaction_at).toISOString().slice(0, 10),
+        type: tx.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
+        category: categories.get(tx.category_id) || '',
+        wallet: wallet?.name || '',
+        // Each row keeps its own currency, so a report is never mislabelled.
+        amount: (tx.amount_minor / 100).toFixed(2),
+        symbol: currencyInfo(currency).symbol,
+        currency,
+        note: tx.note || '',
+      };
+    });
 }
 
 function exportCsv(data) {
@@ -978,13 +983,13 @@ function exportExcel(data) {
   const rows = transactionRows(data);
   const head = [
     t('settings.reportDate'), t('settings.reportType'), t('settings.reportCategory'), t('settings.reportWallet'),
-    t('settings.reportAmountHeader', { symbol: rows[0]?.symbol || '' }), t('settings.reportNote'),
+    t('settings.reportAmount'), t('settings.reportNote'),
   ];
   const cells = (values, style) => values
     .map((value) => `<Cell ss:StyleID="${style}"><Data ss:Type="${typeof value === 'number' ? 'Number' : 'String'}">${escapeHtml(String(value))}</Data></Cell>`)
     .join('');
   const body = rows
-    .map((row) => `<Row>${cells([row.date, row.type, row.category, row.wallet, row.amount, row.note], 'body')}</Row>`)
+    .map((row) => `<Row>${cells([row.date, row.type, row.category, row.wallet, row.symbol + row.amount, row.note], 'body')}</Row>`)
     .join('');
   const xml = `<?xml version="1.0"?>
 <?mso-application progid="Excel.Sheet"?>
@@ -1007,8 +1012,14 @@ function exportExcel(data) {
 /** Open a print-ready report. The browser's print dialog saves it as PDF. */
 function exportPdf(data) {
   const rows = transactionRows(data);
-  const symbol = currencyInfo(getSettings().currency).symbol;
-  const total = data.transactions.reduce((sum, tx) => sum + (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor), 0);
+  const baseCurrency = getSettings().currency;
+  const symbol = currencyInfo(baseCurrency).symbol;
+  const walletById = new Map(data.wallets.map((row) => [row.id, row]));
+  // Amounts in other currencies never add into a base-currency net figure.
+  const total = data.transactions.reduce((sum, tx) => {
+    if (transactionCurrency(tx, walletById, baseCurrency) !== baseCurrency) return sum;
+    return sum + (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor);
+  }, 0);
   const money = (minor) => `${minor < 0 ? '-' : ''}${symbol}${Math.abs(minor / 100).toFixed(2)}`;
   const report = window.open('', '_blank');
   if (!report) {

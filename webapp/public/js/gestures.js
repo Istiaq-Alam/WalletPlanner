@@ -212,7 +212,7 @@ function longPressRows() {
 
 async function quickActions(id) {
   if (!id) return;
-  const [{ getRow, softDeleteRow }, { openSheet, confirmSheet, toast, fmtMoney, fmtDate, escapeHtml }, api, entry] = await Promise.all([
+  const [{ getRow, getAll, softDeleteRow }, { openSheet, confirmSheet, toast, fmtMoney, fmtDate, escapeHtml, walletCurrency }, api, entry] = await Promise.all([
     import('./db-offline.js'),
     import('./ui.js'),
     import('./api.js'),
@@ -220,6 +220,8 @@ async function quickActions(id) {
   ]);
   const tx = await getRow('transactions', id);
   if (!tx || tx.deleted_at) return;
+  const txWallet = tx.wallet_id ? (await getAll('wallets')).find((wallet) => wallet.id === tx.wallet_id) : null;
+  const txCurrency = txWallet ? walletCurrency(txWallet) : undefined;
 
   openSheet({
     title: 'Quick actions',
@@ -227,7 +229,7 @@ async function quickActions(id) {
       <div class="sheet-head">
         <div>
           <p class="field-hint">${escapeHtml(fmtDate(tx.transaction_at, 'long'))}</p>
-          <h2 class="sheet-title">${fmtMoney(tx.amount_minor)}</h2>
+          <h2 class="sheet-title">${fmtMoney(tx.amount_minor, { currency: txCurrency })}</h2>
         </div>
         <button class="icon-btn" type="button" data-act="close" aria-label="Close">✕</button>
       </div>

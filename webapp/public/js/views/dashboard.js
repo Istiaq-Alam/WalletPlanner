@@ -5,6 +5,7 @@
 
 import {
   loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
+  transactionCurrency,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
@@ -23,6 +24,83 @@ import {
 
 let month = currentMonth();
 const HIDE_KEY = 'wp_hide_balance';
+
+const METRO_HOLD_MS = 2500;
+const METRO_RETRY_MS = 900;
+
+// Metro NFC tap loop. It runs only while the flipped Metro Card is open.
+let metroOpen = false;
+let metroScanRun = 0;
+let metroScanTimer = null;
+let metroHoldUntil = 0;
+
+function stopMetroScan() {
+  metroScanRun += 1;
+  if (metroScanTimer) {
+    clearTimeout(metroScanTimer);
+    metroScanTimer = null;
+  }
+  cancelMrtScan();
+}
+
+function setMetroScanUi(root, scanning) {
+  const card = root.querySelector('.card-deck.is-flipped .metro-card');
+  if (!card) return;
+  card.classList.toggle('is-scanning', scanning);
+  card.querySelectorAll('[data-mrt-scanning]').forEach((el) => { el.hidden = !scanning; });
+  card.querySelectorAll('[data-mrt-scan-idle]').forEach((el) => { el.hidden = scanning; });
+}
+
+function armMetroScan(root, data, delayMs = 0) {
+  stopMetroScan();
+  const run = metroScanRun;
+  const start = () => {
+    metroScanTimer = null;
+    if (run !== metroScanRun || !metroOpen) return;
+    runMetroScan(root, data, run);
+  };
+  if (delayMs > 0) metroScanTimer = setTimeout(start, delayMs);
+  else start();
+}
+
+async function runMetroScan(root, data, run) {
+  if (run !== metroScanRun || !metroOpen) return;
+  const status = getMrtNfcStatus();
+  if (!status.supported) return;
+  if (!status.enabled) {
+    setMetroScanUi(root, false);
+    return;
+  }
+  setMetroScanUi(root, true);
+  try {
+    const scan = await scanMrtCard();
+    if (run !== metroScanRun || !metroOpen) return;
+    const result = await applyMrtScanResult(scan, data);
+    if (run !== metroScanRun || !metroOpen) return;
+    toast(t('mrt.scanSaved', {
+      balance: fmtWalletMoney(result.balance, walletCurrency(result.wallet)),
+      imported: localizeDigits(result.imported),
+    }));
+    // Keep the fresh balance on screen for a moment, then listen again.
+    metroHoldUntil = Date.now() + METRO_HOLD_MS;
+    render(root, { keepMetro: true });
+  } catch (error) {
+    if (run !== metroScanRun || !metroOpen) return;
+    const code = error?.code || '';
+    if (code === 'cancelled' || code === 'canceled') return;
+    if (code === 'timeout' || code === 'removed' || code === 'card_removed' || code === 'no_card') {
+      // No card on the reader yet: listen again without a message.
+      metroScanTimer = setTimeout(() => {
+        metroScanTimer = null;
+        if (run !== metroScanRun || !metroOpen) return;
+        runMetroScan(root, data, run);
+      }, METRO_RETRY_MS);
+      return;
+    }
+    setMetroScanUi(root, false);
+    toast(error?.key ? t(error.key) : error.message, 'error');
+  }
+}
 
 /** Name of the category that holds most of the money for one side of the ledger. */
 function topCategoryName(list, categoryMap) {
@@ -43,12 +121,17 @@ function withCategory(label, categoryName) {
   return categoryName ? `${label} (${escapeHtml(categoryName)})` : label;
 }
 
-export async function render(root) {
+export async function render(root, { keepMetro = false } = {}) {
+  if (!keepMetro) {
+    metroOpen = false;
+    stopMetroScan();
+  }
   const data = await loadAll();
   const { start, end } = monthBounds(month.year, month.month);
+  const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
     .sort((a, b) => b.transaction_at - a.transaction_at);
-  const stats = totals(monthTx);
+  const stats = totals(monthTx, wallets);
   const budgets = budgetProgress(data, month.year, month.month);
   const safe = safeToSpend(data, month.year, month.month);
   const goals = goalProgress(data);
@@ -81,7 +164,7 @@ export async function render(root) {
           <button class="icon-btn" type="button" data-install-dismiss aria-label="${t('common.notNow')}">${icon('close', 18)}</button>
         </div>` : ''}
 
-      <div class="card-deck" data-card-deck>
+      <div class="card-deck ${metroOpen ? 'is-flipped' : ''}" data-card-deck>
         <div class="card-deck-inner">
           <section class="hero card-face card-face-front" aria-labelledby="balance-label">
             <div class="hero-top">
@@ -167,7 +250,7 @@ export async function render(root) {
       </div>
       ${firstRun ? firstRunCard() : recent.length ? `
         <div class="tx-list">
-          ${recent.map((tx) => transactionRow(tx, categories)).join('')}
+          ${recent.map((tx) => transactionRow(tx, categories, wallets)).join('')}
         </div>` : `
         <div class="empty">
           <div class="empty-icon">${icon('inbox', 24)}</div>
@@ -224,36 +307,49 @@ function wire(root, data) {
     });
   });
 
-  const deck = wireCardDeck(root);
+  const deck = wireCardDeck(root, (open) => {
+    metroOpen = open;
+    if (open) {
+      metroHoldUntil = 0;
+      armMetroScan(root, data);
+    } else {
+      stopMetroScan();
+      setMetroScanUi(root, false);
+    }
+  });
   const mrtWallet = mrtCardWallets(data)[0] || null;
-  root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMrtSetupSheet({ root, onDone: () => render(root) }));
-  root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMrtRideSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
-  root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: () => render(root) }));
-  root.querySelector('[data-mrt-sync]')?.addEventListener('click', async (event) => {
+  const done = () => {
+    metroOpen = false;
+    stopMetroScan();
+    render(root);
+  };
+  // Pause the tap loop while a sheet is open; start it again if the sheet closes unsaved.
+  const openMetroSheet = (open) => {
+    stopMetroScan();
+    setMetroScanUi(root, false);
+    Promise.resolve()
+      .then(open)
+      .catch(() => {})
+      .then(() => {
+        if (metroOpen && deck?.classList.contains('is-flipped')) armMetroScan(root, data);
+      });
+  };
+  root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMetroSheet(() => openMrtSetupSheet({ root, onDone: done })));
+  root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMetroSheet(() => openMrtRideSheet({ wallet: mrtWallet, root, onDone: done })));
+  root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMetroSheet(() => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: done })));
+  root.querySelector('[data-mrt-sync]')?.addEventListener('click', () => {
     // NFC is only live while the flipped Metro Card is open.
     if (!deck?.classList.contains('is-flipped')) return;
     // Without the native FeliCa reader, the balance is checked by hand at the gate.
     if (!getMrtNfcStatus().supported) {
-      openMrtReconcileSheet({ wallet: mrtWallet, root, onDone: () => render(root) });
+      openMetroSheet(() => openMrtReconcileSheet({ wallet: mrtWallet, root, onDone: done }));
       return;
     }
-    const button = event.currentTarget;
-    setBusy(button, true, t('mrt.scanButton'));
-    try {
-      const scan = await scanMrtCard();
-      const result = await applyMrtScanResult(scan, data);
-      toast(t('mrt.scanSaved', {
-        balance: fmtWalletMoney(result.balance),
-        imported: localizeDigits(result.imported),
-      }));
-      render(root);
-    } catch (error) {
-      setBusy(button, false);
-      // Closing the card cancels the read; that is not an error to show.
-      if (!deck.classList.contains('is-flipped') || error?.code === 'cancelled' || error?.code === 'canceled') return;
-      toast(error?.key ? t(error.key) : error.message, 'error');
-    }
+    metroHoldUntil = 0;
+    armMetroScan(root, data);
   });
+  // A flipped Metro Card listens for a tap at once; after a scan it re-arms.
+  if (metroOpen) armMetroScan(root, data, Math.max(0, metroHoldUntil - Date.now()));
 
   root.querySelector('[data-toggle-balance]')?.addEventListener('click', (event) => {
     const button = event.currentTarget;
@@ -355,6 +451,7 @@ function metroCardHtml(wallet, balance) {
         <div class="metro-mid">
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
           <p class="metro-balance">${escapeHtml(fmtWalletMoney(balance, walletCurrency(wallet)))}</p>
+          <p class="metro-scan-line" data-mrt-scanning hidden><span class="metro-scan-dot" aria-hidden="true"></span>${escapeHtml(t('mrt.scanning'))}</p>
           ${lastSync ? `<div class="metro-tags"><span class="metro-tag metro-tag-sync">${escapeHtml(lastSync)}</span></div>` : ''}
         </div>
         <div class="metro-actions">
@@ -368,6 +465,7 @@ function metroCardHtml(wallet, balance) {
 
 /** Back face when there is no Metro Card yet. */
 function metroEmptyHtml() {
+  const nfc = getMrtNfcStatus().supported;
   return `
     <article class="metro-card metro-empty card-face card-face-back" aria-hidden="true" inert>
       <div class="metro-body">
@@ -379,9 +477,15 @@ function metroEmptyHtml() {
           <span class="metro-empty-icon">${icon('bus', 22)}</span>
           <div>
             <p class="metro-wordmark">${escapeHtml(t('mrt.addMrt'))}</p>
-            <p class="metro-empty-hint">${escapeHtml(t('mrt.emptyBackHint'))}</p>
+            <p class="metro-empty-hint">${escapeHtml(t(nfc ? 'mrt.tapCardHint' : 'mrt.emptyBackHint'))}</p>
           </div>
         </div>
+        ${nfc ? `
+        <div class="metro-mid metro-mid-empty">
+          <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
+          <p class="metro-balance metro-scan-idle" data-mrt-scan-idle>${escapeHtml(t('mrt.tapCardShort'))}</p>
+          <p class="metro-scan-line metro-scan-line-lg" data-mrt-scanning hidden><span class="metro-scan-dot" aria-hidden="true"></span>${escapeHtml(t('mrt.scanning'))}</p>
+        </div>` : ''}
         <div class="metro-actions">
           <button class="metro-action" type="button" data-mrt-add>${icon('plus', 16)}<span>${escapeHtml(t('mrt.addMrt'))}</span></button>
         </div>
@@ -394,21 +498,24 @@ function metroEmptyHtml() {
  * Metro button) flips it in 3D. The front face is `inert` while the back is
  * open, so the card's own controls only work on the visible side.
  */
-function wireCardDeck(root) {
+function wireCardDeck(root, onFlip = null) {
   const deck = root.querySelector('[data-card-deck]');
   if (!deck) return null;
   const front = deck.querySelector('.card-face-front');
   const back = deck.querySelector('.card-face-back');
   const openBtn = deck.querySelector('[data-mrt-flip]');
   const closeBtn = deck.querySelector('[data-mrt-flip-back]');
-  const setFlipped = (flipped) => {
-    if (deck.classList.contains('is-flipped') === flipped) return;
-    const hadFocus = deck.contains(document.activeElement);
-    deck.classList.toggle('is-flipped', flipped);
+  const syncFaces = (flipped) => {
     front?.toggleAttribute('inert', flipped);
     back?.toggleAttribute('inert', !flipped);
     front?.setAttribute('aria-hidden', String(flipped));
     back?.setAttribute('aria-hidden', String(!flipped));
+  };
+  const setFlipped = (flipped) => {
+    if (deck.classList.contains('is-flipped') === flipped) return;
+    const hadFocus = deck.contains(document.activeElement);
+    deck.classList.toggle('is-flipped', flipped);
+    syncFaces(flipped);
     // NFC reads are cancelled when the card closes; they only run while open.
     if (!flipped) cancelMrtScan();
     if (hadFocus) {
@@ -416,7 +523,10 @@ function wireCardDeck(root) {
       const target = flipped ? closeBtn : openBtn;
       target?.focus({ preventScroll: true });
     }
+    onFlip?.(flipped);
   };
+  // A deck rendered already flipped must start with the right face active.
+  syncFaces(deck.classList.contains('is-flipped'));
   openBtn?.addEventListener('click', () => setFlipped(true));
   closeBtn?.addEventListener('click', () => setFlipped(false));
   // Double-click flips the deck both ways, except on the card's own buttons.
@@ -614,7 +724,7 @@ function walletLines(data) {
       </div>`).join('');
 }
 
-function transactionRow(tx, categories) {
+function transactionRow(tx, categories, walletById) {
   const category = categories.get(tx.category_id);
   const color = category?.color_hex || '#7b857f';
   return `
@@ -624,7 +734,7 @@ function transactionRow(tx, categories) {
         <span class="tx-title">${escapeHtml(tx.note || translateCategoryName(category) || t('dashboard.transaction'))}</span>
         <span class="tx-meta">${escapeHtml(fmtDate(tx.transaction_at))}</span>
       </span>
-      <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${escapeHtml(fmtMoney(tx.amount_minor))}</span>
+      <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${escapeHtml(fmtMoney(tx.amount_minor, { currency: transactionCurrency(tx, walletById) }))}</span>
     </button>`;
 }
 

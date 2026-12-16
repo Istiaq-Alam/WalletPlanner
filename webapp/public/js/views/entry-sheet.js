@@ -447,7 +447,7 @@ export async function openTransactionDetail(transaction) {
       <div class="sheet-body">
         <div class="amount-box">
           <div class="amount-type"><span>${transaction.type === 'income' ? t('dashboard.income') : t('dashboard.expense')}</span><span>${escapeHtml(fmtDate(transaction.transaction_at))}</span></div>
-          <div class="amount-value ${transaction.type}">${fmtMoney(transaction.amount_minor)}</div>
+          <div class="amount-value ${transaction.type}">${fmtMoney(transaction.amount_minor, { currency: wallet ? walletCurrency(wallet) : undefined })}</div>
         </div>
         ${transaction.note ? `<div class="field"><span class="label">${t('entry.titleLabel')}</span><p>${escapeHtml(transaction.note)}</p></div>` : ''}
         ${receiptHtml}
