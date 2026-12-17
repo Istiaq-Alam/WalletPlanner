@@ -10,7 +10,7 @@
  * after the change and moves only the difference onto the card.
  */
 
-import { getAll, getRow, getSettings, putRow } from './db-offline.js';
+import { getAll, getRow, getSettings, putRow, softDeleteRow } from './db-offline.js';
 import { currencyInfo, walletCurrency } from './ui.js';
 import { t } from './i18n.js';
 import { calculateMrtFare, getMrtStation } from './mrt-fare.js';
@@ -264,14 +264,32 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     if (Object.keys(patch).length) wallet = await putRow('wallets', { ...wallet, ...patch });
   }
 
-  // Read raw rows, not the view model: a soft-deleted row still owns its ref.
+  // The card history is the source of truth. Replace every entry on the card
+  // from the last known day to now, so a manual entry and a scanned tap for
+  // the same journey can never both stay in the ledger.
   const allTransactions = await getAll('transactions');
-  const knownRefs = new Set(allTransactions.map((tx) => tx.external_ref).filter(Boolean));
+  const cutoff = lastCardDayStart(allTransactions, wallet.id);
+  let replaced = 0;
+  if (cutoff != null) {
+    for (const tx of allTransactions) {
+      if (!tx || tx.deleted_at || tx.wallet_id !== wallet.id) continue;
+      if ((Number(tx.transaction_at) || 0) < cutoff) continue;
+      await softDeleteRow('transactions', tx.id);
+      replaced += 1;
+    }
+  }
+  // Only live rows own a reference now; removed rows are deleted on sync
+  // before the fresh scanned rows are inserted.
+  const liveTransactions = liveRows(await getAll('transactions'));
+  const knownRefs = new Set(liveTransactions.map((tx) => tx.external_ref).filter(Boolean));
   let imported = 0;
   let skipped = 0;
   for (const trip of scanPayload.trips || []) {
     // An entry with no exit yet has no fare and is not a ledger row.
     if (trip.midJourney) continue;
+    const tripTime = Number(trip.timestamp) || Date.now();
+    // Older history stays as it is; the scan replaces from the last day on.
+    if (cutoff != null && tripTime < cutoff) { skipped += 1; continue; }
     // IDm + card sequence is unique: a repeat scan never duplicates a row.
     const ref = `mrt:${idm}:${trip.uid || trip.txSeq}`;
     if (knownRefs.has(ref)) { skipped += 1; continue; }
@@ -286,7 +304,7 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
       wallet_id: wallet.id,
       amount_minor: Math.round(Math.max(0, Number(trip.amountBdt) || 0) * baseFactor()),
       note: isTopup ? 'Metro top-up' : (route || 'Metro ride'),
-      transaction_at: Number(trip.timestamp) || Date.now(),
+      transaction_at: tripTime,
       is_pending: 0,
       external_ref: ref,
     });
@@ -320,7 +338,21 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     last_nfc_sync_at: Date.now(),
     ...(detailsChanged ? { details: JSON.stringify(details) } : {}),
   });
-  return { wallet, imported, skipped, created, balance: target, balanceKnown, inTransit };
+  return { wallet, imported, skipped, replaced, created, balance: target, balanceKnown, inTransit };
+}
+
+/** Start of the local day of the newest live entry for one Metro card. */
+function lastCardDayStart(transactions, walletId) {
+  let latest = 0;
+  for (const tx of transactions || []) {
+    if (!tx || tx.deleted_at || tx.wallet_id !== walletId) continue;
+    const time = Number(tx.transaction_at) || 0;
+    if (time > latest) latest = time;
+  }
+  if (!latest) return null;
+  const date = new Date(latest);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
 }
 
 /**

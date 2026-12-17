@@ -17,7 +17,7 @@ import {
   getAll, getActiveAccount,
 } from '../db-offline.js';
 import {
-  t, currentLanguage, languageMeta, setLanguage, SUPPORTED_LANGUAGES,
+  t, currentLanguage, languageMeta, setLanguage, SUPPORTED_LANGUAGES, localizeDigits,
   translateCategoryName, translateWalletName,
 } from '../i18n.js';
 import { APP_VERSION } from '../version.js';
@@ -138,7 +138,8 @@ export function applyTheme() {
 export async function render(root) {
   const data = await loadAll();
   const settings = data.settings;
-  const balances = walletBalances(data);
+  // Deleted wallets leave orphan rows. Do not show them as a "No wallet" row.
+  const balances = walletBalances(data).filter(({ wallet }) => wallet.id);
   const preferred = defaultWallet(data);
   const recurring = data.recurring.slice().sort((a, b) => a.note?.localeCompare(b.note || '') || 0);
   const account = getActiveAccount();
@@ -262,6 +263,11 @@ export async function render(root) {
       <button class="setting-row" type="button" data-add-wallet>
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-adjust-wallet>
+        <span class="setting-icon setting-icon-soft">${icon('refresh', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.adjustWallet')}</span><span class="setting-sub">${t('settings.adjustWalletSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
@@ -495,6 +501,7 @@ export async function render(root) {
   });
   root.querySelector('[data-add-wallet]').addEventListener('click', () => openWalletSheet(null, data.wallets.length, root));
   root.querySelector('[data-add-mrt]')?.addEventListener('click', () => openMrtSetupSheet({ root, onDone: () => render(root) }));
+  root.querySelector('[data-adjust-wallet]')?.addEventListener('click', () => openAdjustWalletSheet(data, root));
 
   /* Categories */
   root.querySelectorAll('[data-category]').forEach((button) => {
@@ -782,6 +789,105 @@ function openWalletSheet(wallet, walletCount, root) {
         closeSheet();
         toast(t('settings.walletDeleted'));
         render(root);
+      });
+    },
+  });
+}
+
+function openAdjustWalletSheet(data, root) {
+  const rows = walletBalances(data).filter(({ wallet }) => wallet.id);
+  if (!rows.length) {
+    toast(t('settings.adjustNoWallet'), 'error');
+    return;
+  }
+  const initial = rows.find((row) => row.wallet.is_default) || rows[0];
+  let selectedId = initial.wallet.id;
+  const rowFor = (id) => rows.find((row) => row.wallet.id === id) || rows[0];
+  const shown = (row) => fmtWalletMoney(row.balance, row.currency);
+
+  openSheet({
+    title: t('settings.adjustWallet'),
+    render: () => {
+      const row = rowFor(selectedId);
+      const decimals = currencyInfo(row.currency).decimals;
+      return `
+        <div class="sheet-head"><h2 class="sheet-title">${t('settings.adjustWallet')}</h2>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+        </div>
+        <div class="sheet-body">
+          <div class="field">
+            <label class="label" for="adj-wallet">${t('settings.adjustWalletSelect')}</label>
+            <select class="select" id="adj-wallet">
+              ${rows.map((item) => `<option value="${escapeHtml(item.wallet.id)}" ${item.wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(`${translateWalletName(item.wallet)} · ${shown(item)}`)}</option>`).join('')}
+            </select>
+          </div>
+          <p class="mrt-sheet-sub" id="adj-current">${escapeHtml(t('settings.adjustSubtitle', { name: translateWalletName(row.wallet), balance: shown(row) }))}</p>
+          <div class="field">
+            <label class="label" for="adj-balance">${t('settings.adjustBalanceLabel')}</label>
+            <input class="input" id="adj-balance" inputmode="decimal" autocomplete="off"
+              value="${escapeHtml(localizeDigits((row.balance / 10 ** decimals).toFixed(decimals)))}" />
+            <p class="field-hint">${escapeHtml(t('settings.adjustHint'))}</p>
+            <p class="field-error" id="adj-error" role="alert" hidden></p>
+          </div>
+          <div class="sheet-actions">
+            <button class="btn primary" type="button" data-act="save">${t('settings.adjustSave')}</button>
+          </div>
+        </div>`;
+    },
+    mount: (sheet, close) => {
+      sheet.querySelector('[data-act="close"]').addEventListener('click', close);
+      const select = sheet.querySelector('#adj-wallet');
+      const input = sheet.querySelector('#adj-balance');
+      const current = sheet.querySelector('#adj-current');
+      const errorBox = sheet.querySelector('#adj-error');
+      const save = sheet.querySelector('[data-act="save"]');
+      const fill = (id) => {
+        const row = rowFor(id);
+        const decimals = currencyInfo(row.currency).decimals;
+        current.textContent = t('settings.adjustSubtitle', { name: translateWalletName(row.wallet), balance: shown(row) });
+        input.value = localizeDigits((row.balance / 10 ** decimals).toFixed(decimals));
+        errorBox.hidden = true;
+      };
+      select.addEventListener('change', () => {
+        selectedId = select.value;
+        fill(selectedId);
+      });
+      save.addEventListener('click', async () => {
+        const row = rowFor(selectedId);
+        const raw = input.value.trim();
+        const ascii = raw.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+        if (!ascii || !/^\d+(?:[.,]\d+)?$/.test(ascii)) {
+          errorBox.textContent = t('settings.adjustError');
+          errorBox.hidden = false;
+          return;
+        }
+        const target = parseAmountToMinor(raw, row.currency);
+        if (!Number.isFinite(target) || target < 0) {
+          errorBox.textContent = t('settings.adjustError');
+          errorBox.hidden = false;
+          return;
+        }
+        const diff = target - row.balance;
+        if (!diff) {
+          closeSheet();
+          toast(t('settings.adjustSame'));
+          return;
+        }
+        setBusy(save, true);
+        try {
+          await putRow('wallets', {
+            ...row.wallet,
+            opening_balance_minor: (Number(row.wallet.opening_balance_minor) || 0) + diff,
+          });
+          window.dispatchEvent(new Event('wp:changed'));
+          closeSheet();
+          toast(t('settings.adjustDone', { name: translateWalletName(row.wallet), balance: fmtWalletMoney(target, row.currency) }));
+          render(root);
+        } catch (error) {
+          setBusy(save, false);
+          errorBox.textContent = t('common.couldNotSave', { message: error.message });
+          errorBox.hidden = false;
+        }
       });
     },
   });
