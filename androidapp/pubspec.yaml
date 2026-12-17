@@ -1,7 +1,7 @@
 name: walletplanner
 description: "WalletPlanner PWA shell with native Sony FeliCa MRT card scanning."
 publish_to: 'none'
-version: 1.1.0+13
+version: 1.1.1+14
 
 environment:
   sdk: ^3.9.0
@@ -9,7 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
   flutter_inappwebview: ^6.1.5
   connectivity_plus: ^6.1.0
   url_launcher: ^6.3.1
@@ -29,7 +28,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/icon/
+    - assets/icon/app_icon.png
 
 flutter_launcher_icons:
   android: "ic_launcher"

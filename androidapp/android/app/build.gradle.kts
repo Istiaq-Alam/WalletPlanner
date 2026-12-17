@@ -44,6 +44,14 @@ android {
         versionName = flutter.versionName
     }
 
+    packaging {
+        // Compress native libraries inside the APK. Android extracts them on
+        // install, which makes the GitHub download smaller.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (hasReleaseKey) {
