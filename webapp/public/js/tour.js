@@ -813,16 +813,20 @@ async function requestNotifyPermission(button) {
   button.disabled = true;
   await new Promise((resolve) => {
     let settled = false;
+    let timer = 0;
     const finish = () => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timer);
       resolve();
     };
+    timer = window.setTimeout(finish, 2500);
     try {
       const result = Notification.requestPermission(finish);
       if (result && typeof result.then === 'function') result.then(finish, finish);
-    } catch { /* the browser may refuse inside a webview */ }
-    finish();
+    } catch {
+      finish();
+    }
   });
   if (!active) return;
   if (STEPS[index]?.id !== 'notifications') return;
