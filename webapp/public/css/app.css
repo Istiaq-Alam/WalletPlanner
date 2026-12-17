@@ -55,10 +55,14 @@
   padding: 16px calc(16px + var(--safe-right)) calc(var(--tabbar-h) + var(--safe-bottom) + 32px) calc(16px + var(--safe-left));
   /* One rhythm for every screen: sections never touch each other. */
   display: grid;
+  /* A wide child must shrink or scroll inside itself, never widen the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-content: start;
   outline: none;
 }
+
+.view > * { min-width: 0; }
 
 /* A zero-size gradient holder must not take a grid row. */
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -818,6 +822,15 @@
 
 /* --------------------------------- Goals -------------------------------- */
 
+.tour-goals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.tour-goals > * { min-width: 0; }
+
 .goal-list { display: grid; gap: 12px; }
 
 .goal-card {
@@ -891,8 +904,22 @@
 
 /* ----------------------------- Transactions ----------------------------- */
 
+.activity-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.activity-ledger > * { min-width: 0; }
+
 .tx-list,
-.tx-results { display: grid; gap: 8px; }
+.tx-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
 
 .tx-group-label {
   margin: 10px 0 0 4px;
@@ -951,6 +978,7 @@
 .search-wrap {
   position: relative;
   display: block;
+  min-width: 0;
 }
 
 .search-wrap > svg {
@@ -1113,8 +1141,19 @@
 
 /* -------------------------------- Insights ------------------------------ */
 
+.insights-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.insights-overview > * { min-width: 0; }
+
 .chips {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
@@ -1135,13 +1174,17 @@
 @media (max-width: 480px) {
   .chips-periods {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
     overflow: visible;
     padding-inline: 0;
     scroll-snap-type: none;
   }
-  .chips-periods > .chip { justify-content: center; padding-inline: 10px; }
+  .chips-periods > .chip {
+    justify-content: center;
+    min-width: 0;
+    padding-inline: 10px;
+  }
 }
 
 .chip {
