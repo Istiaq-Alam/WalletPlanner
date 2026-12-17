@@ -108,7 +108,7 @@ const TABLES = {
     required: ['id', 'goal_id', 'amount_minor', 'type'],
   },
   settings: {
-    columns: ['id', 'user_id', 'currency', 'locale', 'accent', 'skin', 'monthly_income_minor',
+    columns: ['id', 'user_id', 'currency', 'locale', 'accent', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id'],
   },
@@ -248,6 +248,7 @@ function coerce(column, value) {
     case 'opening_balance_minor':
     case 'saved_amount_minor':
     case 'monthly_income_minor':
+    case 'monthly_savings_target_minor':
     case 'target_amount_minor':
     case 'funding_amount_minor':
     case 'transaction_at':
@@ -411,6 +412,9 @@ async function checkRules(env, table, row, previous, userId) {
   }
   if (table === 'settings' && Number(row.monthly_income_minor || 0) < 0) {
     throw Object.assign(new Error('Monthly income cannot be negative'), { status: 422 });
+  }
+  if (table === 'settings' && Number(row.monthly_savings_target_minor || 0) < 0) {
+    throw Object.assign(new Error('Monthly savings target cannot be negative'), { status: 422 });
   }
 }
 

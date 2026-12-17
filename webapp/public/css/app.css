@@ -1454,6 +1454,89 @@
   font-variant-numeric: tabular-nums;
 }
 
+.savings-card { display: grid; gap: 12px; padding: 16px; }
+
+.savings-head,
+.savings-figures {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.savings-amount {
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.savings-target {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.savings-advice {
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.savings-advice.is-good { color: var(--income-color); }
+.savings-advice.is-bad { color: var(--expense-color); }
+
+.budget-alerts { display: grid; gap: 10px; }
+.alert-list { display: grid; gap: 10px; }
+
+.alert-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.alert-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+
+.alert-card.is-over .alert-icon { background: var(--expense-weak); color: var(--expense-color); }
+.alert-card.is-warn .alert-icon { background: var(--warning-weak); color: var(--warning-color); }
+.alert-card.is-ok .alert-icon { background: var(--income-weak); color: var(--income-color); }
+
+.alert-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
+
+.alert-title {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.alert-detail {
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.alert-value {
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.alert-card.is-over .alert-value { color: var(--expense-color); }
+.alert-card.is-warn .alert-value { color: var(--warning-color); }
+
 .insight-list { display: grid; gap: 10px; }
 
 .insight-row {

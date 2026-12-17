@@ -179,6 +179,15 @@ export async function render(root) {
         <span class="setting-value">${settings.monthly_income_minor ? fmtMoney(settings.monthly_income_minor) : t('settings.notSet')}</span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
+      <button class="setting-row" type="button" data-savings-target>
+        <span class="setting-icon setting-icon-mint">${icon('piggy', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.savingsTarget')}</span>
+          <span class="setting-sub">${t('settings.savingsTargetSub')}</span>
+        </span>
+        <span class="setting-value">${settings.monthly_savings_target_minor ? fmtMoney(settings.monthly_savings_target_minor) : t('settings.notSet')}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
       <label class="setting-row">
         <span class="setting-icon setting-icon-blue">${icon('coin', 20)}</span>
         <span class="setting-main">
@@ -431,6 +440,7 @@ export async function render(root) {
 
   /* Money */
   root.querySelector('[data-income]').addEventListener('click', () => openIncomeSheet(settings.monthly_income_minor, root));
+  root.querySelector('[data-savings-target]').addEventListener('click', () => openSavingsTargetSheet(settings.monthly_savings_target_minor, root));
   root.querySelector('#currency').addEventListener('change', (event) => {
     saveSettings({ currency: event.target.value, locale: currencyInfo(event.target.value).locale });
     toast(t('settings.currencyUpdated'));
@@ -598,6 +608,55 @@ function openIncomeSheet(currentMinor, root) {
         saveSettings({ monthly_income_minor: minor });
         closeSheet();
         toast(minor ? t('settings.incomeSaved') : t('settings.incomeCleared'));
+        render(root);
+      });
+    },
+  });
+}
+
+function openSavingsTargetSheet(currentMinor, root) {
+  const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
+  openSheet({
+    title: t('settings.savingsTargetTitle'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${t('settings.savingsTargetTitle')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label class="label" for="st-amount">${t('settings.savingsTargetLabel')}</label>
+          <input class="input" id="st-amount" inputmode="decimal" autocomplete="off"
+            value="${currentMinor ? localizeDigits((currentMinor / decimals).toFixed(2)) : ''}" placeholder="0.00" />
+          <p class="field-hint">${t('settings.savingsTargetHint')}</p>
+          <p class="field-error" id="st-error" hidden>${t('settings.savingsTargetError')}</p>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+          <button class="btn primary" type="button" data-act="save">${t('common.save')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      sheet.querySelector('[data-act="save"]').addEventListener('click', () => {
+        const raw = sheet.querySelector('#st-amount').value.trim();
+        const errorBox = sheet.querySelector('#st-error');
+        const ascii = raw.replace(/[০-৯]/g, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+        let minor = 0;
+        if (raw) {
+          if (!/^\d+(?:[.,]\d+)?$/.test(ascii)) {
+            errorBox.hidden = false;
+            return;
+          }
+          minor = parseAmountToMinor(raw);
+          if (!Number.isFinite(minor) || minor < 0) {
+            errorBox.hidden = false;
+            return;
+          }
+        }
+        errorBox.hidden = true;
+        saveSettings({ monthly_savings_target_minor: minor });
+        closeSheet();
+        toast(minor ? t('settings.savingsTargetSaved') : t('settings.savingsTargetCleared'));
         render(root);
       });
     },

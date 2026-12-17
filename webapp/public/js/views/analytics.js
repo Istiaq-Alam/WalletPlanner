@@ -4,7 +4,7 @@
  * Charts are hand-written SVG; no chart library is loaded.
  */
 
-import { loadAll, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency, isCardTransaction } from '../store.js';
+import { loadAll, budgetProgress, spendingByCategory, transactionsBetween, totals, totalBalance, walletMap, inBaseCurrency, isCardTransaction } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMonth, fmtDate, icon, donutChart, monthBounds, currentMonth,
   sumBy,
@@ -45,6 +45,20 @@ export async function render(root) {
   const balance = totalBalance(data);
   const categories = new Map(data.categories.map((category) => [category.id, category]));
   const now = currentMonth();
+  // Budgets and the savings target are monthly. For the last-month view use
+  // that month; for multi-month views use the current month.
+  const focusMonth = period === 'last' ? shiftMonthBy(now, -1) : now;
+  const focusMonthLabel = fmtMonth(focusMonth.year, focusMonth.month);
+  const focusBounds = monthBounds(focusMonth.year, focusMonth.month);
+  const focusStats = totals(
+    transactionsBetween(data.transactions, focusBounds.start, focusBounds.end),
+    wallets,
+    { scope: 'main' },
+  );
+  const focusSaved = focusStats.income - focusStats.expense;
+  const savingsTarget = Number(data.settings.monthly_savings_target_minor) || 0;
+  const focusIsCurrent = focusMonth.year === now.year && focusMonth.month === now.month;
+  const budget = budgetProgress(data, focusMonth.year, focusMonth.month);
 
   last = { range, rows: baseRows, cardRows, data };
   root.className = 'view view-insights';
@@ -73,6 +87,8 @@ export async function render(root) {
         <p class="stat-value expense" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
       </div>
     </div>
+
+    ${savingsTargetCard({ target: savingsTarget, saved: focusSaved, monthLabel: focusMonthLabel, isCurrent: focusIsCurrent })}
 
     ${rows.length ? `
       <section class="card chart-card" aria-labelledby="trend-title">
@@ -119,6 +135,27 @@ export async function render(root) {
           </div>
           ${split.length > 6 ? `<p class="field-hint">${escapeHtml(t('analytics.topSix', { more: split.length - 6, amount: fmtMoney(sumBy(split.slice(6), (row) => row.value)) }))}</p>` : ''}
         ` : `<div class="empty"><div class="empty-icon">${icon('chart', 24)}</div><h3>${t('analytics.noSpending')}</h3><p>${t('analytics.noSpendingSub')}</p></div>`}
+      </section>
+
+      <section class="budget-alerts" aria-labelledby="budget-alerts-title">
+        <div class="section-head">
+          <div class="chart-title-group">
+            <h2 class="section-title" id="budget-alerts-title">${t('analytics.budgetAlerts')}</h2>
+            <p class="chart-sub">${escapeHtml(t('analytics.budgetMonthNote', { month: focusMonthLabel }))}</p>
+          </div>
+          <button class="pill-action" type="button" data-route="/budgets">${icon('budget', 14)} ${escapeHtml(t('analytics.openBudgets'))}</button>
+        </div>
+        <div class="stack-sm alert-list">
+          ${budgetAlerts(budget).map((alert) => `
+            <div class="card alert-card is-${alert.tone}">
+              <span class="alert-icon">${icon(alert.tone === 'ok' ? 'check' : alert.tone === 'info' ? 'budget' : 'alert', 18)}</span>
+              <div class="alert-main">
+                <p class="alert-title">${alert.title}</p>
+                <p class="alert-detail">${alert.detail}</p>
+              </div>
+              ${alert.value ? `<span class="alert-value">${escapeHtml(alert.value)}</span>` : ''}
+            </div>`).join('')}
+        </div>
       </section>
 
       <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2></div>
@@ -392,6 +429,123 @@ function periodRange(id, previous = false) {
 function shiftMonthBy({ year, month }, delta) {
   const date = new Date(year, month - 1 + delta, 1);
   return { year: date.getFullYear(), month: date.getMonth() + 1 };
+}
+
+function savingsTargetCard({ target, saved, monthLabel, isCurrent }) {
+  const hasTarget = target > 0;
+  const safeSaved = Math.max(saved, 0);
+  const percent = hasTarget ? Math.max(0, Math.round((saved / target) * 100)) : 0;
+  const ratio = hasTarget ? Math.min(Math.max(saved / target, 0), 1) : 0;
+  const reached = hasTarget && saved >= target;
+  const barTone = saved < 0 ? 'bad' : reached ? 'good' : percent >= 85 ? 'warn' : '';
+  const advice = hasTarget ? savingsAdvice({ target, saved, isCurrent }) : '';
+  const adviceClass = saved < 0 ? ' is-bad' : reached ? ' is-good' : '';
+  return `
+    <section class="card savings-card" aria-labelledby="savings-target-title">
+      <div class="savings-head">
+        <div class="chart-title-group">
+          <p class="card-title" id="savings-target-title">${escapeHtml(t('analytics.savingsTargetTitle'))}</p>
+          <p class="chart-sub">${escapeHtml(t('analytics.savingsTargetSub', { month: monthLabel }))}</p>
+        </div>
+        <button class="pill-mint pressable" type="button" data-route="/settings">
+          ${icon(hasTarget ? 'edit' : 'plus', 14)} ${escapeHtml(t(hasTarget ? 'analytics.savingsTargetEdit' : 'analytics.savingsTargetSet'))}
+        </button>
+      </div>
+      ${hasTarget ? `
+        <div class="savings-figures">
+          <span class="savings-amount">${escapeHtml(t('analytics.savingsTargetFigures', { saved: fmtMoney(safeSaved), target: fmtMoney(target) }))}</span>
+          <span class="savings-target">${escapeHtml(t('analytics.savingsTargetPercent', { percent }))}</span>
+        </div>
+        <div class="bar" role="img" aria-label="${escapeHtml(t('analytics.savingsTargetAria', { percent }))}">
+          <div class="bar-fill ${barTone}" data-fill="${ratio}"></div>
+        </div>
+        <p class="savings-advice${adviceClass}">${advice}</p>
+      ` : `
+        <p class="field-hint">${escapeHtml(t('analytics.savingsTargetEmpty'))}</p>
+      `}
+    </section>`;
+}
+
+function savingsAdvice({ target, saved, isCurrent }) {
+  if (saved < 0) return t('analytics.savingsNegative', { amount: fmtMoney(-saved) });
+  if (saved >= target) return t('analytics.savingsReached', { amount: fmtMoney(saved - target) });
+  if (!isCurrent) return t('analytics.savingsMissed', { amount: fmtMoney(target - saved) });
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = Math.max(daysInMonth - now.getDate() + 1, 1);
+  const remaining = target - saved;
+  const daily = Math.ceil(remaining / daysLeft);
+  const percent = target > 0 ? (saved / target) * 100 : 0;
+  return t(percent >= 85 ? 'analytics.savingsClose' : 'analytics.savingsPlan', {
+    amount: fmtMoney(remaining),
+    daily: fmtMoney(daily),
+    days: daysLeft,
+  });
+}
+
+function budgetAlerts(progress) {
+  const out = [];
+  const overall = progress.overall;
+  if (overall) {
+    const percent = Math.round(overall.percent);
+    const value = t('analytics.budgetSpentOf', { spent: fmtMoney(overall.spent), cap: fmtMoney(overall.amount) });
+    if (overall.over) {
+      out.push({
+        tone: 'over',
+        title: t('analytics.overallOver'),
+        detail: t('analytics.overallOverDetail', { amount: fmtMoney(-overall.remaining), cap: fmtMoney(overall.amount) }),
+        value,
+      });
+    } else if (percent >= 85) {
+      out.push({
+        tone: 'warn',
+        title: t('analytics.overallNear'),
+        detail: t('analytics.overallNearDetail', { percent, amount: fmtMoney(Math.max(overall.remaining, 0)) }),
+        value,
+      });
+    } else {
+      out.push({
+        tone: 'ok',
+        title: t('analytics.overallOk'),
+        detail: t('analytics.overallOkDetail', { percent, amount: fmtMoney(Math.max(overall.remaining, 0)) }),
+        value,
+      });
+    }
+  } else {
+    out.push({ tone: 'info', title: t('analytics.noBudgetSet'), detail: t('analytics.noBudgetSetDetail'), value: '' });
+  }
+
+  const rows = progress.categories || [];
+  const over = rows.filter((row) => row.over);
+  const near = rows.filter((row) => !row.over && row.percent >= 85);
+  for (const row of [...over, ...near].slice(0, 4)) {
+    const name = escapeHtml(translateCategoryName(row.category));
+    const value = t('analytics.budgetSpentOf', { spent: fmtMoney(row.spent), cap: fmtMoney(row.amount) });
+    if (row.over) {
+      out.push({
+        tone: 'over',
+        title: t('analytics.categoryOver', { name }),
+        detail: t('analytics.categoryOverDetail', { amount: fmtMoney(-row.remaining), cap: fmtMoney(row.amount) }),
+        value,
+      });
+    } else {
+      out.push({
+        tone: 'warn',
+        title: t('analytics.categoryNear', { name }),
+        detail: t('analytics.categoryNearDetail', { percent: Math.round(row.percent), amount: fmtMoney(Math.max(row.remaining, 0)) }),
+        value,
+      });
+    }
+  }
+  if (rows.length && !over.length && !near.length) {
+    out.push({
+      tone: 'ok',
+      title: t('analytics.categoryOk'),
+      detail: t('analytics.categoryOkDetail', { count: rows.length }),
+      value: '',
+    });
+  }
+  return out;
 }
 
 function insights({ stats, previousStats, split, days, saved, rows, categories, balance }) {
