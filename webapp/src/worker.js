@@ -60,6 +60,8 @@ import {
   handleNotificationRoutes,
   notificationTimesAreValid,
   normalizeNotificationTimes,
+  getGlobalNotificationTimes,
+  saveGlobalNotificationTimes,
   validTimeZone,
 } from './notifications.js';
 
@@ -1823,9 +1825,29 @@ async function adminMailTest(request, env, auth) {
   }
 }
 
+async function adminNotificationTimesSave(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  if (!body || !notificationTimesAreValid(body.times)) {
+    return fail(422, 'Notification times must be a list of HH:MM values', 'invalid_notification_times');
+  }
+  const times = normalizeNotificationTimes(body.times, []);
+  if (!times.length) return fail(422, 'Add at least one notification time', 'invalid_notification_times');
+  const saved = await saveGlobalNotificationTimes(env, times, nowMs());
+  return json({ data: saved });
+}
+
 async function handleAdmin(request, env, path, auth) {
   const method = request.method;
   if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+  if (path === '/api/admin/notifications' && method === 'GET') {
+    return json({ data: { times: await getGlobalNotificationTimes(env) } });
+  }
+  if (path === '/api/admin/notifications' && method === 'POST') return adminNotificationTimesSave(request, env);
   if (path === '/api/admin/users' && method === 'GET') return adminUsers(env);
   if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);

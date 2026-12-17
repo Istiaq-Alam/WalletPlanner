@@ -9,6 +9,7 @@ import { sendWebPush } from './webpush.js';
 import { sendFcm, fcmConfigured } from './fcm.js';
 
 export const DEFAULT_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
+const GLOBAL_NOTIFICATION_TIMES_KEY = 'admin_notification_times';
 const MAX_NOTIFICATION_TIMES = 8;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const encoder = new TextEncoder();
@@ -59,6 +60,38 @@ export function notificationTimesAreValid(value) {
   return parseNotificationTimes(value) !== null;
 }
 
+/** Times saved by an admin apply to every user and to new devices. */
+export async function getGlobalNotificationTimes(env) {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM app_meta WHERE key = ?')
+      .bind(GLOBAL_NOTIFICATION_TIMES_KEY).first();
+    if (row?.value) {
+      const parsed = parseNotificationTimes(row.value);
+      if (parsed !== null && parsed.length) return parsed;
+    }
+  } catch {
+    // A missing app_meta row or table falls back to the defaults.
+  }
+  return DEFAULT_NOTIFICATION_TIMES.slice();
+}
+
+/** Store the global times and copy them to every existing settings row. */
+export async function saveGlobalNotificationTimes(env, value, now = Date.now()) {
+  const times = parseNotificationTimes(value);
+  if (times === null || !times.length) return null;
+  const serialized = JSON.stringify(times);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    ).bind(GLOBAL_NOTIFICATION_TIMES_KEY, serialized, now),
+    env.DB.prepare('UPDATE settings SET notification_times = ?, updated_at = ? WHERE deleted_at IS NULL')
+      .bind(serialized, now),
+  ]);
+  const row = await env.DB.prepare('SELECT COUNT(*) AS total FROM settings WHERE deleted_at IS NULL').first();
+  return { times, updated: Number(row?.total || 0) };
+}
+
 export function validTimeZone(value) {
   const zone = String(value || '').trim();
   if (!zone || zone.length > 80) return false;
@@ -100,7 +133,7 @@ export async function handleNotificationRoutes(request, env, path, auth) {
         web_push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
         vapid_public_key: String(env.VAPID_PUBLIC_KEY || ''),
         android_push: fcmConfigured(env),
-        defaults: { times: DEFAULT_NOTIFICATION_TIMES },
+        defaults: { times: await getGlobalNotificationTimes(env) },
       },
     });
   }

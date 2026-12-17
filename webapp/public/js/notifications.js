@@ -102,11 +102,11 @@ async function currentWebSubscription() {
   }
 }
 
-async function registerWeb() {
+async function registerWeb(initialInfo) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
   }
-  const info = await config();
+  const info = initialInfo || await config();
   if (!info.web_push || !info.vapid_public_key) {
     throw Object.assign(new Error('not_configured'), { code: 'not_configured' });
   }
@@ -137,9 +137,16 @@ async function registerWeb() {
 export async function enableNotifications() {
   if (!isOnline()) throw Object.assign(new Error('offline'), { code: 'offline' });
   if (!getActiveUserId()) throw Object.assign(new Error('unauthorized'), { code: 'unauthorized' });
-  const result = hasNativePush() ? await registerNative() : await registerWeb();
+  let info = null;
+  try { info = await config(); } catch { /* native registration can still continue */ }
+  const result = hasNativePush() ? await registerNative() : await registerWeb(info);
   const current = getSettings();
-  const times = parseNotificationTimes(current.notification_times);
+  let times = parseNotificationTimes(current.notification_times);
+  const globalTimes = info?.defaults?.times;
+  if (Array.isArray(globalTimes) && globalTimes.length
+    && JSON.stringify(times) === JSON.stringify(DEFAULT_NOTIFICATION_TIMES)) {
+    times = parseNotificationTimes(globalTimes);
+  }
   saveSettings({
     notifications_enabled: 1,
     notification_times: JSON.stringify(times),

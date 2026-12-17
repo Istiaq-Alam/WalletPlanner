@@ -178,6 +178,9 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     @media (max-width: 560px) { .mail-fact { grid-template-columns: 1fr; gap: 2px; } }
     .mail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .mail-note { font-size: 12px; color: var(--text-tertiary); }
+    .notif-times-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+    .notif-times-grid .field { min-width: 0; }
+    .notif-times-grid .input { width: 100%; }
     .sheet .mail-wrap { padding: 0; }
     .set-block { display: grid; gap: 12px; }
     .sheet .set-block { padding-bottom: 4px; border-bottom: 1px solid var(--border-subtle); }
@@ -543,6 +546,31 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       </div>\`;
     }
 
+    function notificationSection(notifications) {
+      if (!notifications || !Array.isArray(notifications.times)) {
+        return \`<div class="set-block">
+          <div class="set-head"><h3>Push notification times</h3></div>
+          <p class="sheet-note">Could not read the notification times.</p>
+        </div>\`;
+      }
+      const times = notifications.times;
+      return \`<div class="set-block" id="admin-notif">
+        <div class="set-head">
+          <h3>Push notification times</h3>
+          <span class="pill pill-user">all users</span>
+        </div>
+        <form class="set-form" id="admin-notif-form" autocomplete="off">
+          <p class="sheet-note">Messages go out at these local times for every user. Saving replaces every user's notification times.</p>
+          <div class="notif-times-grid">
+            \${times.map((value, index) => \`<label class="field"><span class="label">Time \${index + 1}</span>
+              <input class="input" type="time" name="time-\${index}" value="\${escapeHtml(value)}" required /></label>\`).join('')}
+          </div>
+          <p class="mail-error" id="admin-notif-error" role="alert" hidden></p>
+          <div class="mail-actions"><button class="btn primary sm" type="submit">Save for all users</button></div>
+        </form>
+      </div>\`;
+    }
+
     function passwordSection() {
       return \`<div class="set-block">
         <div class="set-head"><h3>Admin password</h3></div>
@@ -604,14 +632,18 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
 
       let mail = null;
       try { mail = await api('/api/admin/mail'); } catch (error) { if (error.message === 'unauthorized') return close(); }
+      let notifications = null;
+      try { notifications = await api('/api/admin/notifications'); } catch (error) { if (error.message === 'unauthorized') return close(); }
       paintMailTag(mail);
 
       const body = document.getElementById('admin-sheet-body');
       body.innerHTML = \`
         <div class="set-block">\${mailSection(mail)}</div>
+        \${notificationSection(notifications)}
         \${passwordSection()}
         \${appearanceSection()}\`;
       wireMailButtons(mail);
+      wireNotificationForm();
       wireAppearance(body, close);
       wirePasswordForm(close);
     }
@@ -631,6 +663,47 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       body.querySelectorAll('[data-admin-accent]').forEach((b) => b.addEventListener('click', () => {
         saveLocalSettings({ accent: b.dataset.adminAccent }); repaint();
       }));
+    }
+
+    function wireNotificationForm() {
+      const form = document.getElementById('admin-notif-form');
+      const errorBox = document.getElementById('admin-notif-error');
+      if (!form) return;
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (form.dataset.busy === '1') return;
+        const inputs = [...form.querySelectorAll('input[type="time"]')];
+        const values = inputs.map((input) => input.value.trim());
+        if (!values.length || values.some((value) => !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value))) {
+          errorBox.textContent = 'Pick a time for every slot.';
+          errorBox.hidden = false;
+          return;
+        }
+        const unique = [...new Set(values)];
+        const button = form.querySelector('button[type="submit"]');
+        form.dataset.busy = '1';
+        button.disabled = true;
+        button.textContent = 'Saving…';
+        errorBox.hidden = true;
+        try {
+          const data = await api('/api/admin/notifications', {
+            method: 'POST',
+            body: JSON.stringify({ times: unique }),
+          });
+          inputs.forEach((input, index) => {
+            if (data?.times?.[index]) input.value = data.times[index];
+          });
+          toast(\`Notification times saved for \${data.updated} user\${data.updated === 1 ? '' : 's'}.\`);
+        } catch (error) {
+          if (error.message !== 'unauthorized') {
+            errorBox.textContent = error.message;
+            errorBox.hidden = false;
+          }
+        }
+        form.dataset.busy = '';
+        button.disabled = false;
+        button.textContent = 'Save for all users';
+      });
     }
 
     function wirePasswordForm(close) {
