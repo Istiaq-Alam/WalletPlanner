@@ -21,6 +21,7 @@ import {
   translateCategoryName, translateWalletName,
 } from '../i18n.js';
 import { APP_VERSION } from '../version.js';
+import { isNativeApp, runUpdateCheck } from '../updates.js';
 import { request, isOnline } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { isMetroWallet, mrtCardType, categoryIconKey } from '../mrt.js';
@@ -425,6 +426,14 @@ export async function render(root) {
           <span class="setting-sub">${t('settings.aboutSub')}</span>
         </span>
       </div>
+      ${isNativeApp() ? `<button class="setting-row" type="button" data-check-updates>
+        <span class="setting-icon setting-icon-soft">${icon('refresh', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('updates.check')}</span>
+          <span class="setting-sub" data-update-status>${escapeHtml(t('updates.checkSub', { version: APP_VERSION }))}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>` : ''}
       <a class="setting-row" href="/docs/walletplanner-user-manual-${currentLanguage() === 'bn' ? 'bn' : 'en'}.pdf" data-user-manual>
         <span class="setting-icon setting-icon-blue">${icon('book', 20)}</span>
         <span class="setting-main">
@@ -588,6 +597,10 @@ export async function render(root) {
   root.querySelector('[data-add-recurring]').addEventListener('click', () => openRecurringSheet(null, data, root));
 
   /* Data */
+  root.querySelector('[data-check-updates]')?.addEventListener('click', (event) => {
+    runUpdateCheck({ manual: true, button: event.currentTarget });
+  });
+
   root.querySelectorAll('[data-export]').forEach((button) => {
     button.addEventListener('click', () => openExportSheet(data));
   });

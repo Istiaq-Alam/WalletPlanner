@@ -841,5 +841,23 @@ export default {
     topUp: 'Top up',
     scanSync: 'Sync',
   },
+
+  updates: {
+    check: 'Check for updates',
+    checkSub: 'Current version {version}',
+    checking: 'Checking for updates…',
+    upToDate: 'Everything is up to date.',
+    checkFailed: 'Could not check for updates. Try again.',
+    modalTitle: 'Update available',
+    modalBody: 'WalletPlanner {version} is ready. You have version {current}.',
+    modalAndroid: 'Download the new APK and install it. Your data stays on the phone.',
+    modalIos: 'Open the release page to get the new build. Your data stays on the phone.',
+    updateNow: 'Update now',
+    later: 'Later',
+    downloading: 'Downloading the update. Follow the install prompt.',
+    allowInstall: 'Allow installs from WalletPlanner in Settings, then try again.',
+    updateFailed: 'Could not start the update. Try again.',
+    opening: 'Opening the release page…',
+  },
   // @@END@@
 };

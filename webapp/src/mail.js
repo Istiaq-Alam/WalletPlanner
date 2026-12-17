@@ -59,8 +59,12 @@ export async function refreshToken(env) {
   return String(env.GMAIL_REFRESH_TOKEN || '');
 }
 
+export function resendConfigured(env) {
+  return Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
+}
+
 export function mailConfigured(env) {
-  return Boolean((env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET) || env.GMAIL_REFRESH_TOKEN);
+  return resendConfigured(env) || Boolean((env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET) || env.GMAIL_REFRESH_TOKEN);
 }
 
 /** Save a freshly granted token and mark the account healthy. */
@@ -112,6 +116,24 @@ export async function markMailBroken(env, message) {
 
 /** Everything the admin panel shows. Never includes the token itself. */
 export async function mailStatus(env, redirectUri) {
+  if (resendConfigured(env)) {
+    return {
+      provider: 'resend',
+      configured: true,
+      client_id_present: false,
+      client_secret_present: false,
+      has_token: true,
+      source: 'secret',
+      status: 'ok',
+      account_email: String(env.MAIL_FROM || ''),
+      last_error: '',
+      last_error_at: null,
+      connected_at: null,
+      scopes: '',
+      redirect_uri: redirectUri,
+      support_email: String(env.SUPPORT_EMAIL || ''),
+    };
+  }
   const row = await mailCredential(env);
   const stored = Boolean(row?.refresh_token);
   const secret = Boolean(env.GMAIL_REFRESH_TOKEN);

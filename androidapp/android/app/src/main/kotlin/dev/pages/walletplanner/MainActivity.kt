@@ -7,9 +7,11 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.pages.walletplanner/nfc"
+        private const val UPDATE_CHANNEL = "dev.pages.walletplanner/update"
     }
 
     private lateinit var reader: MrtFelicaReader
+    private lateinit var updater: UpdateManager
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -40,6 +42,23 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        updater = UpdateManager(this)
+        val updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
+        updateChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "downloadAndInstall" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    result.success(updater.downloadAndInstall(url))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (::updater.isInitialized) updater.destroy()
+        super.onDestroy()
     }
 
     override fun onResume() {

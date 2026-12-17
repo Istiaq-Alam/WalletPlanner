@@ -10,7 +10,7 @@
  * published JWKs with Web Crypto. No npm packages, no extra bindings.
  */
 
-import { refreshToken as mailRefreshToken, markMailBroken } from './mail.js';
+import { refreshToken as mailRefreshToken, markMailBroken, resendConfigured } from './mail.js';
 
 const encoder = new TextEncoder();
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -196,7 +196,7 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
-function otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl }) {
+function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
   const reset = purpose === 'password_reset';
   const removal = purpose === 'admin_delete_user';
   const selfRemoval = purpose === 'account_delete';
@@ -219,7 +219,6 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl }) {
     : 'If you did not ask for this code, ignore this email. Nobody can open your ledger without it.';
   const action = reset ? 'Reset password' : removal ? 'Delete account' : selfRemoval ? 'Delete my account' : 'Activate account';
   const safeName = escapeHtml(toName || toEmail);
-  const copyUrl = `${appUrl}/copy-code.html#${encodeURIComponent(otpCode)}`;
   const html = `<!doctype html>
 <html lang="en"><body style="margin:0;padding:0;background:#F6F8F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F8F7;padding:28px 12px;">
@@ -235,10 +234,7 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl }) {
           <div style="text-align:center;margin:0 0 16px;">
             <div style="display:inline-block;padding:16px 24px;border-radius:14px;background:#F1F5F3;border:1px solid #DDE5E1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#078A6E;">${escapeHtml(otpCode)}</div>
           </div>
-          <div style="text-align:center;margin:0 0 20px;">
-            <a href="${escapeHtml(copyUrl)}" target="_blank" rel="noopener" style="display:inline-block;padding:11px 22px;border-radius:10px;background:#078A6E;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">Copy OTP</a>
-          </div>
-          <p style="margin:0 0 6px;font-size:13px;color:#4B5651;">This code expires in 10 minutes. It works one time only.</p>
+          <p style="margin:0 0 6px;font-size:13px;color:#4B5651;">Type this code in the WalletPlanner app. It expires in 10 minutes and works one time only.</p>
           <p style="margin:0 0 18px;font-size:13px;color:#4B5651;">${warning}</p>
           <hr style="border:none;border-top:1px solid #E3E8E5;margin:0 0 16px;" />
           <p style="margin:0;font-size:12px;color:#6C7873;">Need help? Contact ${escapeHtml(support)}</p>
@@ -255,7 +251,7 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl }) {
     '',
     `Your WalletPlanner verification code: ${otpCode}`,
     '',
-    'This code expires in 10 minutes. It works one time only.',
+    'Type this code in the WalletPlanner app. It expires in 10 minutes and works one time only.',
     warning,
     '',
     `Need help? Contact ${support}`,
@@ -311,22 +307,52 @@ function rawMessage({ from, replyTo, to, subject, html, text }) {
   return bytesToB64url(encoder.encode(lines.join('\r\n')));
 }
 
+/** Send through Resend when RESEND_API_KEY and MAIL_FROM are set. */
+async function sendViaResend(env, { to, subject, html, text }) {
+  const body = {
+    from: String(env.MAIL_FROM || '').trim(),
+    to: [to],
+    subject,
+    html,
+  };
+  if (text) body.text = text;
+  const replyTo = supportEmail(env);
+  if (replyTo) body.reply_to = replyTo;
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${String(env.RESEND_API_KEY || '').trim()}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Resend send failed (${response.status}) ${detail.slice(0, 200)}`);
+  }
+  return { ok: true };
+}
+
 /**
- * Send one OTP mail. Without a refresh token this logs the code instead, so
- * local dev never blocks on Google credentials.
+ * Send one OTP mail. Uses Resend when configured, else the Gmail API.
+ * Without any mail credentials the code goes to the console for local dev.
  */
 export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
-  if (!env?.GMAIL_REFRESH_TOKEN && !env?.DB) {
+  const useResend = resendConfigured(env);
+  if (!useResend && !env?.GMAIL_REFRESH_TOKEN && !env?.DB) {
     console.log('[DEV OTP]', toEmail, purpose, otpCode);
     return { devFallback: true };
   }
-  if (!(await gmailRefreshToken(env))) {
+  if (!useResend && !(await gmailRefreshToken(env))) {
     console.log('[DEV OTP]', toEmail, purpose, otpCode);
     return { devFallback: true };
   }
   const support = supportEmail(env);
-  const appUrl = String(env.APP_URL || 'https://walletplanner.pages.dev').replace(/\/+$/, '');
-  const { subject, html, text } = otpEmail({ toEmail, toName, otpCode, purpose, support, appUrl });
+  const { subject, html, text } = otpEmail({ toEmail, toName, otpCode, purpose, support });
+  if (useResend) {
+    await sendViaResend(env, { to: toEmail, subject, html, text });
+    return { devFallback: false };
+  }
   const raw = rawMessage({ from: support, replyTo: support, to: toEmail, subject, html, text });
 
   const token = await gmailAccessToken(env);
@@ -351,6 +377,11 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
  */
 export async function sendMail(env, { to, subject, html }) {
   const support = supportEmail(env);
+  if (resendConfigured(env)) {
+    const text = String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    await sendViaResend(env, { to, subject, html, text });
+    return { ok: true };
+  }
   const raw = rawMessage({ from: support, replyTo: support, to, subject, html });
   const token = await gmailAccessToken(env);
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

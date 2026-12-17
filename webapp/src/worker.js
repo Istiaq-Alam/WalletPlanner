@@ -723,7 +723,7 @@ async function otpChallenge(env, user, purpose, { force = false, status = 200 } 
       name: user.name,
       purpose,
       retry_after: issued.retryAfter || 60,
-      dev_fallback: Boolean(issued.devFallback || !env.GMAIL_REFRESH_TOKEN),
+      dev_fallback: Boolean(issued.devFallback || (!env.GMAIL_REFRESH_TOKEN && !(env.RESEND_API_KEY && env.MAIL_FROM))),
     },
   }, status);
 }

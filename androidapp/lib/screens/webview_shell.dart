@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mrt_nfc_service.dart';
 import '../services/push_service.dart';
+import '../services/update_service.dart';
 import '../theme/native_palette.dart';
 import '../widgets/animated_splash.dart';
 import '../widgets/app_dialog.dart';
@@ -105,7 +106,10 @@ class _WebViewShellState extends State<WebViewShell>
 
   void _showForegroundNotification(String title, String body) {
     if (!mounted) return;
-    final lines = <String>[title, body].where((line) => line.trim().isNotEmpty).toList();
+    final lines = <String>[
+      title,
+      body,
+    ].where((line) => line.trim().isNotEmpty).toList();
     if (lines.isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -130,7 +134,8 @@ class _WebViewShellState extends State<WebViewShell>
     final arg = jsonEncode(path);
     try {
       await controller.evaluateJavascript(
-        source: "if (window.wpOpenRoute) { window.wpOpenRoute($arg); } else { window.__wpPendingRoute = $arg; }",
+        source:
+            "if (window.wpOpenRoute) { window.wpOpenRoute($arg); } else { window.__wpPendingRoute = $arg; }",
       );
     } catch (_) {
       // Page is not ready; onLoadStop retries the pending path.
@@ -289,6 +294,36 @@ class _WebViewShellState extends State<WebViewShell>
       getStatus: function () { return pushCall('getStatus'); },
       requestPermission: function () { return pushCall('requestPermission'); },
       getToken: function () { return pushCall('getToken'); }
+    };
+  }
+
+  // Native Android/iOS update bridge. The page compares the installed app
+  // version with the latest GitHub release and asks the shell to install it.
+  if (${(Platform.isAndroid || Platform.isIOS) ? 'true' : 'false'}) {
+    var updateCall = function (method, params) {
+      return new Promise(function (resolve) {
+        var tries = 0;
+        (function attempt() {
+          if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+            window.flutter_inappwebview.callHandler('walletPlannerUpdate', method, params || {}).then(function (value) {
+              if (typeof value === 'string') {
+                try { value = JSON.parse(value); } catch (e) { value = null; }
+              }
+              resolve(value || { error: 'failed' });
+            }).catch(function () { resolve({ error: 'failed' }); });
+            return;
+          }
+          if (tries++ > 150) { resolve({ error: 'failed' }); return; }
+          setTimeout(attempt, 20);
+        })();
+      });
+    };
+    window.WalletPlannerUpdate = {
+      available: true,
+      platform: '${Platform.isAndroid ? 'android' : 'ios'}',
+      getVersion: function () { return updateCall('getVersion', {}); },
+      downloadAndInstall: function (url) { return updateCall('downloadAndInstall', { url: url }); },
+      openUrl: function (url) { return updateCall('openUrl', { url: url }); }
     };
   }
 
@@ -475,7 +510,11 @@ class _WebViewShellState extends State<WebViewShell>
       callback: (args) async {
         final pageUrl = await controller.getUrl();
         if (!_isAllowedHost(pageUrl)) {
-          return <String, dynamic>{'supported': false, 'permission': 'denied', 'token': ''};
+          return <String, dynamic>{
+            'supported': false,
+            'permission': 'denied',
+            'token': '',
+          };
         }
         final method = args.isNotEmpty ? args[0]?.toString() ?? '' : '';
         switch (method) {
@@ -515,13 +554,53 @@ class _WebViewShellState extends State<WebViewShell>
     );
   }
 
+  void _registerUpdateHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerUpdate',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'error': 'forbidden'};
+        }
+        final method = args.isNotEmpty ? args[0]?.toString() ?? '' : '';
+        Map<String, dynamic> params = <String, dynamic>{};
+        if (args.length > 1 && args[1] is Map) {
+          params = Map<String, dynamic>.from(args[1] as Map);
+        }
+        if (method == 'getVersion') {
+          return <String, dynamic>{'version': await UpdateService.getVersion()};
+        }
+        final raw = (params['url'] ?? '').toString().trim();
+        final uri = Uri.tryParse(raw);
+        final validUrl =
+            uri != null &&
+            uri.scheme.toLowerCase() == 'https' &&
+            uri.host.toLowerCase() == 'github.com';
+        if (method == 'openUrl') {
+          if (!validUrl) return <String, dynamic>{'error': 'invalid_url'};
+          await _openExternal(uri);
+          return <String, dynamic>{'ok': true};
+        }
+        if (method == 'downloadAndInstall') {
+          if (!Platform.isAndroid)
+            return <String, dynamic>{'error': 'unsupported'};
+          if (!validUrl) return <String, dynamic>{'error': 'invalid_url'};
+          return UpdateService.downloadAndInstall(raw);
+        }
+        return <String, dynamic>{'error': 'unsupported'};
+      },
+    );
+  }
+
   Future<String> _googleClientId() async {
     final cached = _googleClientIdCache;
     if (cached != null && cached.isNotEmpty) return cached;
     try {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 8);
-      final request = await client.getUrl(Uri.parse(WebViewShell._authConfigUrl));
+      final request = await client.getUrl(
+        Uri.parse(WebViewShell._authConfigUrl),
+      );
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
       client.close();
@@ -774,7 +853,7 @@ class _WebViewShellState extends State<WebViewShell>
     return '';
   }
 })()
-''' ;
+''';
       final raw = await controller.evaluateJavascript(source: script);
       if (raw is String && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
@@ -841,9 +920,11 @@ class _WebViewShellState extends State<WebViewShell>
               renderObject.localToGlobal(Offset.zero) & renderObject.size;
         }
       }
-      await Share.shareXFiles(<XFile>[
-        XFile(file.path, mimeType: request.mimeType),
-      ], subject: safeName, sharePositionOrigin: shareOrigin);
+      await Share.shareXFiles(
+        <XFile>[XFile(file.path, mimeType: request.mimeType)],
+        subject: safeName,
+        sharePositionOrigin: shareOrigin,
+      );
     } catch (_) {
       if (!mounted) return;
       final palette = await _readNativePalette();
@@ -852,10 +933,7 @@ class _WebViewShellState extends State<WebViewShell>
         SnackBar(
           content: Text(
             'Could not download the file. Try again.',
-            style: TextStyle(
-              color: palette.text,
-              fontWeight: FontWeight.w600,
-            ),
+            style: TextStyle(color: palette.text, fontWeight: FontWeight.w600),
           ),
           backgroundColor: palette.surface,
           elevation: 0,
@@ -986,6 +1064,7 @@ class _WebViewShellState extends State<WebViewShell>
                   _registerAuthHandler(controller);
                   _registerPushHandler(controller);
                   _registerOpenHandler(controller);
+                  _registerUpdateHandler(controller);
                 },
                 onLoadStop: _onLoadStop,
                 onReceivedError: _onReceivedError,

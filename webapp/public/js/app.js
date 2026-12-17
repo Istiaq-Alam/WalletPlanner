@@ -16,11 +16,12 @@ import { t, applyTranslations, localizeDigits } from './i18n.js';
 import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
 import { applyMrtScanResult } from './mrt.js';
 import { initNotifications } from './notifications.js';
+import { initAutoUpdateCheck } from './updates.js';
 
 /**
- * Make the app feel like an installed mobile app: no pinch or double-tap zoom,
- * no text selection, no long-press menu or drag on links and images.
- * Form fields keep normal selection and menus.
+ * Make the app feel like an installed mobile app, but keep pinch zoom and
+ * browser accessibility working: no long-press menu or drag on links and
+ * images. Form fields keep normal selection and menus.
  */
 function lockBrowserGestures() {
   const editable = (node) => node instanceof Element && node.closest('input, textarea, select, [contenteditable="true"]');
@@ -32,15 +33,9 @@ function lockBrowserGestures() {
     if (editable(event.target)) return;
     event.preventDefault();
   });
-  document.addEventListener('gesturestart', (event) => event.preventDefault());
-  document.addEventListener('gesturechange', (event) => event.preventDefault());
   document.addEventListener('dblclick', (event) => {
     if (editable(event.target)) return;
     event.preventDefault();
-  }, { passive: false });
-  // Two fingers on the page must not zoom it.
-  document.addEventListener('touchmove', (event) => {
-    if (event.touches.length > 1) event.preventDefault();
   }, { passive: false });
 }
 
@@ -57,6 +52,7 @@ async function boot() {
   applyTheme();
   applyTranslations(document);
   startRouter();
+  initAutoUpdateCheck();
 
   // Notification taps from the Android app ask the router to open Insights.
   window.addEventListener('wp:open-route', (event) => {

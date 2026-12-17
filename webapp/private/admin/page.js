@@ -419,9 +419,10 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       }
       const healthy = mail.status === 'ok' && mail.has_token;
       const state = !mail.has_token ? 'bad' : healthy ? 'ok' : 'bad';
-      const text = !mail.has_token ? 'Gmail not connected'
-        : healthy ? 'Gmail connected'
-        : 'Gmail token bad';
+      const providerName = mail.provider === 'resend' ? 'Resend' : 'Gmail';
+      const text = !mail.has_token ? providerName + ' not connected'
+        : healthy ? providerName + ' connected'
+        : providerName + ' token bad';
       tag.dataset.state = state;
       tag.textContent = text;
       tag.title = (text + '. ' + (mail.account_email || mail.support_email || '')).trim()
@@ -434,7 +435,9 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       const label = !mail.has_token ? 'no token'
         : mail.status === 'invalid' ? 'needs reconnect'
         : healthy ? 'sending' : mail.status;
-      const sourceText = mail.source === 'console' ? 'Connected here by an admin'
+      const isResend = mail.provider === 'resend';
+      const sourceText = isResend ? 'Resend secrets (RESEND_API_KEY + MAIL_FROM)'
+        : mail.source === 'console' ? 'Connected here by an admin'
         : mail.source === 'secret' ? 'Deployment secret GMAIL_REFRESH_TOKEN'
         : 'Nothing connected yet';
 
@@ -444,20 +447,20 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
           <span class="pill \${healthy ? 'pill-on' : 'pill-off'}">\${escapeHtml(label)}</span>
         </div>
         <div class="mail-wrap">
-          <p>Account codes and password resets go out through the Gmail API. If the token stops working, connect the Google account again here. No redeploy needed.</p>
+          <p>\${isResend ? 'Account codes and password resets go out through Resend with a verified sender domain.' : 'Account codes and password resets go out through the Gmail API. If the token stops working, connect the Google account again here. No redeploy needed.'}</p>
           <div class="mail-facts">
             <div class="mail-fact"><span class="k">Token source</span><span class="v">\${escapeHtml(sourceText)}</span></div>
             <div class="mail-fact"><span class="k">Sender account</span><span class="v">\${escapeHtml(mail.account_email || mail.support_email || 'not known yet')}</span></div>
             <div class="mail-fact"><span class="k">Last connected</span><span class="v">\${escapeHtml(when(mail.connected_at))}</span></div>
-            <div class="mail-fact"><span class="k">Google client</span><span class="v">\${mail.configured ? 'client id and secret set' : 'client id or secret missing'}</span></div>
+            <div class="mail-fact"><span class="k">\${isResend ? 'Sender address' : 'Google client'}</span><span class="v">\${isResend ? 'MAIL_FROM set' : mail.configured ? 'client id and secret set' : 'client id or secret missing'}</span></div>
             \${mail.last_error ? \`<div class="mail-fact"><span class="k">Last error</span><span class="v mail-error">\${escapeHtml(mail.last_error)}</span></div>\` : ''}
           </div>
           <div class="mail-actions">
-            <button class="btn primary sm" type="button" data-mail="connect">\${mail.has_token ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
+            \${isResend ? '' : \`<button class="btn primary sm" type="button" data-mail="connect">\${mail.has_token ? 'Reconnect Gmail' : 'Connect Gmail'}</button>\`}
             <button class="btn sm" type="button" data-mail="test" \${mail.has_token ? '' : 'disabled'}>Send test mail</button>
           </div>
-          <p class="mail-note">Add this redirect URI to the Google OAuth client before you connect:</p>
-          <div class="code-line">\${escapeHtml(mail.redirect_uri || '')}</div>
+          \${isResend ? '' : \`<p class="mail-note">Add this redirect URI to the Google OAuth client before you connect:</p>
+          <div class="code-line">\${escapeHtml(mail.redirect_uri || '')}</div>\`}
                 </div>
       </div>\`;
     }

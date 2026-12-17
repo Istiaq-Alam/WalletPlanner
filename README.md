@@ -60,7 +60,7 @@ app open this page in a new window, so the phone browser shows it instead of the
 | API | Cloudflare Pages Functions, `functions/api/[[path]].js` runs `src/worker.js`. |
 | Database | Cloudflare D1 (`DB`, database `wallet-planner-db`), SQL migrations in `webapp/migrations`. |
 | Files | Cloudflare R2 (`BUCKET`, bucket `wallet-planner-storage`) for receipts. |
-| Mail | Gmail API with an OAuth refresh token. One-time codes and admin mail. |
+| Mail | Resend API (verified domain) or Gmail API with an OAuth refresh token. One-time codes and admin mail. |
 | Auth | JWT session in an HttpOnly cookie, password hashing with PBKDF2, role based access. |
 | Type | Manrope, self-hosted in `public/fonts`. |
 
@@ -140,6 +140,8 @@ Public values live in `webapp/wrangler.jsonc`. Secrets never go in the repositor
 | Name | Kind | Needed for |
 | --- | --- | --- |
 | `SUPPORT_EMAIL` | var | The mail sender and the reply address. |
+| `RESEND_API_KEY` | secret | Resend API key for OTP and admin mail. |
+| `MAIL_FROM` | var | Verified sender, for example `WalletPlanner <no-reply@yourdomain.com>`. |
 | `JWT_SECRET` | secret | Stable sessions. Without it a development secret is used and a warning is logged. |
 | `GOOGLE_CLIENT_ID` | secret or var | The "Continue with Google" button on `/auth`. Without it the button is hidden. |
 | `GMAIL_CLIENT_ID` | secret | Sending mail through the Gmail API. |
@@ -155,8 +157,45 @@ npx wrangler pages secret put GMAIL_CLIENT_SECRET
 npx wrangler pages secret put GMAIL_REFRESH_TOKEN
 ```
 
+### Better OTP delivery (recommended)
+
+Personal Gmail sending often lands in spam. To fix it properly, send OTP mail
+from your own domain through Resend:
+
+1. Add your domain in Resend and create the DNS records it shows (SPF, DKIM and
+   the return-path record).
+2. Add a DMARC record: `v=DMARC1; p=quarantine; rua=mailto:dmarc@yourdomain.com`.
+3. Set the sender variable and secret on the Pages project:
+
+```bash
+npx wrangler pages secret put RESEND_API_KEY
+npx wrangler pages secret put MAIL_FROM
+```
+
+Use a full sender such as `WalletPlanner <no-reply@yourdomain.com>`. When both
+are set, OTP mail and admin mail use Resend. Otherwise they fall back to Gmail.
+
 Mail credentials can also be stored in the database through the mail consent flow
 (`mail_credentials` table) when Gmail is connected in the admin console.
+
+
+### Android and iOS app updates
+
+The Android and iOS shells check the latest GitHub release when the app opens.
+The web app compares the installed app version with the release tag. If the
+release is newer, it shows an update sheet. Android downloads the first `.apk`
+asset and opens the system install prompt. iOS opens the latest release page.
+
+To publish an update:
+
+1. Bump the version in `androidapp/pubspec.yaml` (for example `1.1.1+14`) and
+   `webapp/package.json` (for example `1.1.1`).
+2. Build the signed release APK.
+3. Create a GitHub release with tag `v1.1.1` and attach the `.apk` asset.
+
+The app shows **Check for updates** in Settings -> About on Android and iOS.
+Apps older than 1.1.0 do not have the native update bridge, so they need one
+manual install first.
 
 ---
 
