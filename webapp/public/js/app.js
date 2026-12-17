@@ -17,6 +17,7 @@ import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
 import { applyMrtScanResult } from './mrt.js';
 import { initNotifications } from './notifications.js';
 import { initAutoUpdateCheck } from './updates.js';
+import { startTour, stopTour, hasCompletedTour, isTourActive } from './tour.js';
 
 /**
  * Make the app feel like an installed mobile app, but keep pinch zoom and
@@ -54,6 +55,39 @@ async function boot() {
   startRouter();
   initAutoUpdateCheck();
 
+  // First visit to Home starts the guided tour once per account. The tour
+  // also stops cleanly if the session ends or the account changes.
+  let tourAutoTimer = 0;
+  const cancelAutoTour = () => {
+    window.clearTimeout(tourAutoTimer);
+    tourAutoTimer = 0;
+  };
+  const stopActiveTour = () => {
+    cancelAutoTour();
+    if (isTourActive()) stopTour({ markComplete: false });
+  };
+  const maybeAutoStartTour = () => {
+    cancelAutoTour();
+    if (isTourActive()) return;
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (path !== '/') return;
+    if (document.body.classList.contains('is-onboarding')) return;
+    if (document.querySelector('.view-onboarding, .view-auth')) return;
+    const userId = getActiveUserId();
+    if (!userId || hasCompletedTour(userId)) return;
+    tourAutoTimer = window.setTimeout(() => {
+      tourAutoTimer = 0;
+      if (!getActiveUserId() || hasCompletedTour(getActiveUserId()) || isTourActive()) return;
+      if (document.body.classList.contains('is-onboarding')) return;
+      if (document.querySelector('.view-onboarding, .view-auth')) return;
+      const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (currentPath !== '/') return;
+      startTour();
+    }, 460);
+  };
+  window.addEventListener('wp:route-rendered', maybeAutoStartTour);
+  window.addEventListener('wp:ready', maybeAutoStartTour);
+
   // Notification taps from the Android app ask the router to open Insights.
   window.addEventListener('wp:open-route', (event) => {
     const path = event?.detail?.path;
@@ -77,6 +111,7 @@ async function boot() {
 
   // The Worker rejected the token: keep local rows, ask for the password.
   window.addEventListener('wp:auth-expired', () => {
+    stopActiveTour();
     const account = getActiveAccount();
     if (account) updateDeviceAccount(account.id, { token: '' });
     toast(t('app.sessionExpired'), 'error');
@@ -84,12 +119,14 @@ async function boot() {
   });
   // The account was deleted on the server: remove its local copy and saved entry.
   window.addEventListener('wp:account-deleted', async () => {
+    stopActiveTour();
     const id = getActiveUserId();
     if (id) await removeDeviceAccount(id, { wipe: true });
     toast(t('auth.accountDeleted'), 'error');
     navigate('/auth');
   });
   window.addEventListener('wp:auth-changed', () => {
+    stopActiveTour();
     reloadRoute();
     initNotifications();
   });
@@ -128,7 +165,10 @@ async function boot() {
     toast(lastSync ? t('app.upToDate') : t('app.syncedBackedUp'));
   }
 
-  window.addEventListener('wp:changed', () => refresh());
+  window.addEventListener('wp:changed', () => {
+    if (!getActiveUserId()) stopActiveTour();
+    refresh();
+  });
   // A card tapped while the app is open (ambient Flutter NFC listener) syncs
   // the Metro Card in place, without opening the scan sheet.
   initPassiveMrtScanListener(async (scan) => {

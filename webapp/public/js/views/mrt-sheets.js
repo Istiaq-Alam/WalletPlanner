@@ -176,7 +176,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
     </div>`;
 
   const renderManual = () => `
-    <div class="mrt-manual" id="mrt-manual" ${manualOpen ? '' : 'hidden'}>
+    <div class="mrt-manual" id="mrt-manual" data-tour="mrt-nfc-action" ${manualOpen ? '' : 'hidden'}>
       <div class="field">
         <label class="label" for="mrt-name">${t('mrt.cardName')}</label>
         <input class="input" id="mrt-name" maxlength="40" autocomplete="off" placeholder="${escapeHtml(t('mrt.passDefaultName'))}" />
@@ -207,7 +207,7 @@ export function openMrtSetupSheet({ root = null, onDone = null } = {}) {
             <div class="mrt-radar" aria-hidden="true"><span></span><span></span><span></span>${icon('card', 20)}</div>
             <p class="mrt-scan-title">${t('mrt.scanTitle')}</p>
             <p class="mrt-scan-sub">${t('mrt.scanPrompt')}</p>
-            <button class="btn primary block" type="button" data-act="scan">${icon('repeat', 16)} ${t('mrt.scanCardAction')}</button>
+            <button class="btn primary block" type="button" data-act="scan" data-tour="mrt-nfc-action">${icon('repeat', 16)} ${t('mrt.scanCardAction')}</button>
             <p class="mrt-scan-error" id="mrt-scan-error" role="alert" hidden></p>
           </div>
           <button class="btn ghost block mrt-manual-toggle" type="button" data-act="toggle-manual" aria-expanded="${manualOpen}">

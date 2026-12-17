@@ -16,7 +16,11 @@ import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
-import { mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode, transactionIconKey } from '../mrt.js';
+import { haptic } from '../motion.js';
+import {
+  mrtCardWallets, applyMrtScanResult, mrtCardType, mrtInTransit, mrtCardMode, setMrtCardMode, transactionIconKey,
+  mrtCardNumber, mrtChipId, maskMrtIdentifier,
+} from '../mrt.js';
 import { getMrtNfcStatus, scanMrtCard, cancelMrtScan } from '../mrt-nfc-bridge.js';
 import {
   openMrtRideSheet, openMrtTopUpSheet, openMrtReconcileSheet, openMrtSetupSheet,
@@ -36,6 +40,12 @@ let metroHoldUntil = 0;
 // Set by wire(): opens a sheet over the Metro card, and closes the card.
 let metroSheetOpener = null;
 let metroFinish = null;
+// Assigned by wire() so the tour can open the Metro card without a double tap.
+let tourMrtOpener = null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('wp:tour-mrt-open', () => { tourMrtOpener?.(); });
+}
 
 function stopMetroScan() {
   metroScanRun += 1;
@@ -204,7 +214,7 @@ export async function render(root, { keepMetro = false } = {}) {
 
       <div class="card-deck ${metroOpen ? 'is-flipped' : ''}" data-card-deck>
         <div class="card-deck-inner">
-          <section class="hero card-face card-face-front" aria-labelledby="balance-label">
+          <section class="hero card-face card-face-front" aria-labelledby="balance-label" data-tour="balance-card">
             <div class="hero-top">
               <div class="month-pill" role="group" aria-label="${t('dashboard.changeMonth')}">
                 <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
@@ -267,20 +277,22 @@ export async function render(root, { keepMetro = false } = {}) {
         </span>
       </a>
 
-      <div class="section-head">
-        <h2 class="section-title">${t('dashboard.myGoals')}</h2>
-        ${goals.length ? `<button class="pill-action" type="button" data-add-goal>${icon('plus', 14)} ${t('dashboard.addGoal')}</button>` : ''}
+      <div class="tour-goals" data-tour="goals-section">
+        <div class="section-head">
+          <h2 class="section-title">${t('dashboard.myGoals')}</h2>
+          ${goals.length ? `<button class="pill-action" type="button" data-add-goal>${icon('plus', 14)} ${t('dashboard.addGoal')}</button>` : ''}
+        </div>
+        ${goals.length ? `
+          <div class="goal-list">
+            ${goals.map((item) => goalCard(item)).join('')}
+          </div>` : `
+          <div class="card empty-goal">
+            <span class="empty-goal-icon" role="img" aria-label="${t('dashboard.goal')}"></span>
+            <h3 class="empty-goal-title">${t('dashboard.firstGoal')}</h3>
+            <p class="empty-goal-sub">${t('dashboard.firstGoalSub')}</p>
+            <button class="btn mint block" type="button" data-add-goal>${icon('plus', 16)} ${t('dashboard.addGoal')}</button>
+          </div>`}
       </div>
-      ${goals.length ? `
-        <div class="goal-list">
-          ${goals.map((item) => goalCard(item)).join('')}
-        </div>` : `
-        <div class="card empty-goal">
-          <span class="empty-goal-icon" role="img" aria-label="${t('dashboard.goal')}"></span>
-          <h3 class="empty-goal-title">${t('dashboard.firstGoal')}</h3>
-          <p class="empty-goal-sub">${t('dashboard.firstGoalSub')}</p>
-          <button class="btn mint block" type="button" data-add-goal>${icon('plus', 16)} ${t('dashboard.addGoal')}</button>
-        </div>`}
 
       <div class="section-head">
         <h2 class="section-title">${t('dashboard.recent')}</h2>
@@ -354,6 +366,14 @@ function wire(root, data) {
       stopMetroScan();
       setMetroScanUi(root, false);
     }
+  }, () => {
+    window.dispatchEvent(new CustomEvent('wp:mrt-opened', { detail: { hasCard: Boolean(mrtCardWallets(data)[0]) } }));
+    // Without a card there is no back face to manage: open setup directly.
+    if (!mrtCardWallets(data)[0]) {
+      openMetroSheet(() => openMrtSetupSheet({ root, onDone: done }));
+      return true;
+    }
+    return false;
   });
   const mrtWallet = mrtCardWallets(data)[0] || null;
   const done = () => {
@@ -374,6 +394,15 @@ function wire(root, data) {
   };
   metroSheetOpener = openMetroSheet;
   metroFinish = done;
+  tourMrtOpener = () => {
+    if (!mrtWallet) {
+      if (!document.querySelector('.sheet-backdrop')) {
+        openMetroSheet(() => openMrtSetupSheet({ root, onDone: done }));
+      }
+      return;
+    }
+    if (!deck?.classList.contains('is-flipped')) deck?.querySelector('[data-mrt-flip]')?.click();
+  };
   root.querySelector('[data-mrt-add]')?.addEventListener('click', () => openMetroSheet(() => openMrtSetupSheet({ root, onDone: done })));
   root.querySelector('[data-mrt-ride]')?.addEventListener('click', () => openMetroSheet(() => openMrtRideSheet({ wallet: mrtWallet, root, onDone: done })));
   root.querySelector('[data-mrt-topup]')?.addEventListener('click', () => openMetroSheet(() => openMrtTopUpSheet({ wallet: mrtWallet, root, onDone: done })));
@@ -469,20 +498,17 @@ function metroMode(wallet) {
   return getMrtNfcStatus().supported ? 'nfc' : 'manual';
 }
 
-/** Card details are stored as one JSON string on the wallet row. */
-function mrtDetails(wallet) {
-  try {
-    const value = JSON.parse(wallet?.details || '{}');
-    return value && typeof value === 'object' ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-/* Show the last four digits only, like the rest of the app. */
+/*
+ * Show the last four characters of the saved card number. Until a printed
+ * number is saved, show the scanned chip ID with its own label so the two are
+ * never confused.
+ */
 function mrtMaskedSerial(wallet) {
-  const digits = String(mrtDetails(wallet).cardNumber || wallet.card_idm || '').replace(/\W/g, '');
-  return digits.length >= 4 ? `•••• ${localizeDigits(digits.slice(-4))}` : '';
+  const number = maskMrtIdentifier(mrtCardNumber(wallet));
+  if (number) return { text: localizeDigits(number), chip: false };
+  const chip = maskMrtIdentifier(mrtChipId(wallet));
+  if (chip) return { text: `${t('mrt.chipIdShort')} ${localizeDigits(chip)}`, chip: true };
+  return null;
 }
 
 /** Back face of the balance deck: the Metro Card, opened after a double tap. */
@@ -514,7 +540,7 @@ function metroCardHtml(wallet, balance) {
         </div>
         <div class="metro-meta">
           <span class="metro-name">${escapeHtml(name)}</span>
-          ${serial ? `<span class="metro-serial">${escapeHtml(serial)}</span>` : ''}
+          ${serial ? `<span class="metro-serial${serial.chip ? ' is-chip' : ''}">${escapeHtml(serial.text)}</span>` : ''}
         </div>
         <div class="metro-mid">
           <p class="metro-label">${escapeHtml(t('mrt.currentBalance'))}</p>
@@ -525,7 +551,7 @@ function metroCardHtml(wallet, balance) {
         <div class="metro-actions">
           <button class="metro-action" type="button" data-mrt-ride>${icon('train', 16)}<span>${escapeHtml(t('mrt.logRide'))}</span></button>
           <button class="metro-action" type="button" data-mrt-topup>${icon('plus', 16)}<span>${escapeHtml(t('mrt.topUp'))}</span></button>
-          <button class="metro-action" type="button" data-mrt-sync>${icon(nfc ? 'card' : 'refresh', 16)}<span>${escapeHtml(t(nfc ? 'mrt.scanCardAction' : 'mrt.scanSync'))}</span></button>
+          <button class="metro-action" type="button" data-mrt-sync data-tour="mrt-nfc-action">${icon(nfc ? 'card' : 'refresh', 16)}<span>${escapeHtml(t(nfc ? 'mrt.scanCardAction' : 'mrt.scanSync'))}</span></button>
         </div>
       </div>
     </article>`;
@@ -555,7 +581,7 @@ function metroEmptyHtml() {
           <p class="metro-scan-line metro-scan-line-lg" data-mrt-scanning hidden><span class="metro-scan-dot" aria-hidden="true"></span>${escapeHtml(t('mrt.scanning'))}</p>
         </div>` : ''}
         <div class="metro-actions">
-          <button class="metro-action" type="button" data-mrt-add>${icon('plus', 16)}<span>${escapeHtml(t('mrt.addMrt'))}</span></button>
+          <button class="metro-action" type="button" data-mrt-add data-tour="mrt-nfc-action">${icon('plus', 16)}<span>${escapeHtml(t('mrt.addMrt'))}</span></button>
         </div>
       </div>
     </article>`;
@@ -566,7 +592,7 @@ function metroEmptyHtml() {
  * Metro button) flips it in 3D. The front face is `inert` while the back is
  * open, so the card's own controls only work on the visible side.
  */
-function wireCardDeck(root, onFlip = null) {
+function wireCardDeck(root, onFlip = null, onDoubleTap = null) {
   const deck = root.querySelector('[data-card-deck]');
   if (!deck) return null;
   const front = deck.querySelector('.card-face-front');
@@ -597,12 +623,19 @@ function wireCardDeck(root, onFlip = null) {
   syncFaces(deck.classList.contains('is-flipped'));
   openBtn?.addEventListener('click', () => setFlipped(true));
   closeBtn?.addEventListener('click', () => setFlipped(false));
-  // Double-click flips the deck both ways, except on the card's own buttons.
+  // Double-click or double-tap the balance card to open the Metro card. Buttons
+  // inside the card (month pill, eye toggle, Metro button) keep their own taps.
+  const handleDoubleTap = () => {
+    haptic(10);
+    if (onDoubleTap?.() === true) return;
+    setFlipped(!deck.classList.contains('is-flipped'));
+  };
   let lastTouchFlip = 0;
   deck.addEventListener('dblclick', (event) => {
     if (Date.now() - lastTouchFlip < 700) return;
-    if (event.target.closest('button, a, input')) return;
-    setFlipped(!deck.classList.contains('is-flipped'));
+    if (event.target.closest('button, a, input, select, textarea')) return;
+    if (!event.target.closest('.card-face')) return;
+    handleDoubleTap();
   });
   // Touch browsers do not send dblclick reliably; two quick taps do the same.
   let lastTap = 0;
@@ -610,13 +643,13 @@ function wireCardDeck(root, onFlip = null) {
   let lastY = 0;
   deck.addEventListener('pointerup', (event) => {
     if (event.pointerType === 'mouse' || !event.target.closest('.card-face')) return;
-    if (event.target.closest('button, a, input, [inert]')) return;
+    if (event.target.closest('button, a, input, select, textarea, [inert]')) return;
     const now = Date.now();
-    const near = Math.abs(event.clientX - lastX) <= 32 && Math.abs(event.clientY - lastY) <= 32;
-    if (now - lastTap <= 420 && near) {
+    const near = Math.abs(event.clientX - lastX) <= 24 && Math.abs(event.clientY - lastY) <= 24;
+    if (now - lastTap <= 320 && near) {
       lastTap = 0;
       lastTouchFlip = now;
-      setFlipped(!deck.classList.contains('is-flipped'));
+      handleDoubleTap();
       return;
     }
     lastTap = now;

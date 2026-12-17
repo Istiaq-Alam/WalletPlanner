@@ -38,6 +38,27 @@ function parseCardDetails(details) {
   }
 }
 
+/** Parsed JSON details of a wallet; safe for old or broken rows. */
+export function mrtCardDetails(wallet) {
+  return parseCardDetails(wallet?.details);
+}
+
+/** Printed card number saved on a wallet, or '' when none was entered. */
+export function mrtCardNumber(wallet) {
+  return String(parseCardDetails(wallet?.details).cardNumber || '').trim();
+}
+
+/** FeliCa chip ID read by NFC, or '' for a manual card. */
+export function mrtChipId(wallet) {
+  return String(wallet?.card_idm || '').trim().toUpperCase();
+}
+
+/** Last four characters of a card number or chip ID, with a mask prefix. */
+export function maskMrtIdentifier(value) {
+  const clean = String(value || '').replace(/[^0-9A-Za-z]/g, '');
+  return clean.length >= 4 ? `•••• ${clean.slice(-4).toUpperCase()}` : '';
+}
+
 /**
  * Canonical card type for a wallet. Legacy 'MRT Pass' and 'Rapid Pass'
  * details, and cards made before the type existed, still map to one of the
@@ -230,6 +251,9 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   if (!idm) {
     throw Object.assign(new Error('Scan result has no card id'), { code: 'invalid_scan' });
   }
+  // A scan may include the printed card number when a reader can supply it.
+  // Empty means unknown: keep the number already saved instead of erasing it.
+  const scannedSerial = String(scanPayload?.serial || '').trim();
   const rawWallets = data?.wallets || await getAll('wallets');
   const mrtWallets = liveRows(rawWallets).filter(isMetroWallet);
   let wallet = mrtWallets.find((item) => item.card_idm === idm)
@@ -241,26 +265,34 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     const type = requestedType || MRT_DEFAULT_CARD_TYPE;
     const cardCurrency = String(currency || getSettings().currency).trim().toUpperCase();
     wallet = await putRow('wallets', {
-      name: scanPayload.serial ? `${MRT_DEFAULT_CARD_NAME} ${scanPayload.serial}` : MRT_DEFAULT_CARD_NAME,
+      name: scannedSerial ? `${MRT_DEFAULT_CARD_NAME} ${scannedSerial}` : MRT_DEFAULT_CARD_NAME,
       type: 'card',
       currency: cardCurrency,
       opening_balance_minor: 0,
-      details: JSON.stringify({ cardNumber: scanPayload.serial || '', cardHolder: type, cardType: type, metroCard: true, mrtMode: 'nfc' }),
+      details: JSON.stringify({ cardNumber: scannedSerial, cardHolder: type, cardType: type, metroCard: true, mrtMode: 'nfc' }),
       card_idm: idm,
       color_hex: MRT_CARD_COLOR,
       is_default: 0,
     });
   } else {
     const patch = {};
+    const details = parseCardDetails(wallet.details);
+    let detailsDirty = false;
     if (wallet.card_idm !== idm) {
       // A manual card without a chip link gets linked on its first tap.
       patch.card_idm = idm;
     }
     // The card type chosen in the scan sheet replaces a legacy type label.
     if (requestedType && requestedType !== mrtCardType(wallet)) {
-      const details = parseCardDetails(wallet.details);
-      patch.details = JSON.stringify({ ...details, cardHolder: requestedType, cardType: requestedType });
+      details.cardHolder = requestedType;
+      details.cardType = requestedType;
+      detailsDirty = true;
     }
+    if (scannedSerial && scannedSerial !== String(details.cardNumber || '').trim()) {
+      details.cardNumber = scannedSerial;
+      detailsDirty = true;
+    }
+    if (detailsDirty) patch.details = JSON.stringify(details);
     if (Object.keys(patch).length) wallet = await putRow('wallets', { ...wallet, ...patch });
   }
 

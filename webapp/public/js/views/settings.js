@@ -24,7 +24,9 @@ import { APP_VERSION } from '../version.js';
 import { isNativeApp, runUpdateCheck } from '../updates.js';
 import { request, isOnline } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
-import { isMetroWallet, mrtCardType, categoryIconKey } from '../mrt.js';
+import {
+  isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
+} from '../mrt.js';
 import {
   parseNotificationTimes, currentTimeZone, enableNotifications, disableNotifications,
   notificationErrorKey,
@@ -175,11 +177,19 @@ export async function render(root) {
         <span class="setting-value">${escapeHtml(languageMeta().nativeName)}</span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
+      <button class="setting-row" type="button" data-replay-tour>
+        <span class="setting-icon setting-icon-mint">${icon('sparkles', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('tour.replayTitle')}</span>
+          <span class="setting-sub">${t('tour.replaySubtitle')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionMoney')}</p>
     <div class="list-card">
-      <button class="setting-row" type="button" data-income>
+      <button class="setting-row" type="button" data-income data-tour="setting-income">
         <span class="setting-icon setting-icon-mint">${icon('wallet', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">${t('settings.monthlyIncome')}</span>
@@ -278,7 +288,7 @@ export async function render(root) {
         <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
-      <button class="setting-row" type="button" data-add-wallet>
+      <button class="setting-row" type="button" data-add-wallet data-tour="setting-wallets">
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -301,7 +311,7 @@ export async function render(root) {
           </span>
           ${icon('chevronRight', 18)}
         </button>`).join('')}
-      <button class="setting-row" type="button" data-add-category>
+      <button class="setting-row" type="button" data-add-category data-tour="setting-categories">
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addCategory')}</span><span class="setting-sub">${t('settings.addCategorySub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -329,7 +339,7 @@ export async function render(root) {
 
     <p class="settings-section-title">${t('settings.sectionNotifications')}</p>
     <div class="list-card">
-      <div class="setting-row">
+      <div class="setting-row" data-tour="setting-notifications">
         <span class="setting-icon setting-icon-blue">${icon('bell', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">${t('settings.notifications')}</span>
@@ -389,7 +399,7 @@ export async function render(root) {
 
     <p class="settings-section-title">${t('settings.sectionData')}</p>
     <div class="list-card">
-      <button class="setting-row" type="button" data-export>
+      <button class="setting-row" type="button" data-export data-tour="setting-backup">
         <span class="setting-icon setting-icon-blue">${icon('download', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.export')}</span><span class="setting-sub">${t('settings.exportSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -459,6 +469,13 @@ export async function render(root) {
 
   root.querySelector('[data-back]').addEventListener('click', () => {
     import('../router.js').then(({ navigate }) => navigate('/'));
+  });
+
+  root.querySelector('[data-replay-tour]')?.addEventListener('click', async () => {
+    const [{ navigate }, { startTour }] = await Promise.all([import('../router.js'), import('../tour.js')]);
+    navigate('/');
+    // Start after the Home view has mounted; the tour waits for its target too.
+    requestAnimationFrame(() => requestAnimationFrame(() => startTour({ force: true })));
   });
 
   root.querySelector('[data-google-photo]')?.addEventListener('click', async () => {
@@ -794,6 +811,12 @@ function maskDigits(value) {
 
 function walletDetailLine(wallet) {
   const details = parseWalletDetails(wallet);
+  if (isMetroWallet(wallet)) {
+    const number = maskMrtIdentifier(mrtCardNumber(wallet));
+    if (number) return localizeDigits(number);
+    const chip = maskMrtIdentifier(mrtChipId(wallet));
+    return chip ? `${t('mrt.chipIdShort')} ${localizeDigits(chip)}` : '';
+  }
   if (wallet.type === 'card') {
     return [details.network, maskDigits(details.cardNumber)].filter(Boolean).join(' · ');
   }
@@ -859,7 +882,12 @@ function openWalletSheet(wallet, walletCount, root) {
         </div>
         <div class="field" id="w-card-fields" ${(wallet?.type === 'card') ? '' : 'hidden'}>
           <label class="label" for="w-card-number">${t('settings.cardNumber')}</label>
-          <input class="input" id="w-card-number" inputmode="numeric" maxlength="23" autocomplete="off" value="${escapeHtml(details.cardNumber || '')}" />
+          <input class="input" id="w-card-number" ${metro ? 'inputmode="text"' : 'inputmode="numeric"'} maxlength="23" autocomplete="off" value="${escapeHtml(details.cardNumber || '')}" />
+          ${metro ? `<p class="field-hint">${escapeHtml(t('mrt.cardNumberHint'))}</p>` : ''}
+          ${metro && mrtChipId(wallet) ? `
+            <label class="label" for="w-chip-id" style="margin-top:12px">${t('mrt.chipId')}</label>
+            <input class="input" id="w-chip-id" readonly value="${escapeHtml(mrtChipId(wallet))}" />
+            <p class="field-hint">${escapeHtml(t('mrt.chipIdHint'))}</p>` : ''}
           <label class="label" for="w-card-holder" style="margin-top:12px">${t('settings.cardHolder')}</label>
           <input class="input" id="w-card-holder" maxlength="60" autocomplete="off" value="${escapeHtml(details.cardHolder || '')}" />
           <div id="w-card-extra" ${metro ? 'hidden' : ''}>
@@ -937,12 +965,19 @@ function openWalletSheet(wallet, walletCount, root) {
                 ? { mobile: read('#w-mobile-number') }
                 : {};
           const kept = Object.fromEntries(Object.entries(typed).filter(([, value]) => value));
+          // Metro edits keep NFC sync mode and in-transit state; clearing a field removes it.
+          let nextDetails = kept;
+          if (metro && selectedType === 'card') {
+            nextDetails = { ...details, ...kept, metroCard: true, cardType: mrtCardType(wallet) };
+            if (!typed.cardNumber) delete nextDetails.cardNumber;
+            if (!typed.cardHolder) delete nextDetails.cardHolder;
+          }
           await putRow('wallets', {
             ...(wallet || {}),
             name,
             type: selectedType,
             currency,
-            details: Object.keys(kept).length ? JSON.stringify(metro && selectedType === 'card' ? { ...kept, metroCard: true, cardType: mrtCardType(wallet) } : kept) : null,
+            details: Object.keys(nextDetails).length ? JSON.stringify(nextDetails) : null,
             opening_balance_minor: parseAmountToMinor(sheet.querySelector('#w-opening').value || '0', currency || baseCurrency),
             is_default: makeDefault ? 1 : (wallet?.is_default ? 1 : 0),
             color_hex: wallet?.color_hex || walletTypeMeta(selectedType).color,

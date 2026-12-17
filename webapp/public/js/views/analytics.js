@@ -63,6 +63,7 @@ export async function render(root) {
   last = { range, rows: baseRows, cardRows, data };
   root.className = 'view view-insights';
   root.innerHTML = `
+    <div class="insights-overview" data-tour="insights-overview">
     <section class="hero hero-compact" aria-labelledby="insight-balance">
       <div class="hero-top">
         <p class="hero-label" id="insight-balance">${t('dashboard.yourBalance')}</p>
@@ -86,6 +87,7 @@ export async function render(root) {
         <p class="stat-label">${t('analytics.totalExpense')}</p>
         <p class="stat-value expense" data-money-minor="${stats.expense}">${escapeHtml(fmtMoney(stats.expense))}</p>
       </div>
+    </div>
     </div>
 
     ${savingsTargetCard({ target: savingsTarget, saved: focusSaved, monthLabel: focusMonthLabel, isCurrent: focusIsCurrent })}

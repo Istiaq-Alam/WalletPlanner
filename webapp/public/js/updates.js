@@ -159,14 +159,16 @@ function showUpdateSheet(info) {
     className: 'is-confirm update-sheet',
     render: () => `
       <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('updates.modalTitle'))}</h2></div>
-      <p class="sheet-message">${escapeHtml(t('updates.modalBody', {
-        version: info.latest.version,
-        current: info.current,
-      }))}</p>
-      <p class="sheet-hint">${escapeHtml(t(canInstallApk ? 'updates.modalAndroid' : 'updates.modalIos'))}</p>
-      <div class="sheet-actions">
-        <button class="btn" type="button" data-update-later>${escapeHtml(t('updates.later'))}</button>
-        <button class="btn primary" type="button" data-update-now>${escapeHtml(t('updates.updateNow'))}</button>
+      <div class="sheet-body update-body">
+        <p class="sheet-message">${escapeHtml(t('updates.modalBody', {
+          version: info.latest.version,
+          current: info.current,
+        }))}</p>
+        <p class="sheet-hint">${escapeHtml(t(canInstallApk ? 'updates.modalAndroid' : 'updates.modalIos'))}</p>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-update-later>${escapeHtml(t('updates.later'))}</button>
+          <button class="btn primary" type="button" data-update-now>${escapeHtml(t('updates.updateNow'))}</button>
+        </div>
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelector('[data-update-later]')?.addEventListener('click', close);

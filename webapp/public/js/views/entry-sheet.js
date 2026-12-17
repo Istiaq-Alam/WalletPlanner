@@ -89,12 +89,12 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           </button>
         </div>
         <div class="sheet-body">
-          <div class="segmented segmented-wide" role="group" aria-label="${t('entry.typeGroup')}">
+          <div class="segmented segmented-wide" role="group" aria-label="${t('entry.typeGroup')}" data-tour="entry-type-toggle">
             <button class="seg" type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}">${t('dashboard.expense')}</button>
             <button class="seg" type="button" data-type="income" aria-pressed="${selectedType === 'income'}">${t('dashboard.income')}</button>
           </div>
 
-          <div class="amount-box">
+          <div class="amount-box" data-tour="entry-fields">
             <div class="amount-type">
               <span>${selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income')}</span>
               <span id="amount-currency">${escapeHtml(getSettings().currency)}</span>
