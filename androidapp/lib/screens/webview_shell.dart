@@ -582,8 +582,9 @@ class _WebViewShellState extends State<WebViewShell>
           return <String, dynamic>{'ok': true};
         }
         if (method == 'downloadAndInstall') {
-          if (!Platform.isAndroid)
+          if (!Platform.isAndroid) {
             return <String, dynamic>{'error': 'unsupported'};
+          }
           if (!validUrl) return <String, dynamic>{'error': 'invalid_url'};
           return UpdateService.downloadAndInstall(raw);
         }

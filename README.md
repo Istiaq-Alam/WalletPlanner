@@ -190,8 +190,18 @@ To publish an update:
 
 1. Bump the version in `androidapp/pubspec.yaml` (for example `1.1.1+14`) and
    `webapp/package.json` (for example `1.1.1`).
-2. Build the signed release APK.
-3. Create a GitHub release with tag `v1.1.1` and attach the `.apk` asset.
+2. Build the arm64 release files (smaller APK; 64-bit Android phones only):
+   ```bash
+   cd androidapp
+   flutter build apk --release --target-platform android-arm64
+   flutter build appbundle --release --target-platform android-arm64
+   ```
+3. Create a GitHub release with tag `v1.1.1` and attach the `.apk` asset named
+   `WalletPlanner.Release.v1.1.1.apk`.
+
+The release APK is about 9 MB. It contains one CPU type (`arm64-v8a`), not the
+32-bit ARM and x86 copies. Old 32-bit phones and x86 emulators cannot install it.
+Native libraries are compressed in the APK and extracted on install.
 
 The app shows **Check for updates** in Settings -> About on Android and iOS.
 Apps older than 1.1.0 do not have the native update bridge, so they need one
