@@ -176,6 +176,7 @@ async function paintRoute(path) {
     await render(main);
     main.removeAttribute('aria-busy');
     syncTabbar(path);
+    window.dispatchEvent(new CustomEvent('wp:route-rendered', { detail: { path } }));
   } catch (error) {
     console.error('View failed to render', error);
     main.innerHTML = `

@@ -2255,6 +2255,39 @@ a.setting-row { text-decoration: none; }
 
 .sheet.is-confirm .sheet-actions { padding: 14px 18px 2px; }
 
+/* Update prompt: compact card with equal side padding and a safe bottom gap. */
+.sheet.is-confirm.update-sheet {
+  max-width: 400px;
+  padding-bottom: calc(var(--safe-bottom) + 8px);
+}
+
+.update-sheet .sheet-head { padding: 18px 20px 4px; }
+.update-sheet .sheet-title { font-size: var(--fs-section); line-height: 1.25; }
+.update-sheet .update-body {
+  gap: 8px;
+  padding: 4px 20px 8px;
+}
+.update-sheet .sheet-message { padding: 0; }
+.update-sheet .sheet-hint { margin: 0; padding: 0; line-height: 1.5; }
+.update-sheet .sheet-actions {
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  padding: 12px 0 0;
+}
+.update-sheet .btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+@media (max-width: 340px) {
+  .update-sheet .sheet-actions {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr;
+  }
+}
+
 .amount-box {
   display: grid;
   gap: 4px;

@@ -45,7 +45,7 @@ export async function render(root) {
       </defs>
     </svg>
 
-    <section class="card ring-card" aria-labelledby="ring-title">
+    <section class="card ring-card" aria-labelledby="ring-title" data-tour="budget-ring">
       <div class="ring-card-head">
         <div class="month-pill month-pill-light" role="group" aria-label="${t('dashboard.changeMonth')}">
           <button type="button" data-month="-1" aria-label="${t('dashboard.previousMonth')}">${icon('arrowLeft', 14)}</button>
@@ -87,7 +87,7 @@ export async function render(root) {
       `}
     </section>
 
-    <div class="section-head">
+    <div class="section-head" data-tour="budget-categories">
       <h2 class="section-title">${t('budgets.categories')}</h2>
       <button class="split-pill pressable" type="button" data-add-category ${availableCount ? '' : 'disabled'}>
         <span class="split-plus">${icon('plus', 16)}</span>

@@ -9,6 +9,7 @@
  */
 
 import { haptic } from './motion.js';
+import { isTourActive } from './tour.js';
 
 const TABS = ['/', '/budgets', '/analytics', '/transactions'];
 const SWIPE_MIN = 46;
@@ -85,7 +86,7 @@ function swipeTabs() {
     locked = false;
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
-    if (sheetOpen() || blockedTarget(event.target) || sidewaysScroller(event.target)) return;
+    if (isTourActive() || sheetOpen() || blockedTarget(event.target) || sidewaysScroller(event.target)) return;
     start = { x: touch.clientX, y: touch.clientY, at: Date.now() };
     last = { x: touch.clientX, y: touch.clientY };
   }, { passive: true });
@@ -128,7 +129,7 @@ function pullToSync(onSync) {
   };
 
   document.addEventListener('touchstart', (event) => {
-    if (busy || event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target) || window.scrollY > 0) {
+    if (busy || isTourActive() || event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target) || window.scrollY > 0) {
       startY = null;
       return;
     }
@@ -187,7 +188,7 @@ function longPressRows() {
     if (event.pointerType === 'mouse') return;
     if (!(event.target instanceof Element)) return;
     const target = event.target.closest('[data-tx]');
-    if (!target || sheetOpen()) return;
+    if (!target || sheetOpen() || isTourActive()) return;
     row = target;
     origin = { x: event.clientX, y: event.clientY };
     timer = window.setTimeout(() => {

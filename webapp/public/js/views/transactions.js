@@ -46,6 +46,7 @@ export async function render(root) {
       <button class="btn primary" type="button" data-add>${icon('plus', 18)} ${t('transactions.add')}</button>
     </div>
 
+    <div class="activity-ledger" data-tour="activity-ledger">
     <div class="search-wrap">
       ${icon('search', 18)}
       <input class="input" type="search" id="tx-search" placeholder="${t('transactions.searchPlaceholder')}"
@@ -62,6 +63,7 @@ export async function render(root) {
 
     <div class="tx-results" id="tx-results">
       ${filtered.length ? groups : emptyState(data.transactions.length === 0)}
+    </div>
     </div>`;
 
   const search = root.querySelector('#tx-search');
