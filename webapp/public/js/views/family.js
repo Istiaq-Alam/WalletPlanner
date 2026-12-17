@@ -1190,6 +1190,8 @@ async function openPremiumSheet({ root }) {
 
   openSheet({
     title: t('premium.title'),
+    fullscreen: true,
+    className: 'premium-full-sheet',
     render: () => `
       <div class="sheet-head">
         <div>

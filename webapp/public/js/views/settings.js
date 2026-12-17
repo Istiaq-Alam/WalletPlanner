@@ -175,6 +175,21 @@ export async function render(root) {
     </header>
     <p class="settings-lede">${t('settings.lede')}</p>
 
+    <a class="settings-premium-card" href="/family">
+      <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
+      <span class="setting-main">
+        <span class="settings-premium-title-row">
+          <span class="setting-title">${t('settings.walletFamily')}</span>
+          <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+        </span>
+        <span class="setting-sub">${t('settings.walletFamilySub')}</span>
+      </span>
+      <span class="settings-premium-side">
+        <span class="setting-value">${escapeHtml(planText)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </span>
+    </a>
+
     <div class="list-card">
       <button class="setting-row" type="button" data-language>
         <span class="setting-icon" style="background:#078A6E;color:#fff">${icon('globe', 20)}</span>
@@ -392,12 +407,6 @@ export async function render(root) {
           <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>
         </span>
       </div>
-      <a class="setting-row" href="/family">
-        <span class="setting-icon setting-icon-mint">${icon('walletArrow', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('settings.walletFamily')}</span><span class="setting-sub">${t('settings.walletFamilySub')}</span></span>
-        <span class="setting-value">${escapeHtml(planText)}</span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </a>
       <button class="setting-row" type="button" data-google-photo>
         <span class="setting-icon setting-icon-soft">${icon('image', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.useGooglePhoto')}</span><span class="setting-sub">${t('settings.useGooglePhotoSub')}</span></span>

@@ -1667,6 +1667,71 @@
   color: var(--text-secondary);
 }
 
+.settings-premium-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, var(--border-subtle));
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: var(--shadow-card);
+}
+
+.settings-premium-card:active {
+  transform: scale(0.995);
+}
+
+.settings-premium-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  box-shadow: 0 6px 16px rgba(7, 138, 110, 0.24);
+}
+
+.settings-premium-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.premium-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.premium-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+.settings-premium-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
 .settings-section-title {
   margin: 20px 0 8px 6px;
   font-size: var(--fs-2xs);
@@ -2231,6 +2296,11 @@ a.setting-row { text-decoration: none; }
   background: var(--overlay);
   /* Use the visual viewport when the keyboard is open. */
   height: 100dvh;
+}
+
+.sheet-backdrop.is-fullscreen {
+  padding: 0;
+  background: var(--surface-elevated);
 }
 
 .sheet {
@@ -5027,6 +5097,42 @@ a,
 }
 
 /* ------------------------------ Premium plans ---------------------------- */
+
+.sheet.premium-full-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+  box-shadow: none;
+}
+
+.premium-full-sheet .sheet-head {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  padding-top: calc(18px + var(--safe-top));
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+}
+
+.premium-full-sheet .sheet-body.premium-sheet {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  gap: 16px;
+  padding: 16px 18px calc(var(--safe-bottom) + 28px);
+}
 
 .premium-mini-card .chart-head {
   align-items: center;

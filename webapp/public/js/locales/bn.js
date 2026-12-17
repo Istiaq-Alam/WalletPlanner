@@ -754,6 +754,7 @@ export default {
     signOutSub: 'লেনদেনের তথ্য এই ডিভাইসেই থাকে',
   },
   premium: {
+    badge: 'প্রিমিয়াম',
     title: 'WalletFamily প্রিমিয়াম',
     planTitle: 'WalletFamily প্ল্যান',
     openButton: 'প্ল্যান দেখুন',

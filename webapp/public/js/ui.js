@@ -499,11 +499,11 @@ export function closeSheet() {
  * Open a bottom sheet. Returns a promise that resolves when it closes.
  * `render(close)` returns the sheet HTML; `mount(sheetEl, close)` wires events.
  */
-export function openSheet({ title, render, mount, dismissible = true, className = '' }) {
+export function openSheet({ title, render, mount, dismissible = true, fullscreen = false, className = '' }) {
   closeSheet();
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
-    backdrop.className = 'sheet-backdrop';
+    backdrop.className = fullscreen ? 'sheet-backdrop is-fullscreen' : 'sheet-backdrop';
     const sheet = document.createElement('div');
     sheet.className = `sheet ${className}`.trim();
     sheet.setAttribute('role', 'dialog');
@@ -552,7 +552,7 @@ export function openSheet({ title, render, mount, dismissible = true, className 
 
     sheet.innerHTML = render(close);
     mount?.(sheet, close);
-    if (dismissible) sheetDrag(sheet, backdrop, close);
+    if (dismissible && !fullscreen) sheetDrag(sheet, backdrop, close);
     // Do not focus a text field on open: on a phone that opens the keyboard at
     // once. The user taps the field when they want to type. Keyboard users still
     // get focus on the first control.

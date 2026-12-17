@@ -754,6 +754,7 @@ export default {
     signOutSub: 'Entry data stays on this device',
   },
   premium: {
+    badge: 'Premium',
     title: 'WalletFamily Premium',
     planTitle: 'WalletFamily plan',
     openButton: 'View plans',
