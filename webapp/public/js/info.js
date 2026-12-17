@@ -13,9 +13,10 @@
 // the coffee button opens a mail draft to the developer.
 const COFFEE_URL = '';
 
-// Android app download. The file is attached to the GitHub release v1.0.7.
-const ANDROID_APK_URL = 'https://github.com/Istiaq-Alam/WalletPlanner/releases/download/v1.0.7/WalletPlanner.Release.v1.0.7.apk';
-const ANDROID_APK_NAME = 'WalletPlanner.Release.v1.0.7.apk';
+// Android app download. Every tap reads the latest GitHub release so a new
+// release does not need a web deploy.
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/Istiaq-Alam/WalletPlanner/releases/latest';
+const GITHUB_RELEASE_PAGE = 'https://github.com/Istiaq-Alam/WalletPlanner/releases/latest';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -433,27 +434,60 @@ function startInstall() {
   openSheet('#qr-sheet');
 }
 
-function runAndroidDownload() {
+async function resolveLatestApk() {
+  const response = await fetch(GITHUB_RELEASE_API, {
+    headers: { accept: 'application/vnd.github+json' },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`GitHub release check failed (${response.status})`);
+  const release = await response.json();
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const apk = assets.find((asset) => (
+    asset
+    && typeof asset.name === 'string'
+    && asset.name.toLowerCase().endsWith('.apk')
+    && typeof asset.browser_download_url === 'string'
+  ));
+  return {
+    url: apk ? apk.browser_download_url : (release.html_url || GITHUB_RELEASE_PAGE),
+    name: apk ? apk.name : '',
+  };
+}
+
+async function runAndroidDownload() {
   setInstallState('downloading');
   const status = document.createElement('p');
   status.className = 'status-line';
   status.setAttribute('role', 'status');
-  status.textContent = t('Download started. Open the APK file to install.', 'ডাউনলোড শুরু হয়েছে। ইন্সটল করতে APK ফাইলটি খুলুন।');
+  status.textContent = t('Finding the latest release…', 'সর্বশেষ রিলিজ খোঁজা হচ্ছে…');
   $('.store-action')?.appendChild(status);
 
-  const link = document.createElement('a');
-  link.href = ANDROID_APK_URL;
-  link.download = ANDROID_APK_NAME;
-  link.rel = 'noopener';
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  let target = null;
+  try {
+    target = await resolveLatestApk();
+  } catch (_) {
+    target = null;
+  }
+
+  if (target) {
+    status.textContent = t('Download started. Open the APK file to install.', 'ডাউনলোড শুরু হয়েছে। ইন্সটল করতে APK ফাইলটি খুলুন।');
+    const link = document.createElement('a');
+    link.href = target.url;
+    if (target.name) link.download = target.name;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } else {
+    status.textContent = t('Could not load the latest release. Opening GitHub releases…', 'সর্বশেষ রিলিজ লোড হয়নি। GitHub রিলিজ খোলা হচ্ছে…');
+    window.location.href = GITHUB_RELEASE_PAGE;
+  }
 
   setTimeout(() => {
     status.remove();
     if (installState === 'downloading') setInstallState('idle');
-  }, 2600);
+  }, 3200);
 }
 
 /* -------------------------------- sheets --------------------------------- */
