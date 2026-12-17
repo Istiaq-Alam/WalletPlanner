@@ -38,8 +38,12 @@ export async function render(root) {
   const previous = periodRange(period, true);
   const previousStats = totals(transactionsBetween(data.transactions, previous.start, previous.end), wallets, { scope: 'main' });
   const saved = stats.income - stats.expense;
-  const days = Math.max(Math.round((range.end - range.start) / 86400000), 1);
+  // Count only the days that have passed so a current month is not averaged
+  // over future days.
+  const effectiveEnd = Math.min(range.end, Date.now());
+  const days = Math.max(Math.ceil((effectiveEnd - range.start + 1) / 86400000), 1);
   const balance = totalBalance(data);
+  const categories = new Map(data.categories.map((category) => [category.id, category]));
   const now = currentMonth();
 
   last = { range, rows: baseRows, cardRows, data };
@@ -119,7 +123,7 @@ export async function render(root) {
 
       <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2></div>
       <div class="stack-sm insight-list">
-        ${insights({ stats, previousStats, split, days, saved }).map((text) => `
+        ${insights({ stats, previousStats, split, days, saved, rows: baseRows, categories, balance }).map((text) => `
           <div class="card insight-row">
             <span class="insight-icon">${icon('sparkles', 18)}</span>
             <p class="insight-text">${text}</p>
@@ -390,8 +394,12 @@ function shiftMonthBy({ year, month }, delta) {
   return { year: date.getFullYear(), month: date.getMonth() + 1 };
 }
 
-function insights({ stats, previousStats, split, days, saved }) {
+function insights({ stats, previousStats, split, days, saved, rows, categories, balance }) {
   const out = [];
+  const expenses = rows.filter((tx) => tx.type === 'expense');
+  const incomes = rows.filter((tx) => tx.type === 'income');
+  const categoryName = (id) => translateCategoryName(categories.get(id)) || t('transactions.uncategorised');
+
   if (split.length && stats.expense > 0) {
     const top = split[0];
     out.push(t('analytics.topShare', {
@@ -403,14 +411,63 @@ function insights({ stats, previousStats, split, days, saved }) {
   if (previousStats.expense > 0) {
     const change = ((stats.expense - previousStats.expense) / previousStats.expense) * 100;
     out.push(comparisonLine(change));
+  } else if (stats.expense > 0) {
+    out.push(t('analytics.newSpending'));
   }
-  out.push(t('analytics.dailyAvg', { amount: fmtMoney(Math.round(stats.expense / days)) }));
   if (saved >= 0 && stats.income > 0) {
     out.push(t('analytics.covered', { amount: fmtMoney(saved) }));
   } else if (saved < 0) {
     out.push(t('analytics.passed', { amount: fmtMoney(-saved) }));
   }
-  return out.slice(0, 3);
+  if (stats.income > 0) {
+    const percent = Math.round((Math.abs(saved) / stats.income) * 100);
+    out.push(t(saved >= 0 ? 'analytics.savingsRate' : 'analytics.overspentRate', { percent }));
+    const byIncome = new Map();
+    for (const tx of incomes) {
+      byIncome.set(tx.category_id, (byIncome.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
+    }
+    const topIncome = [...byIncome.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topIncome) {
+      out.push(t('analytics.topIncome', {
+        name: escapeHtml(categoryName(topIncome[0])),
+        amount: fmtMoney(topIncome[1]),
+        percent: Math.round((topIncome[1] / stats.income) * 100),
+      }));
+    }
+  }
+  if (stats.expense > 0) {
+    out.push(t('analytics.dailyAvg', { amount: fmtMoney(Math.round(stats.expense / days)) }));
+    const biggest = expenses.reduce((best, tx) => (Number(tx.amount_minor) > Number(best.amount_minor) ? tx : best), expenses[0]);
+    if (biggest) {
+      const label = String(biggest.note || '').trim() || categoryName(biggest.category_id);
+      out.push(t('analytics.biggestExpense', {
+        name: escapeHtml(label),
+        amount: fmtMoney(biggest.amount_minor),
+      }));
+    }
+    const byDay = new Map();
+    for (const tx of expenses) {
+      const date = new Date(tx.transaction_at);
+      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      const entry = byDay.get(key) || { at: date.getTime(), total: 0 };
+      entry.total += Number(tx.amount_minor) || 0;
+      byDay.set(key, entry);
+    }
+    const topDay = [...byDay.values()].sort((a, b) => b.total - a.total)[0];
+    if (topDay) {
+      out.push(t('analytics.topDay', { date: fmtDate(topDay.at), amount: fmtMoney(topDay.total) }));
+    }
+    out.push(t('analytics.noSpendDays', {
+      count: localizeDigits(Math.max(days - byDay.size, 0)),
+      days: localizeDigits(days),
+    }));
+    const daily = Math.round(stats.expense / days);
+    if (daily > 0 && balance > 0) {
+      const coverDays = Math.floor(balance / daily);
+      if (coverDays >= 1) out.push(t('analytics.runway', { days: localizeDigits(coverDays) }));
+    }
+  }
+  return out;
 }
 
 function comparisonLine(change) {
