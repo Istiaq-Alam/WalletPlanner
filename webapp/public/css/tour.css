@@ -15,10 +15,16 @@
   z-index: 150;
   pointer-events: none;
   color: var(--text-primary);
+  animation: tour-root-in 0.34s var(--ease-out);
   --tour-safe-top: env(safe-area-inset-top, 0px);
   --tour-safe-right: env(safe-area-inset-right, 0px);
   --tour-safe-bottom: env(safe-area-inset-bottom, 0px);
   --tour-safe-left: env(safe-area-inset-left, 0px);
+}
+
+@keyframes tour-root-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .tour-scrim {
@@ -32,6 +38,7 @@
 
 .tour-scrim-fill {
   fill: var(--overlay);
+  transition: fill 0.3s ease;
 }
 
 .tour-blocker {
@@ -48,23 +55,56 @@
   left: 0;
   pointer-events: none;
   border-radius: 18px;
-  box-shadow: 0 0 0 2px var(--accent-primary);
-  animation: tour-ring-pulse 1.9s ease-in-out infinite;
+  box-shadow:
+    0 0 0 2px var(--accent-primary),
+    0 0 0 5px color-mix(in srgb, var(--accent-primary) 20%, transparent),
+    0 0 30px 4px color-mix(in srgb, var(--accent-bright) 38%, transparent);
+  transition: opacity 0.28s ease;
   will-change: transform, width, height;
+}
+
+.tour-ring::before,
+.tour-ring::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.tour-ring::before {
+  border: 2px solid color-mix(in srgb, var(--accent-bright) 82%, transparent);
+  animation: tour-ring-wave 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.tour-ring::after {
+  inset: -1px;
+  box-shadow:
+    0 0 18px 2px color-mix(in srgb, var(--accent-bright) 42%, transparent),
+    inset 0 0 16px color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  animation: tour-ring-breathe 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .tour-ring.is-hidden {
   opacity: 0;
-  animation: none;
 }
 
-@keyframes tour-ring-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 2px var(--accent-primary), 0 0 0 0 color-mix(in srgb, var(--accent-primary) 34%, transparent);
-  }
-  55% {
-    box-shadow: 0 0 0 2px var(--accent-primary), 0 0 0 11px transparent;
-  }
+.tour-ring.is-hidden::before,
+.tour-ring.is-hidden::after {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes tour-ring-wave {
+  0% { opacity: 0.68; transform: scale(1); }
+  65%, 100% { opacity: 0; transform: scale(1.055); }
+}
+
+@keyframes tour-ring-breathe {
+  0%, 100% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 0.95; transform: scale(1.012); }
 }
 
 /* Double-tap cue: two ripples plus a small hand, placed over the target. */
@@ -76,27 +116,39 @@
   z-index: 5;
 }
 
+.tour-gesture:not([hidden]) {
+  animation: tour-gesture-in 0.36s var(--ease-out) both;
+}
+
+@keyframes tour-gesture-in {
+  from { opacity: 0; transform: scale(0.82); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 .tour-ripple {
   position: absolute;
   left: 0;
   top: 0;
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
   border-radius: 999px;
-  border: 2px solid var(--accent-primary);
+  border: 2px solid color-mix(in srgb, var(--accent-bright) 88%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent-primary) 16%, transparent) 0%, color-mix(in srgb, var(--accent-primary) 4%, transparent) 55%, transparent 72%);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent-primary) 26%, transparent), inset 0 0 10px color-mix(in srgb, var(--accent-bright) 16%, transparent);
   opacity: 0;
-  animation: tour-ripple 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: tour-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
 }
 
 .tour-ripple-2 {
-  animation-delay: 0.32s;
+  animation-delay: 0.38s;
 }
 
 @keyframes tour-ripple {
-  0% { transform: scale(0.45); opacity: 0.75; }
-  60% { transform: scale(1.75); opacity: 0; }
-  100% { transform: scale(1.75); opacity: 0; }
+  0% { transform: scale(0.28); opacity: 0.85; }
+  18% { opacity: 0.6; }
+  70%, 100% { transform: scale(2.05); opacity: 0; }
 }
 
 .tour-hand {
@@ -106,20 +158,25 @@
   width: 32px;
   height: 32px;
   color: var(--text-primary);
-  filter: drop-shadow(0 4px 8px color-mix(in srgb, var(--text-primary) 28%, transparent));
-  animation: tour-hand-tap 2s ease-in-out infinite;
+  filter: drop-shadow(0 5px 10px color-mix(in srgb, var(--text-primary) 30%, transparent));
+  animation: tour-hand-tap 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
 }
 
 .tour-hand path {
   fill: var(--surface-elevated);
   stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
 @keyframes tour-hand-tap {
-  0%, 44%, 100% { transform: translate(0, 0) scale(1); }
-  22% { transform: translate(-2px, 3px) scale(0.95); }
-  66% { transform: translate(-2px, 3px) scale(0.95); }
-  82% { transform: translate(0, 0) scale(1); }
+  0%, 56%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  12% { transform: translate3d(-1.5px, 4px, 0) scale(0.94); }
+  22% { transform: translate3d(0, -1px, 0) scale(1.015); }
+  34% { transform: translate3d(-1.5px, 4px, 0) scale(0.94); }
+  46% { transform: translate3d(0, 0, 0) scale(1); }
 }
 
 /* Tooltip dialog. Positioned with translate3d so movement stays on the GPU. */
@@ -133,16 +190,37 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 14px;
+  padding: 16px 14px 14px;
   border-radius: var(--radius-lg);
-  background: var(--surface-elevated);
+  background-color: var(--surface-elevated);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent-bright) 9%, transparent), transparent 112px);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sheet);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 24%, var(--border-subtle));
+  box-shadow: var(--shadow-raised), 0 0 0 1px color-mix(in srgb, var(--accent-primary) 10%, transparent), 0 20px 44px -20px color-mix(in srgb, var(--accent-primary) 46%, transparent);
   pointer-events: auto;
   outline: none;
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  transition: transform 0.42s var(--ease-out), opacity 0.24s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  will-change: transform;
   touch-action: pan-y;
+}
+
+.tour-tip.is-initial {
+  opacity: 0;
+  transition: none;
+}
+
+.tour-tip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 3px;
+  border-radius: 0 0 999px 999px;
+  background: var(--accent-gradient);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent-bright) 45%, transparent);
+  opacity: 0.95;
+  pointer-events: none;
 }
 
 .tour-tip:focus-visible {
@@ -173,12 +251,28 @@
 .tour-tip-inner {
   display: grid;
   gap: 8px;
-  animation: tour-tip-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tour-tip-in 0.42s var(--ease-out) both;
 }
 
+.tour-tip-inner > * {
+  animation: tour-tip-line-in 0.36s var(--ease-out) both;
+}
+
+.tour-tip-inner > :nth-child(1) { animation-delay: 20ms; }
+.tour-tip-inner > :nth-child(2) { animation-delay: 35ms; }
+.tour-tip-inner > :nth-child(3) { animation-delay: 50ms; }
+.tour-tip-inner > :nth-child(4) { animation-delay: 65ms; }
+.tour-tip-inner > :nth-child(5) { animation-delay: 80ms; }
+.tour-tip-inner > :nth-child(6) { animation-delay: 95ms; }
+
 @keyframes tour-tip-in {
-  from { opacity: 0; transform: translateY(6px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes tour-tip-line-in {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .tour-top {
@@ -212,6 +306,7 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -226,10 +321,11 @@
 }
 
 .tour-progress {
-  height: 4px;
+  height: 5px;
   width: 100%;
   border-radius: 999px;
   background: var(--surface-muted);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--text-primary) 10%, transparent);
   overflow: hidden;
 }
 
@@ -239,8 +335,9 @@
   height: 100%;
   border-radius: inherit;
   background: var(--accent-gradient);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-bright) 50%, transparent);
   transform-origin: 0 50%;
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.52s var(--ease-out), box-shadow 0.3s ease;
 }
 
 .tour-title {
@@ -289,11 +386,19 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  box-shadow: 0 2px 8px -4px color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  transition: transform 0.16s var(--ease-out), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease, color 0.2s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .tour-inline-btn:hover {
-  filter: brightness(0.98);
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--accent-weak) 78%, var(--surface-elevated));
+  box-shadow: 0 5px 14px -5px color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+
+.tour-inline-btn:active {
+  transform: scale(0.97);
 }
 
 .tour-inline-btn:focus-visible {
@@ -343,7 +448,7 @@
   font-weight: 700;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.12s ease, opacity 0.16s ease, background 0.16s ease;
+  transition: transform 0.16s var(--ease-out), opacity 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.24s ease, color 0.2s ease;
 }
 
 .tour-btn:active {
@@ -374,12 +479,129 @@
   flex: 1 1 auto;
   background: var(--accent-gradient);
   color: var(--accent-contrast);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 14px -6px color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 14px -6px color-mix(in srgb, var(--accent-primary) 58%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.tour-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12), 0 10px 20px -7px color-mix(in srgb, var(--accent-primary) 68%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.tour-btn-primary:active {
+  transform: translateY(0) scale(0.97);
+}
+
+/* ============================ THEME STYLES ============================== */
+
+/* Liquid Glass: frosted dialog with bright rim, lens sheen and soft glow. */
+:root[data-skin='liquidglass'] .tour-tip {
+  background-color: var(--surface-elevated);
+  background-image: var(--glass-sheen), linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 120px);
+  -webkit-backdrop-filter: blur(54px) saturate(205%) brightness(1.06);
+  backdrop-filter: blur(54px) saturate(205%) brightness(1.06);
+  border: 1px solid var(--glass-rim);
+  box-shadow: var(--shadow-raised), inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .tour-tip {
+  box-shadow: var(--shadow-raised), inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+:root[data-skin='liquidglass'] .tour-tip::before {
+  left: 16px;
+  right: 16px;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent-bright), var(--accent-primary) 55%, color-mix(in srgb, var(--accent-bright) 45%, transparent));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent-bright) 65%, transparent);
+}
+
+:root[data-skin='liquidglass'] .tour-btn-primary {
+  border-color: var(--glass-rim);
+  box-shadow: 0 2px 5px rgba(4, 24, 64, 0.2), 0 12px 24px -10px color-mix(in srgb, var(--accent-primary) 65%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+:root[data-skin='liquidglass'] .tour-btn-ghost,
+:root[data-skin='liquidglass'] .tour-inline-btn {
+  background-color: var(--glass-control);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-rim);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+:root[data-skin='liquidglass'] .tour-ring {
+  box-shadow:
+    0 0 0 2px var(--accent-primary),
+    0 0 0 5px color-mix(in srgb, var(--glass-rim) 38%, transparent),
+    0 0 34px 6px color-mix(in srgb, var(--accent-bright) 50%, transparent);
+}
+
+:root[data-skin='liquidglass'] .tour-ripple {
+  border-color: var(--accent-bright);
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent-bright) 24%, transparent), transparent 70%);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent-bright) 42%, transparent), inset 0 0 12px color-mix(in srgb, var(--glass-rim) 32%, transparent);
+}
+
+/* Vertex One: blueprint grid, sharp top rule, monospace counter, crisp edges. */
+:root[data-skin='vertexone'] .tour-tip {
+  background-color: var(--surface-elevated);
+  background-image:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent-primary) 8%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--accent-primary) 8%, transparent) 1px, transparent 1px),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent-primary) 10%, transparent), transparent 96px);
+  background-size: 22px 22px, 22px 22px, 100% 100%;
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-raised), 0 0 0 1px color-mix(in srgb, var(--accent-primary) 20%, transparent);
+}
+
+:root[data-skin='vertexone'] .tour-tip::before {
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-bright) 55%, #0f9d8f);
+  box-shadow: none;
+}
+
+:root[data-skin='vertexone'] .tour-counter {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+:root[data-skin='vertexone'] .tour-progress {
+  height: 4px;
+  border-radius: 2px;
+}
+
+:root[data-skin='vertexone'] .tour-progress > span {
+  border-radius: 2px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-bright) 55%, transparent);
+}
+
+:root[data-skin='vertexone'] .tour-btn-ghost {
+  border-color: var(--border-subtle);
+}
+
+:root[data-skin='vertexone'] .tour-ripple {
+  border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 14%, transparent), transparent 65%);
+}
+
+:root[data-skin='vertexone'] .tour-ring {
+  box-shadow:
+    0 0 0 2px var(--accent-primary),
+    0 0 0 5px color-mix(in srgb, var(--accent-primary) 24%, transparent),
+    0 0 24px 3px color-mix(in srgb, var(--accent-bright) 45%, transparent);
+}
+
+/* Classic: soft mint wash and rounded glow. */
+:root[data-skin='classic'] .tour-tip {
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--accent-bright) 8%, transparent), transparent 36%), linear-gradient(180deg, color-mix(in srgb, var(--accent-primary) 5%, transparent), transparent 120px);
 }
 
 .tour-root.is-leaving {
   opacity: 0;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.22s ease;
 }
 
 .tour-root.is-leaving .tour-tip {
@@ -403,14 +625,33 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tour-root,
   .tour-ring,
+  .tour-ring::before,
+  .tour-ring::after,
+  .tour-gesture,
   .tour-ripple,
   .tour-hand,
   .tour-tip,
   .tour-tip-inner,
-  .tour-progress > span {
+  .tour-tip-inner > *,
+  .tour-tip::before,
+  .tour-progress > span,
+  .tour-btn,
+  .tour-inline-btn,
+  .tour-skip {
     animation: none !important;
     transition: none !important;
+  }
+
+  .tour-ring::before,
+  .tour-ring::after {
+    opacity: 0.35;
+    transform: none !important;
+  }
+
+  .tour-gesture:not([hidden]) {
+    transform: none !important;
   }
 
   .tour-ripple {
@@ -425,5 +666,9 @@
 
   .tour-hand {
     transform: none !important;
+  }
+
+  .tour-tip-inner > * {
+    opacity: 1 !important;
   }
 }

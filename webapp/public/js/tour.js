@@ -15,7 +15,7 @@ import { getActiveUserId } from './db-offline.js';
 
 const DONE_PREFIX = 'wp_tour_done_';
 const TARGET_TIMEOUT_MS = 2500;
-const MORPH_MS = 360;
+const MORPH_MS = 440;
 const FLIP_MS = 430;
 
 const TAP_ICON = 'sparkles';
@@ -551,6 +551,7 @@ function createOverlay() {
   gestureEl = rootEl.querySelector('.tour-gesture');
   blockers = [...rootEl.querySelectorAll('[data-tour-blocker]')];
   tipEl = rootEl.querySelector('.tour-tip');
+  tipEl.classList.add('is-initial');
   blockers.forEach((blocker) => {
     blocker.addEventListener('pointerdown', (event) => event.preventDefault());
     blocker.addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
@@ -699,6 +700,13 @@ async function goTo(next, { initial = false } = {}) {
   measureAndApply({ animate: !initial && Boolean(currentHole) });
   positionTooltip();
   updateGesture();
+  if (initial) {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (active && myToken === token && tipEl) tipEl.classList.remove('is-initial');
+      });
+    });
+  }
 }
 
 function advance() {
@@ -1019,6 +1027,7 @@ function positionTooltip() {
 
   if (tall || noRoom) {
     const dockTop = tall ? false : rect.top + rect.height / 2 >= vh / 2;
+    tipEl.style.transform = '';
     tipEl.classList.add(dockTop ? 'is-docked-top' : 'is-docked');
     return;
   }
