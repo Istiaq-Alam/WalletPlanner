@@ -170,7 +170,7 @@ function renderNonMember({ root, base, entitlements }) {
   const wallets = live(base.wallets).filter((wallet) => String(wallet.currency || '').toUpperCase() !== 'MRT');
   const defaultCurrency = getSettings().currency || 'BDT';
   const cur = entitlements || {};
-  root.className = 'view view-family';
+  root.className = 'view view-family view-family-auth';
   root.innerHTML = `
     <div class="page-head family-head">
       <div class="page-head-main">
