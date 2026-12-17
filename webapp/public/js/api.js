@@ -27,6 +27,11 @@ import {
   adoptSettingsRow,
   getSettings,
   queueSettings,
+  getFamilyQueue,
+  removeFamilyQueueItems,
+  updateFamilyQueueItem,
+  applyFamilySyncBatch,
+  pruneFamilyCache,
 } from './db-offline.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'transfers', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
@@ -126,6 +131,126 @@ async function uploadPendingReceipts(changes) {
   }
 }
 
+async function dispatchFamilyAction(item) {
+  const action = item.action || item || {};
+  const familyId = encodeURIComponent(action.family_id || '');
+  if (action.type === 'tx_create') {
+    return request(`/api/family/${familyId}/transactions`, { method: 'POST', body: action.data || {}, timeout: 25_000 });
+  }
+  if (action.type === 'tx_update') {
+    return request(`/api/family/${familyId}/transactions/${encodeURIComponent(action.tx_id)}`, {
+      method: 'PATCH', body: action.data || {}, timeout: 25_000,
+    });
+  }
+  if (action.type === 'tx_delete') {
+    return request(`/api/family/${familyId}/transactions/${encodeURIComponent(action.tx_id)}`, {
+      method: 'DELETE', timeout: 25_000,
+    });
+  }
+  if (action.type === 'reassign') {
+    return request(`/api/family/${familyId}/transactions/${encodeURIComponent(action.tx_id)}/reassign-wallet`, {
+      method: 'POST', body: action.data || {}, timeout: 25_000,
+    });
+  }
+  if (action.type === 'member_update') {
+    return request(`/api/family/${familyId}/members/${encodeURIComponent(action.member_user_id)}`, {
+      method: 'PATCH', body: action.data || {}, timeout: 25_000,
+    });
+  }
+  throw Object.assign(new Error('Unknown family action'), { status: 422 });
+}
+
+/** Drain queued offline family entries and transfers before the personal outbox. */
+async function drainFamilyQueue(stillActive) {
+  const items = await getFamilyQueue();
+  if (!items.length) return { drained: 0, needFullPull: false };
+  const done = [];
+  let needFullPull = false;
+  for (const original of items) {
+    if (!stillActive()) break;
+    let item = original;
+    const action = item.action || item || {};
+    try {
+      if ((action.type === 'tx_create' || action.type === 'tx_update')
+        && String(action.data?.receipt_key || '').startsWith('loc_')) {
+        const local = await getLocalFile(action.data.receipt_key);
+        let key = null;
+        if (local) {
+          const uploaded = await request(`/api/files/upload?family_id=${encodeURIComponent(action.family_id)}`, {
+            method: 'POST', blob: local.blob, timeout: 25_000,
+          });
+          key = uploaded?.data?.key || null;
+          if (key) await deleteLocalFile(local.id);
+        }
+        const nextAction = { ...action, data: { ...(action.data || {}), receipt_key: key } };
+        await updateFamilyQueueItem(item.seq, { action: nextAction });
+        item = { ...item, action: nextAction };
+      }
+      await dispatchFamilyAction(item);
+      done.push(item.seq);
+    } catch (error) {
+      const status = Number(error?.status || 0);
+      if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
+        // A business error will never succeed on retry. Drop the action and
+        // roll back the optimistic local rows, then force a full refresh.
+        const localRows = Array.isArray(item.local_rows) ? item.local_rows
+          : (Array.isArray(action.local_rows) ? action.local_rows : []);
+        for (const row of localRows) {
+          if (row?.table && row?.id) await removeLocalRow(row.table, row.id);
+        }
+        needFullPull = true;
+        done.push(item.seq);
+        console.warn('Family action rejected:', error.message);
+      } else {
+        await removeFamilyQueueItems(done);
+        throw error;
+      }
+    }
+  }
+  await removeFamilyQueueItems(done);
+  return { drained: done.length, needFullPull };
+}
+
+export async function refreshEntitlements() {
+  if (!isOnline() || !authToken()) return getMeta('entitlements', null);
+  try {
+    const response = await request('/api/entitlements');
+    if (response?.data) {
+      await setMeta('entitlements', response.data);
+      return response.data;
+    }
+  } catch { /* offline or older server: keep cached plan */ }
+  return getMeta('entitlements', null);
+}
+
+/** Cache plan pricing, payment instructions and the user's order history. */
+export async function refreshPremiumCache() {
+  if (!isOnline() || !authToken()) return;
+  try {
+    const [plansRes, ordersRes] = await Promise.all([
+      request('/api/plans'),
+      request('/api/subscription/orders'),
+    ]);
+    if (Array.isArray(plansRes?.data?.plans)) await setMeta('plans_cache', plansRes.data.plans);
+    if (plansRes?.data?.payment) await setMeta('payment_config', plansRes.data.payment);
+    if (Array.isArray(ordersRes?.data?.orders)) await setMeta('subscription_orders_cache', ordersRes.data.orders);
+    if (ordersRes?.data?.payment) await setMeta('payment_config', ordersRes.data.payment);
+    if (plansRes?.data?.entitlements) await setMeta('entitlements', plansRes.data.entitlements);
+  } catch { /* offline or older server: keep cached pricing and orders */ }
+}
+
+/** Cache pending invites for owner/admin screens; invites are not ledger rows. */
+async function refreshFamilyDetails() {
+  if (!isOnline() || !authToken()) return;
+  try {
+    const response = await request('/api/family');
+    const families = response?.data?.families || [];
+    const cache = {};
+    for (const family of families) cache[family.id] = Array.isArray(family.invites) ? family.invites : [];
+    await setMeta('family_invites_cache', cache);
+  } catch { /* offline or older server: keep cached invites */ }
+}
+
 let syncing = null;
 
 export function syncNow({ force = false } = {}) {
@@ -160,6 +285,7 @@ export function syncNow({ force = false } = {}) {
         await queueDefaultCategoryEdits();
         rescueCategoryEdit = true;
       }
+      const familyDrain = await drainFamilyQueue(stillActive);
       const outbox = await getOutbox();
       if (outbox.length) {
         const ordered = outbox.slice().sort((a, b) => {
@@ -201,33 +327,65 @@ export function syncNow({ force = false } = {}) {
       // A device that has never offered its rows needs the whole account in
       // memory first, so local-only rows can be told apart from shared ones.
       const offered = Boolean(await getMeta(SNAPSHOT_FLAG, false));
-      const cursor = force || !offered ? 0 : ((await getMeta('sync_cursor', 0)) || 0);
-      const pull = await request(`/api/sync?since=${encodeURIComponent(cursor)}`, { timeout: 25_000 });
-      const payload = pull?.data || {};
-      if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+      const full = force || !offered || familyDrain.needFullPull;
+      let pageCursor = full ? 0 : ((await getMeta('sync_cursor', 0)) || 0);
+      const savedFamilyCursor = full
+        ? { since: 0, id: '' }
+        : ((await getMeta('family_sync_cursor', null)) || { since: 0, id: '' });
+      let familySince = Number(savedFamilyCursor.since) || 0;
+      let familyId = String(savedFamilyCursor.id || '');
       const seen = new Set();
-      for (const table of TABLES) {
-        const rows = payload[table] || [];
-        for (const row of rows) {
-          if (!stillActive()) return { skipped: true, reason: 'account-switched' };
-          seen.add(`${table}:${row.id}`);
-          const merged = await mergeServerRow(table, row);
-          // A queued local edit stays the newer copy; the server gets it next push.
-          if (merged && table === 'settings') adoptSettingsRow(row);
+      for (let page = 0; page < 200; page += 1) {
+        const query = new URLSearchParams({
+          since: String(pageCursor),
+          family_since: String(familySince),
+          family_id: familyId,
+        });
+        const pull = await request(`/api/sync?${query.toString()}`, { timeout: 25_000 });
+        const payload = pull?.data || {};
+        if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+        for (const table of TABLES) {
+          const rows = payload[table] || [];
+          for (const row of rows) {
+            if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+            seen.add(`${table}:${row.id}`);
+            const merged = await mergeServerRow(table, row);
+            // A queued local edit stays the newer copy; the server gets it next push.
+            if (merged && table === 'settings') adoptSettingsRow(row);
+          }
         }
+        for (const item of payload.deleted || []) {
+          if (!item || !item.id || !TABLES.includes(item.table)) continue;
+          // A row already deleted on the server must not be offered back by the
+          // first-sync local snapshot below.
+          seen.add(`${item.table}:${item.id}`);
+          await removeLocalRow(item.table, item.id);
+        }
+        await applyFamilySyncBatch(payload);
+        if (payload.family_has_more) {
+          familySince = Number(payload.next_family_since) || 0;
+          familyId = String(payload.next_family_id || '');
+          pageCursor = Number(payload.server_time) || pageCursor;
+          continue;
+        }
+        if (Array.isArray(payload.family_ids)) await pruneFamilyCache(payload.family_ids);
+        if (payload.server_time) {
+          pageCursor = Number(payload.server_time) || pageCursor;
+          await setMeta('sync_cursor', pageCursor);
+        }
+        if (payload.next_family_since !== undefined) {
+          await setMeta('family_sync_cursor', {
+            since: Number(payload.next_family_since) || 0,
+            id: String(payload.next_family_id || ''),
+          });
+        }
+        break;
       }
-      for (const item of payload.deleted || []) {
-        if (!item || !item.id || !TABLES.includes(item.table)) continue;
-        // A row already deleted on the server must not be offered back by the
-        // first-sync local snapshot below.
-        seen.add(`${item.table}:${item.id}`);
-        await removeLocalRow(item.table, item.id);
-      }
-      if (payload.server_time) await setMeta('sync_cursor', payload.server_time);
       await setMeta('last_sync', Date.now());
+      await refreshEntitlements();
+      await refreshPremiumCache();
+      await refreshFamilyDetails();
 
-      // First sync on this device: hand the account every row it does not have
-      // yet, so data saved before sign-in (or restored from a backup) is shared.
       if (!offered) {
         try {
           await pushLocalSnapshot(syncUserId, seen);
@@ -240,7 +398,7 @@ export function syncNow({ force = false } = {}) {
       emitSync({ state: remaining ? 'pending' : 'synced', pending: remaining });
       // Tell the open screen to redraw from the rows just merged.
       if (getActiveUserId() === syncUserId) window.dispatchEvent(new CustomEvent('wp:synced'));
-      return { ok: true, pending: remaining, pulled: Object.keys(payload).length, pushed: outbox.length };
+      return { ok: true, pending: remaining, pulled: seen.size, pushed: outbox.length + familyDrain.drained };
     } catch (error) {
       const remaining = await outboxCount();
       emitSync({ state: 'error', pending: remaining, message: error.message });
@@ -269,6 +427,8 @@ async function pushLocalSnapshot(userId, seen) {
       if (!row || !row.id) continue;
       // Shared read-only defaults are not the property of this account.
       if (table === 'categories' && !row.user_id && Number(row.is_default)) continue;
+      if (table === 'transactions' && (row.family_id || row.family_tx_id || row.family_kind
+        || String(row.external_ref || '').startsWith('fam_'))) continue;
       if (row.user_id && row.user_id !== userId) continue;
       if (seen.has(`${table}:${row.id}`)) continue;
       changes.push({ table, op: 'upsert', data: { ...row, user_id: userId } });

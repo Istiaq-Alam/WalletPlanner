@@ -7,9 +7,12 @@
 
 import {
   getAll, putRow, softDeleteRow, saveLocalFile, getLocalFile, getSettings,
+  getFamilyState, getActiveUserId,
 } from '../db-offline.js';
 import { syncMrtCard, categoryIconKey } from '../mrt.js';
 import { walletBalances } from '../store.js';
+import { activeFamilies, familyMembersById, isFamilyWritable } from '../family-store.js';
+import { queueFamilyTransaction, queueFamilyUpdateForMirror, queueFamilyDelete } from '../family-actions.js';
 import {
   escapeHtml, fmtMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
   todayInputValue, inputValueToMs, parseAmountToMinor, currencySymbol, currencyInfo, walletCurrency,
@@ -25,6 +28,10 @@ export function isEntryOpen() {
 
 function live(rows) {
   return (rows || []).filter((row) => !row.deleted_at);
+}
+
+function memberDisplayName(member) {
+  return String(member?.nickname || '').trim() || member?.name || t('family.memberFallback');
 }
 
 function currentAmountText(transaction) {
@@ -95,6 +102,9 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
     let objectUrl = null;
     let pendingBlob = null;
     const isEditing = Boolean(transaction || transfer);
+    const editingFamily = Boolean(transaction?.family_id && transaction?.family_tx_id);
+    const editingFamilyTransfer = editingFamily
+      && (transaction?.family_kind === 'transfer_out' || transaction?.family_kind === 'transfer_in');
     const sheetTitle = editingTransfer
       ? t('entry.editTransferTitle')
       : (transaction ? t('entry.editTitle') : t('entry.addTitle'));
@@ -112,7 +122,8 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           </button>
         </div>
         <div class="sheet-body">
-          <div class="segmented segmented-wide" role="group" aria-label="${t('entry.typeGroup')}" data-tour="entry-type-toggle">
+          <div class="segmented segmented-wide family-entry-modes" id="family-mode-strip" role="group" aria-label="${t('entry.modeGroup')}" hidden></div>
+          <div class="segmented segmented-wide" id="personal-type-toggle" role="group" aria-label="${t('entry.typeGroup')}" data-tour="entry-type-toggle">
             ${editingTransfer
               ? `<button class="seg" type="button" data-type="transfer" aria-pressed="true" data-tour="entry-transfer">${t('entry.transfer')}</button>`
               : `<button class="seg" type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}">${t('dashboard.expense')}</button>
@@ -175,6 +186,29 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
             <p class="field-error" id="transfer-error" hidden></p>
           </div>
 
+          <div id="family-fields" hidden>
+            <div class="field" id="family-select-field" hidden>
+              <label class="label" for="entry-family-select">${t('family.switchFamily')}</label>
+              <select class="select" id="entry-family-select"></select>
+            </div>
+            <div class="field" id="family-wallet-field">
+              <label class="label" for="family-wallet" id="family-wallet-label">${t('entry.fromWallet')}</label>
+              <select class="select" id="family-wallet"></select>
+              <p class="field-hint" id="family-wallet-hint">${t('family.defaultWalletHint')}</p>
+            </div>
+            <div class="field" id="family-paidby-field" hidden>
+              <label class="label" for="family-paidby">${t('family.paidByLabel')}</label>
+              <select class="select" id="family-paidby"></select>
+              <p class="field-hint" id="family-paidby-hint" hidden></p>
+            </div>
+            <div class="field" id="family-sendto-field" hidden>
+              <span class="label">${t('family.sendTo')}</span>
+              <div class="chips" id="family-sendto" role="group" aria-label="${t('family.sendTo')}"></div>
+              <p class="field-error" id="family-recipient-error" hidden>${t('family.pickRecipient')}</p>
+            </div>
+            <p class="field-error" id="family-error" hidden></p>
+          </div>
+
           <div class="form-row">
             <div class="field" id="tx-wallet-field" ${selectedType === 'transfer' ? 'hidden' : ''}>
               <label class="label" for="tx-wallet">${t('entry.wallet')}</label>
@@ -201,8 +235,44 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           </div>
         </div>`,
       mount: async (sheet, close) => {
-        categories = live(await getAll('categories')).sort((a, b) => a.name.localeCompare(b.name));
-        wallets = live(await getAll('wallets'));
+        const [categoryRows, walletRows, familyStateRaw] = await Promise.all([
+          getAll('categories'), getAll('wallets'), getFamilyState(),
+        ]);
+        categories = live(categoryRows).sort((a, b) => a.name.localeCompare(b.name));
+        wallets = live(walletRows);
+        const familyState = familyStateRaw || {
+          families: [], members: [], transactions: [], entitlements: null, queue: [],
+        };
+        const currentUserId = getActiveUserId();
+        const familyList = activeFamilies({
+          families: familyState.families, members: familyState.members, transactions: familyState.transactions,
+        }).filter((family) => (
+          familyState.members.some((member) => member.family_id === family.id
+            && member.user_id === currentUserId && member.status === 'active')
+          && isFamilyWritable(family, familyState.entitlements)
+        ));
+        const editingFamilyRow = editingFamily
+          ? familyState.families.find((family) => family.id === transaction.family_id) || null
+          : null;
+        if (editingFamilyRow && transaction) {
+          entry = minorToText(transaction.amount_minor, editingFamilyRow.currency);
+        }
+
+        let entryMode = 'personal';
+        let personalType = selectedType === 'transfer' ? 'expense' : selectedType;
+        let selectedFamilyId = '';
+        let selectedActorId = currentUserId;
+        let selectedRecipientId = '';
+        let selectedFamilyWalletId = '';
+        if (!isEditing && familyList.length) {
+          const preferred = familyList.find((family) => family.id === defaults.family_id) || familyList[0];
+          selectedFamilyId = preferred.id;
+          if (['family-expense', 'family-income', 'family-transfer'].includes(defaults.familyMode)) {
+            entryMode = defaults.familyMode;
+            selectedType = entryMode === 'family-expense' ? 'expense'
+              : entryMode === 'family-income' ? 'income' : 'transfer';
+          }
+        }
 
         const chips = sheet.querySelector('#category-chips');
         const walletSelect = sheet.querySelector('#tx-wallet');
@@ -225,6 +295,22 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         const trTo = sheet.querySelector('#tr-to');
         const trFee = sheet.querySelector('#tr-fee');
         const saveBtn = sheet.querySelector('#entry-save');
+        const personalTypeToggle = sheet.querySelector('#personal-type-toggle');
+        const familyModeStrip = sheet.querySelector('#family-mode-strip');
+        const familyFields = sheet.querySelector('#family-fields');
+        const familySelectField = sheet.querySelector('#family-select-field');
+        const familySelect = sheet.querySelector('#entry-family-select');
+        const familyWalletField = sheet.querySelector('#family-wallet-field');
+        const familyWalletLabel = sheet.querySelector('#family-wallet-label');
+        const familyWalletSelect = sheet.querySelector('#family-wallet');
+        const familyWalletHint = sheet.querySelector('#family-wallet-hint');
+        const familyPaidByField = sheet.querySelector('#family-paidby-field');
+        const familyPaidBySelect = sheet.querySelector('#family-paidby');
+        const familyPaidByHint = sheet.querySelector('#family-paidby-hint');
+        const familySendToField = sheet.querySelector('#family-sendto-field');
+        const familySendTo = sheet.querySelector('#family-sendto');
+        const familyRecipientError = sheet.querySelector('#family-recipient-error');
+        const familyError = sheet.querySelector('#family-error');
 
         if (editingTransfer) {
           const fromWallet = wallets.find((row) => row.id === transfer.from_wallet_id);
@@ -244,8 +330,35 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           return `${translateWalletName(wallet)}${suffix}`;
         }
 
-        function walletOptions(selectedId) {
-          return wallets.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(walletLabel(wallet))}</option>`).join('');
+        function walletOptions(selectedId, pool = wallets) {
+          return pool.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(walletLabel(wallet))}</option>`).join('');
+        }
+
+        function isFamilyMode() {
+          return entryMode !== 'personal';
+        }
+
+        function currentFamily() {
+          return familyList.find((family) => family.id === selectedFamilyId) || null;
+        }
+
+        function currentFamilyMembers() {
+          return familyMembersById({
+            families: familyState.families, members: familyState.members, transactions: familyState.transactions,
+          }, selectedFamilyId);
+        }
+
+        function currentMember() {
+          return familyState.members.find((member) => (
+            member.family_id === selectedFamilyId && member.user_id === currentUserId && member.status === 'active'
+          )) || null;
+        }
+
+        function eligibleFamilyWallets(family) {
+          if (!family) return [];
+          return wallets.filter((wallet) => (
+            String(wallet.currency || '').toUpperCase() !== 'MRT' && walletCurrency(wallet) === family.currency
+          ));
         }
 
         let fromId = transfer?.from_wallet_id || defaults.from_wallet_id || wallets.find((w) => w.is_default)?.id || wallets[0]?.id || '';
@@ -287,9 +400,15 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         }
 
         function paintWallets() {
-          const preferred = transaction?.wallet_id || wallets.find((w) => w.is_default)?.id || wallets[0]?.id || '';
-          walletSelect.innerHTML = wallets.length
-            ? walletOptions(preferred)
+          const pool = editingFamilyRow
+            ? wallets.filter((wallet) => (
+              String(wallet.currency || '').toUpperCase() !== 'MRT'
+              && walletCurrency(wallet) === editingFamilyRow.currency
+            ))
+            : wallets;
+          const preferred = transaction?.wallet_id || pool.find((w) => w.is_default)?.id || pool[0]?.id || '';
+          walletSelect.innerHTML = pool.length
+            ? walletOptions(preferred, pool)
             : `<option value="">${t('entry.noWallet')}</option>`;
         }
 
@@ -299,11 +418,125 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         }
 
         function activeCurrency() {
+          if (isFamilyMode()) {
+            const family = currentFamily();
+            if (family) return family.currency;
+          }
+          if (editingFamilyRow) return editingFamilyRow.currency;
           if (selectedType === 'transfer') {
             const wallet = wallets.find((row) => row.id === trFrom.value);
             return wallet ? walletCurrency(wallet) : getSettings().currency;
           }
           return selectedWalletCurrency();
+        }
+
+        function paintFamilyModes() {
+          if (isEditing || !familyList.length) {
+            familyModeStrip.hidden = true;
+            return;
+          }
+          familyModeStrip.hidden = false;
+          const modes = [
+            ['personal', t('entry.modePersonal')],
+            ['family-expense', t('entry.modeFamilyExpense')],
+            ['family-income', t('entry.modeFamilyIncome')],
+            ['family-transfer', t('entry.modeFamilyTransfer')],
+          ];
+          familyModeStrip.innerHTML = modes.map(([id, label]) => `
+            <button class="seg" type="button" data-entry-mode="${id}" aria-pressed="${entryMode === id}">${escapeHtml(label)}</button>`).join('');
+          familyModeStrip.querySelectorAll('[data-entry-mode]').forEach((button) => {
+            button.addEventListener('click', () => {
+              entryMode = button.dataset.entryMode;
+              if (entryMode === 'personal') {
+                selectedType = personalType;
+              } else {
+                selectedType = entryMode === 'family-expense' ? 'expense'
+                  : entryMode === 'family-income' ? 'income' : 'transfer';
+              }
+              selectedCategory = '';
+              familyModeStrip.querySelectorAll('[data-entry-mode]').forEach((b) => {
+                b.setAttribute('aria-pressed', String(b === button));
+              });
+              paintCategories();
+              paintFamily();
+              paintAmount();
+              updateMode();
+            });
+          });
+        }
+
+        function paintFamily() {
+          const family = currentFamily();
+          if (!isFamilyMode() || !family) {
+            familyFields.hidden = true;
+            return;
+          }
+          familyFields.hidden = false;
+          if (familyList.length > 1) {
+            familySelectField.hidden = false;
+            familySelect.innerHTML = familyList.map((row) => `
+              <option value="${escapeHtml(row.id)}" ${row.id === selectedFamilyId ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('');
+            familySelect.value = selectedFamilyId;
+          } else {
+            familySelectField.hidden = true;
+          }
+
+          const members = currentFamilyMembers();
+          const selfMember = currentMember();
+          const eligible = eligibleFamilyWallets(family);
+          const preferredWallet = selfMember?.default_wallet_id;
+          if (!eligible.some((wallet) => wallet.id === selectedFamilyWalletId)) {
+            selectedFamilyWalletId = eligible.some((wallet) => wallet.id === preferredWallet)
+              ? preferredWallet
+              : (eligible.find((wallet) => wallet.is_default)?.id || eligible[0]?.id || '');
+          }
+          familyWalletSelect.innerHTML = eligible.length
+            ? walletOptions(selectedFamilyWalletId, eligible)
+            : `<option value="">${t('family.noMatchingWallet')}</option>`;
+          familyWalletSelect.value = selectedFamilyWalletId;
+
+          const role = family.role || selfMember?.role || 'member';
+          const canDelegate = ['owner', 'admin'].includes(role);
+          const actorOptions = members.filter((member) => (
+            member.user_id === currentUserId
+            || (canDelegate && Number(member.allow_delegate_entry) === 1)
+          ));
+          if (!actorOptions.some((member) => member.user_id === selectedActorId)) {
+            selectedActorId = currentUserId;
+          }
+          const showPaidBy = selectedType !== 'transfer' && canDelegate && actorOptions.length > 1;
+          familyPaidByField.hidden = !showPaidBy;
+          if (showPaidBy) {
+            familyPaidBySelect.innerHTML = actorOptions.map((member) => `
+              <option value="${escapeHtml(member.user_id)}" ${member.user_id === selectedActorId ? 'selected' : ''}>${escapeHtml(memberDisplayName(member))}${member.user_id === currentUserId ? ` (${t('family.you')})` : ''}</option>`).join('');
+            familyPaidBySelect.value = selectedActorId;
+          }
+          const delegated = selectedType !== 'transfer' && selectedActorId !== currentUserId;
+          familyWalletField.hidden = delegated;
+          familyWalletLabel.textContent = selectedType === 'transfer' ? t('entry.fromWallet') : t('entry.wallet');
+          familyWalletHint.hidden = delegated;
+          familyWalletHint.textContent = selectedType === 'transfer'
+            ? t('family.transferWalletHint')
+            : t('family.defaultWalletHint');
+          familyPaidByHint.hidden = !delegated;
+          if (delegated) {
+            const actor = members.find((member) => member.user_id === selectedActorId);
+            familyPaidByHint.textContent = t('family.delegateWalletHint', { name: memberDisplayName(actor) });
+          }
+
+          const showSendTo = selectedType === 'transfer';
+          familySendToField.hidden = !showSendTo;
+          if (showSendTo) {
+            const recipients = members.filter((member) => member.user_id !== currentUserId);
+            if (!recipients.some((member) => member.user_id === selectedRecipientId)) {
+              selectedRecipientId = recipients[0]?.user_id || '';
+            }
+            familySendTo.innerHTML = recipients.length
+              ? recipients.map((member) => `
+                <button class="chip" type="button" data-family-recipient="${escapeHtml(member.user_id)}"
+                  aria-pressed="${member.user_id === selectedRecipientId}">${escapeHtml(memberDisplayName(member))}</button>`).join('')
+              : `<p class="field-hint">${t('family.noOtherMembers')}</p>`;
+          }
         }
 
         /** Parts to add up: the keys already pressed plus the number in progress. */
@@ -333,21 +566,37 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
 
         function updateMode() {
           const isTransfer = selectedType === 'transfer';
-          categoryField.hidden = isTransfer;
-          txWalletField.hidden = isTransfer;
-          receiptField.hidden = isTransfer;
-          transferFields.hidden = !isTransfer;
-          titleLabel.innerHTML = `${isTransfer ? t('entry.note') : t('entry.titleLabel')} <span class="field-hint">${t('dashboard.optional')}</span>`;
-          titleInput.placeholder = isTransfer ? t('entry.notePlaceholder') : t('entry.titlePlaceholder');
-          amountTypeLabel.textContent = isTransfer
-            ? t('entry.transfer')
-            : (selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income'));
+          const familyMode = isFamilyMode();
+          const noteOnly = isTransfer || editingFamilyTransfer;
+          personalTypeToggle.hidden = familyMode || editingFamily;
+          categoryField.hidden = isTransfer || editingFamilyTransfer;
+          txWalletField.hidden = isTransfer || familyMode;
+          receiptField.hidden = isTransfer && !familyMode && !editingFamilyTransfer;
+          transferFields.hidden = !isTransfer || familyMode;
+          if (familyMode) paintFamily();
+          else familyFields.hidden = true;
+          titleLabel.innerHTML = `${noteOnly ? t('entry.note') : t('entry.titleLabel')} <span class="field-hint">${t('dashboard.optional')}</span>`;
+          titleInput.placeholder = noteOnly ? t('entry.notePlaceholder') : t('entry.titlePlaceholder');
+          if (familyMode) {
+            amountTypeLabel.textContent = entryMode === 'family-expense' ? t('entry.modeFamilyExpense')
+              : entryMode === 'family-income' ? t('entry.modeFamilyIncome') : t('entry.modeFamilyTransfer');
+          } else if (editingFamilyTransfer) {
+            amountTypeLabel.textContent = t('entry.transfer');
+          } else {
+            amountTypeLabel.textContent = isTransfer
+              ? t('entry.transfer')
+              : (selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income'));
+          }
           if (!isEditing) {
-            saveBtn.textContent = isTransfer ? t('entry.transfer') : t('entry.addTitle');
+            saveBtn.textContent = familyMode
+              ? (isTransfer ? t('family.transfer') : t('family.addEntry'))
+              : (isTransfer ? t('entry.transfer') : t('entry.addTitle'));
           }
           errorEl.hidden = true;
           walletError.hidden = true;
           transferError.hidden = true;
+          familyError.hidden = true;
+          familyRecipientError.hidden = true;
         }
 
         async function paintReceipt() {
@@ -373,12 +622,44 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           }
         }
 
+        paintFamilyModes();
         paintCategories();
         paintWallets();
         paintTransferWallets();
+        paintFamily();
         paintAmount();
         updateMode();
         walletSelect.addEventListener('change', paintAmount);
+        familySelect.addEventListener('change', () => {
+          selectedFamilyId = familySelect.value;
+          selectedActorId = currentUserId;
+          selectedRecipientId = '';
+          selectedFamilyWalletId = '';
+          selectedCategory = '';
+          paintCategories();
+          paintFamily();
+          paintAmount();
+          updateMode();
+        });
+        familyWalletSelect.addEventListener('change', () => {
+          selectedFamilyWalletId = familyWalletSelect.value;
+          paintAmount();
+        });
+        familyPaidBySelect.addEventListener('change', () => {
+          selectedActorId = familyPaidBySelect.value;
+          paintFamily();
+          paintAmount();
+          updateMode();
+        });
+        familySendTo.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-family-recipient]');
+          if (!button) return;
+          selectedRecipientId = button.dataset.familyRecipient;
+          familySendTo.querySelectorAll('[data-family-recipient]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b === button));
+          });
+          familyRecipientError.hidden = true;
+        });
         trFrom.addEventListener('change', () => {
           fromId = trFrom.value;
           paintTransferTo();
@@ -396,6 +677,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         sheet.querySelectorAll('[data-type]').forEach((button) => {
           button.addEventListener('click', () => {
             selectedType = button.dataset.type;
+            personalType = selectedType;
             sheet.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
             paintCategories();
             paintAmount();
@@ -479,6 +761,130 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           }
           const dialogDate = sheet.querySelector('#tx-date').value;
 
+          if (isFamilyMode()) {
+            const family = currentFamily();
+            familyError.hidden = true;
+            familyRecipientError.hidden = true;
+            if (!family) {
+              familyError.textContent = t('family.pickFamily');
+              familyError.hidden = false;
+              return;
+            }
+            const members = currentFamilyMembers();
+            const selfMember = currentMember();
+            const isTransfer = selectedType === 'transfer';
+            const transactionAt = dialogDate ? inputValueToMs(dialogDate) : Date.now();
+            if (isTransfer) {
+              const recipient = members.find((member) => member.user_id === selectedRecipientId);
+              if (!recipient) {
+                familyRecipientError.textContent = t('family.pickRecipient');
+                familyRecipientError.hidden = false;
+                return;
+              }
+              const wallet = eligibleFamilyWallets(family).find((row) => row.id === selectedFamilyWalletId);
+              if (!wallet) {
+                familyError.textContent = t('family.noMatchingWallet');
+                familyError.hidden = false;
+                return;
+              }
+              const data = await balanceData();
+              const bucket = walletBalances(data).find((item) => item.wallet.id === wallet.id);
+              const available = bucket ? bucket.balance : 0;
+              if (minor > available) {
+                familyError.textContent = t('entry.notEnoughBalance', {
+                  wallet: translateWalletName(wallet),
+                  balance: fmtWalletMoney(available, family.currency),
+                });
+                familyError.hidden = false;
+                return;
+              }
+              setBusy(saveButton, true, t('entry.transferring'));
+              try {
+                if (pendingBlob) receiptKey = await saveLocalFile(pendingBlob);
+                await queueFamilyTransaction({
+                  family,
+                  member: selfMember,
+                  kind: 'transfer',
+                  amountMinor: minor,
+                  walletId: wallet.id,
+                  counterpartyMember: recipient,
+                  actorMember: selfMember,
+                  note: titleInput.value.trim() || null,
+                  receiptKey: receiptKey || null,
+                  transactionAt,
+                });
+                window.dispatchEvent(new Event('wp:changed'));
+                close();
+                toast(t('family.transferSaved'));
+                resolve();
+              } catch (error) {
+                setBusy(saveButton, false);
+                familyError.textContent = error.message;
+                familyError.hidden = false;
+              }
+              return;
+            }
+
+            if (!selectedCategory) {
+              categoryError.hidden = false;
+              return;
+            }
+            const delegated = selectedActorId !== currentUserId;
+            const actor = members.find((member) => member.user_id === selectedActorId) || selfMember;
+            if (!actor) {
+              familyError.textContent = t('family.pickPaidBy');
+              familyError.hidden = false;
+              return;
+            }
+            if (!delegated) {
+              const wallet = eligibleFamilyWallets(family).find((row) => row.id === selectedFamilyWalletId);
+              if (!wallet) {
+                familyError.textContent = t('family.noMatchingWallet');
+                familyError.hidden = false;
+                return;
+              }
+              if (selectedType === 'expense') {
+                const data = await balanceData();
+                const bucket = walletBalances(data).find((item) => item.wallet.id === wallet.id);
+                const available = bucket ? bucket.balance : 0;
+                if (minor > available) {
+                  familyError.textContent = t('entry.notEnoughBalance', {
+                    wallet: translateWalletName(wallet),
+                    balance: fmtWalletMoney(available, family.currency),
+                  });
+                  familyError.hidden = false;
+                  return;
+                }
+              }
+            }
+            const category = categories.find((row) => row.id === selectedCategory) || null;
+            setBusy(saveButton, true, t('entry.adding'));
+            try {
+              if (pendingBlob) receiptKey = await saveLocalFile(pendingBlob);
+              await queueFamilyTransaction({
+                family,
+                member: selfMember,
+                kind: selectedType,
+                amountMinor: minor,
+                category,
+                walletId: delegated ? null : selectedFamilyWalletId,
+                actorMember: actor,
+                note: titleInput.value.trim() || null,
+                receiptKey: receiptKey || null,
+                transactionAt,
+              });
+              window.dispatchEvent(new Event('wp:changed'));
+              close();
+              toast(t('family.entrySaved'));
+              resolve();
+            } catch (error) {
+              setBusy(saveButton, false);
+              familyError.textContent = error.message;
+              familyError.hidden = false;
+            }
+            return;
+          }
+
           if (selectedType === 'transfer') {
             transferError.hidden = true;
             const from = wallets.find((row) => row.id === trFrom.value);
@@ -541,7 +947,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
             return;
           }
 
-          if (!selectedCategory) {
+          if (!selectedCategory && !editingFamilyTransfer) {
             categoryError.hidden = false;
             return;
           }
@@ -565,6 +971,32 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
               walletError.hidden = false;
               return;
             }
+          }
+          if (editingFamily) {
+            setBusy(saveButton, true, t('common.saving'));
+            try {
+              if (pendingBlob) receiptKey = await saveLocalFile(pendingBlob);
+              const updates = {
+                amount_minor: minor,
+                note: titleInput.value.trim() || null,
+                receipt_key: receiptKey || null,
+                transaction_at: dialogDate ? inputValueToMs(dialogDate, transaction.transaction_at) : Date.now(),
+                wallet_id: walletSelect.value || null,
+              };
+              if (!editingFamilyTransfer) {
+                updates.category_id = selectedCategory;
+                updates.category_name_snapshot = categories.find((row) => row.id === selectedCategory)?.name || null;
+              }
+              await queueFamilyUpdateForMirror({ transaction, updates });
+              window.dispatchEvent(new Event('wp:changed'));
+              close();
+              toast(t('family.entryUpdated'));
+              resolve();
+            } catch (error) {
+              setBusy(saveButton, false);
+              toast(t('common.couldNotSave', { message: error.message }), 'error');
+            }
+            return;
           }
           setBusy(saveButton, true, transaction ? t('common.saving') : t('entry.adding'));
           try {
@@ -610,6 +1042,18 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
             closeSheet();
             toast(t('entry.transferDeleted'));
             resolve(null);
+            return;
+          }
+          if (editingFamily) {
+            try {
+              await queueFamilyDelete({ familyId: transaction.family_id, txId: transaction.family_tx_id });
+              window.dispatchEvent(new Event('wp:changed'));
+              closeSheet();
+              toast(t('family.entryDeleted'));
+              resolve(null);
+            } catch (error) {
+              toast(error.message, 'error');
+            }
             return;
           }
           await softDeleteRow('transactions', transaction.id);

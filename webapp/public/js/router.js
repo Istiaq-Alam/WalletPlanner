@@ -13,6 +13,7 @@ const ROUTES = {
   '/transactions': { view: () => import('./views/transactions.js'), title: 'titles.activity' },
   '/budgets': { view: () => import('./views/budgets.js'), title: 'titles.budgets' },
   '/analytics': { view: () => import('./views/analytics.js'), title: 'titles.insights' },
+  '/family': { view: () => import('./views/family.js'), title: 'titles.family' },
   '/settings': { view: () => import('./views/settings.js'), title: 'titles.settings' },
 };
 

@@ -87,7 +87,8 @@ const TABLES = {
   },
   transactions: {
     columns: ['id', 'user_id', 'type', 'category_id', 'wallet_id', 'amount_minor', 'note', 'receipt_key', 'recurrence_template_id',
-      'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'external_ref', 'created_at', 'updated_at', 'deleted_at'],
+      'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'external_ref', 'family_id', 'family_tx_id', 'family_kind',
+      'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'transaction_at'],
   },
   transfers: {
@@ -276,6 +277,8 @@ async function deleteRowPermanently(env, table, row, userId, now) {
         .bind(now, userId, row.id),
       env.DB.prepare('UPDATE goal_details SET wallet_id = NULL, updated_at = ? WHERE user_id = ? AND wallet_id = ?')
         .bind(now, userId, row.id),
+      env.DB.prepare('UPDATE family_members SET default_wallet_id = NULL, updated_at = ? WHERE user_id = ? AND default_wallet_id = ?')
+        .bind(now, userId, row.id),
     ]);
   }
   if (table === 'goals') {
@@ -346,6 +349,15 @@ function coerce(column, value) {
     case 'target_date_millis':
     case 'contribution_year_month_key':
     case 'auto_contribution_last_processed_year_month_key':
+    case 'monthly_budget_minor':
+    case 'allow_delegate_entry':
+    case 'price_minor':
+    case 'billing_days':
+    case 'max_family_members':
+    case 'is_active':
+    case 'expires_at':
+    case 'grace_until':
+    case 'started_at':
       return Number(value);
     default:
       return typeof value === 'string' ? value : JSON.stringify(value);
@@ -1172,6 +1184,1339 @@ async function handleLogout(request, env, auth) {
   return withSessionCookie(request, json({ data: { ok: true } }), '', 0);
 }
 
+/* ------------------------------ WalletFamily ------------------------------ */
+
+const FAMILY_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+const FAMILY_INVITE_TTL_MS = 48 * 60 * 60 * 1000;
+const FAMILY_WALLET_ONLY = new Set(['MRT']);
+const FAMILY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function parseFamilyFeatures(value) {
+  if (value && typeof value === 'object') return value;
+  try {
+    const parsed = JSON.parse(String(value || '{}'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function familyEntitlementsFromRow(row, status, now) {
+  const features = status === 'active' || status === 'grace' ? parseFamilyFeatures(row.features_json) : {};
+  const active = status === 'active' || status === 'grace';
+  const expires = row.expires_at === undefined || row.expires_at === null ? null : Number(row.expires_at);
+  const graceUntil = row.grace_until !== undefined && row.grace_until !== null
+    ? Number(row.grace_until)
+    : (expires ? expires + FAMILY_GRACE_MS : null);
+  return {
+    user_id: row.user_id,
+    plan_code: row.plan_code,
+    plan_name_en: row.name_en || row.plan_code,
+    plan_name_bn: row.name_bn || row.name_en || row.plan_code,
+    status,
+    effective_plan: active ? row.plan_code : 'free',
+    features,
+    max_family_members: active ? Number(row.max_family_members || 0) : 0,
+    expires_at: expires,
+    grace_until: graceUntil,
+    billing_days: Number(row.billing_days || 30),
+    writable: active && Boolean(features.wallet_family),
+    plan_active: Number(row.plan_active ?? 1),
+  };
+}
+
+/** Effective plan for one account, including the 7-day grace window. */
+async function getUserEntitlements(env, userId, now = nowMs()) {
+  const { results = [] } = await env.DB.prepare(
+    `SELECT s.*, p.name_en, p.name_bn, p.billing_days, p.max_family_members, p.features_json,
+            p.currency AS plan_currency, p.price_minor, p.is_active AS plan_active
+       FROM user_subscriptions s
+       JOIN subscription_plans p ON p.code = s.plan_code
+      WHERE s.user_id = ?
+      ORDER BY s.updated_at DESC, s.created_at DESC, s.id DESC
+      LIMIT 20`
+  ).bind(userId).all();
+
+  let expiredRow = null;
+  for (const row of results) {
+    if (row.status === 'cancelled') continue;
+    const expires = row.expires_at === undefined || row.expires_at === null ? null : Number(row.expires_at);
+    const graceUntil = row.grace_until !== undefined && row.grace_until !== null
+      ? Number(row.grace_until)
+      : (expires ? expires + FAMILY_GRACE_MS : null);
+    if (expires === null || now <= expires) {
+      return familyEntitlementsFromRow(row, 'active', now);
+    }
+    if (graceUntil && now <= graceUntil) {
+      return familyEntitlementsFromRow(row, 'grace', now);
+    }
+    if (!expiredRow) expiredRow = row;
+  }
+  if (expiredRow) {
+    return {
+      ...familyEntitlementsFromRow(expiredRow, 'expired', now),
+      plan_code: expiredRow.plan_code,
+      features: {},
+      max_family_members: 0,
+      writable: false,
+    };
+  }
+  return {
+    user_id: userId,
+    plan_code: 'free',
+    plan_name_en: 'Free',
+    plan_name_bn: 'ফ্রি',
+    status: 'active',
+    effective_plan: 'free',
+    features: {},
+    max_family_members: 0,
+    expires_at: null,
+    grace_until: null,
+    billing_days: 30,
+    writable: false,
+    plan_active: 1,
+  };
+}
+
+async function familyWriteState(env, family) {
+  if (!family || family.deleted_at) return { writable: false, entitlements: null };
+  const entitlements = await getUserEntitlements(env, family.owner_user_id);
+  const writable = family.status === 'active' && Boolean(entitlements.writable);
+  return { writable, entitlements };
+}
+
+function familyReadonlyError() {
+  return Object.assign(new Error('This family is read-only. Renew WalletFamily to add new entries.'), {
+    status: 403, code: 'family_readonly',
+  });
+}
+
+async function getFamilyById(env, familyId) {
+  if (!familyId) return null;
+  return env.DB.prepare('SELECT * FROM families WHERE id = ? AND deleted_at IS NULL').bind(familyId).first();
+}
+
+async function getFamilyMember(env, familyId, userId) {
+  if (!familyId || !userId) return null;
+  const row = await env.DB.prepare(
+    `SELECT fm.*, u.name AS user_name, u.avatar_url AS user_avatar_url, u.email AS user_email
+       FROM family_members fm
+       JOIN users u ON u.id = fm.user_id
+      WHERE fm.family_id = ? AND fm.user_id = ? AND fm.deleted_at IS NULL`
+  ).bind(familyId, userId).first();
+  return row || null;
+}
+
+async function requireActiveFamilyMember(env, familyId, userId) {
+  const member = await getFamilyMember(env, familyId, userId);
+  if (!member || member.status !== 'active') {
+    throw Object.assign(new Error('You are not an active member of this family'), { status: 403, code: 'not_family_member' });
+  }
+  return member;
+}
+
+function shapeFamilyMember(row, viewerId) {
+  if (!row) return null;
+  const { user_name: userName, user_avatar_url: avatarUrl, user_email: userEmail, ...rest } = row;
+  return {
+    ...rest,
+    name: userName || '',
+    avatar_url: avatarUrl || '',
+    email: viewerId && row.user_id === viewerId ? (userEmail || '') : undefined,
+    default_wallet_id: row.user_id === viewerId ? row.default_wallet_id : null,
+    allow_delegate_entry: Number(row.allow_delegate_entry || 0) ? 1 : 0,
+  };
+}
+
+/** Hide wallet IDs that belong to another member before a response leaves the Worker. */
+function sanitizeFamilyTx(row, viewerId) {
+  if (!row) return null;
+  return {
+    ...row,
+    actor_wallet_id: row.actor_user_id === viewerId ? row.actor_wallet_id : null,
+    counterparty_wallet_id: row.counterparty_user_id === viewerId ? row.counterparty_wallet_id : null,
+  };
+}
+
+async function userBaseCurrency(env, userId) {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT currency FROM settings WHERE id = ? AND deleted_at IS NULL"
+    ).bind(`set_${userId}`).first();
+    if (row?.currency) return String(row.currency).toUpperCase();
+  } catch { /* settings table is optional on older schemas */ }
+  const user = await env.DB.prepare('SELECT currency FROM users WHERE id = ?').bind(userId).first();
+  return String(user?.currency || 'BDT').toUpperCase();
+}
+
+function serverWalletCurrency(wallet, baseCurrency) {
+  const type = String(wallet?.type || '').toLowerCase();
+  const raw = String(wallet?.currency || '').trim().toUpperCase();
+  if (raw === 'MRT') return raw;
+  if ((type === 'bank' || type === 'card') && raw) return raw;
+  return String(baseCurrency || 'BDT').toUpperCase();
+}
+
+async function validateFamilyWallet(env, family, userId, walletId) {
+  if (!walletId) {
+    throw Object.assign(new Error('Pick a default receiving wallet'), { status: 422, code: 'family_wallet_required' });
+  }
+  const wallet = await env.DB.prepare(
+    'SELECT * FROM wallets WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+  ).bind(walletId, userId).first();
+  if (!wallet) {
+    throw Object.assign(new Error('Pick one of your own wallets'), { status: 422, code: 'family_wallet_invalid' });
+  }
+  const base = await userBaseCurrency(env, userId);
+  const currency = serverWalletCurrency(wallet, base);
+  if (FAMILY_WALLET_ONLY.has(currency)) {
+    throw Object.assign(new Error('Wallet-only currencies cannot be used for a family wallet'), {
+      status: 422, code: 'family_wallet_only_currency',
+    });
+  }
+  if (currency !== family.currency) {
+    throw Object.assign(new Error(`Use a wallet in ${family.currency}`), {
+      status: 422, code: 'family_currency_mismatch',
+    });
+  }
+  return wallet;
+}
+
+async function pickFamilyWallet(env, family, userId) {
+  const { results = [] } = await env.DB.prepare(
+    'SELECT * FROM wallets WHERE user_id = ? AND deleted_at IS NULL ORDER BY is_default DESC, created_at ASC'
+  ).bind(userId).all();
+  if (!results.length) return null;
+  const base = await userBaseCurrency(env, userId);
+  for (const wallet of results) {
+    const currency = serverWalletCurrency(wallet, base);
+    if (FAMILY_WALLET_ONLY.has(currency)) continue;
+    if (currency === family.currency) return wallet;
+  }
+  return null;
+}
+
+async function familyMemberDisplayName(env, familyId, userId) {
+  const row = await env.DB.prepare(
+    `SELECT fm.nickname, u.name, u.email
+       FROM family_members fm
+       JOIN users u ON u.id = fm.user_id
+      WHERE fm.family_id = ? AND fm.user_id = ?`
+  ).bind(familyId, userId).first();
+  if (!row) return 'Member';
+  return String(row.nickname || '').trim() || String(row.name || '').trim() || String(row.email || '').trim() || 'Member';
+}
+
+async function fetchFamilyMemberShape(env, familyId, userId, viewerId) {
+  const row = await getFamilyMember(env, familyId, userId);
+  return row ? shapeFamilyMember(row, viewerId) : null;
+}
+
+function newFamilyInviteCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  let out = '';
+  for (const byte of bytes) out += FAMILY_CODE_ALPHABET[byte % FAMILY_CODE_ALPHABET.length];
+  return out;
+}
+
+function familyInviteHtml({ familyName, code, inviterName, expiresAt }) {
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+  const when = new Date(Number(expiresAt) || Date.now()).toUTCString();
+  return `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;background:#F6F8F7;padding:24px">
+    <div style="background:#FFFFFF;border:1px solid #E8ECEA;border-radius:20px;padding:24px">
+      <h1 style="color:#078A6E;font-size:22px;margin:0 0 8px">Join ${esc(familyName)} on WalletPlanner</h1>
+      <p style="color:#64706B;font-size:14px;line-height:1.6;margin:0 0 16px">
+        ${esc(inviterName)} invited you to a WalletFamily group. Open WalletPlanner, go to Family, and enter this join code:
+      </p>
+      <div style="background:#E7F6F2;color:#056B55;border-radius:14px;padding:16px;text-align:center;font-size:28px;font-weight:800;letter-spacing:8px;font-family:ui-monospace,Menlo,monospace">${esc(code)}</div>
+      <p style="color:#64706B;font-size:13px;line-height:1.6;margin:16px 0 0">
+        The code expires on ${esc(when)}. After you join, pick a personal wallet in the family currency to receive family transfers.
+      </p>
+    </div>
+    <p style="color:#949E9A;font-size:12px;text-align:center;margin:16px 0 0">WalletFamily · WalletPlanner</p>
+  </div>`;
+}
+
+/** Delta rows for a family member, paginated by transaction (updated_at, id). */
+async function familySyncDelta(env, userId, familySince, familyIdCursor) {
+  const serverTime = nowMs();
+  const since = Number(familySince) || 0;
+  const afterId = String(familyIdCursor || '');
+  const { results: memberships = [] } = await env.DB.prepare(
+    "SELECT family_id FROM family_members WHERE user_id = ? AND status = 'active' AND deleted_at IS NULL"
+  ).bind(userId).all();
+  const familyIds = memberships.map((row) => row.family_id).filter(Boolean);
+  if (!familyIds.length) {
+    return {
+      family_ids: [], families: [], family_members: [], family_transactions: [],
+      has_more: false, next_family_since: serverTime, next_family_id: '', server_family_time: serverTime,
+    };
+  }
+  const placeholders = familyIds.map(() => '?').join(', ');
+
+  const { results: families = [] } = await env.DB.prepare(
+    `SELECT * FROM families WHERE id IN (${placeholders}) AND deleted_at IS NULL AND updated_at >= ?
+     ORDER BY updated_at ASC, id ASC`
+  ).bind(...familyIds, since).all();
+
+  const { results: memberRows = [] } = await env.DB.prepare(
+    `SELECT fm.*, u.name AS user_name, u.avatar_url AS user_avatar_url, u.email AS user_email
+       FROM family_members fm
+       JOIN users u ON u.id = fm.user_id
+      WHERE fm.family_id IN (${placeholders}) AND fm.deleted_at IS NULL AND fm.updated_at >= ?
+      ORDER BY fm.updated_at ASC, fm.id ASC`
+  ).bind(...familyIds, since).all();
+  const familyMembers = memberRows.map((row) => shapeFamilyMember(row, userId));
+  const viewerRoles = new Map();
+  for (const row of memberRows) {
+    if (row.user_id === userId && row.status === 'active') viewerRoles.set(row.family_id, row.role);
+  }
+  const enrichedFamilies = [];
+  for (const family of families) {
+    const ownerEnt = await getUserEntitlements(env, family.owner_user_id);
+    enrichedFamilies.push({
+      ...family,
+      role: viewerRoles.get(family.id) || 'member',
+      can_write: family.status === 'active' && ownerEnt.writable ? 1 : 0,
+      owner_entitlement_status: ownerEnt.status,
+      owner_plan_code: ownerEnt.plan_code,
+    });
+  }
+
+  const { results: txRows = [] } = await env.DB.prepare(
+    `SELECT * FROM family_transactions
+      WHERE family_id IN (${placeholders})
+        AND (updated_at > ? OR (updated_at = ? AND id > ?))
+      ORDER BY updated_at ASC, id ASC
+      LIMIT 200`
+  ).bind(...familyIds, since, since, afterId).all();
+  const familyTransactions = txRows.map((row) => sanitizeFamilyTx(row, userId));
+  const hasMore = txRows.length === 200;
+  const last = txRows[txRows.length - 1] || null;
+  return {
+    family_ids: familyIds,
+    families: enrichedFamilies,
+    family_members: familyMembers,
+    family_transactions: familyTransactions,
+    has_more: hasMore,
+    next_family_since: hasMore && last ? Number(last.updated_at) : serverTime,
+    next_family_id: hasMore && last ? String(last.id) : '',
+    server_family_time: serverTime,
+  };
+}
+
+async function familyListPayload(env, userId) {
+  const now = nowMs();
+  await env.DB.prepare(
+    "UPDATE family_invites SET status = 'expired', updated_at = ? WHERE status = 'pending' AND expires_at <= ?"
+  ).bind(now, now).run();
+
+  const { results: memberships = [] } = await env.DB.prepare(
+    `SELECT fm.* FROM family_members fm
+       JOIN families f ON f.id = fm.family_id
+      WHERE fm.user_id = ? AND fm.status = 'active' AND fm.deleted_at IS NULL AND f.deleted_at IS NULL
+      ORDER BY fm.joined_at ASC`
+  ).bind(userId).all();
+
+  const families = [];
+  for (const membership of memberships) {
+    const family = await getFamilyById(env, membership.family_id);
+    if (!family) continue;
+    const { results: memberRows = [] } = await env.DB.prepare(
+      `SELECT fm.*, u.name AS user_name, u.avatar_url AS user_avatar_url, u.email AS user_email
+         FROM family_members fm
+         JOIN users u ON u.id = fm.user_id
+        WHERE fm.family_id = ? AND fm.deleted_at IS NULL
+        ORDER BY CASE fm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, fm.joined_at ASC`
+    ).bind(family.id).all();
+    const members = memberRows.map((row) => shapeFamilyMember(row, userId));
+    let invites = [];
+    if (membership.role === 'owner' || membership.role === 'admin') {
+      const { results = [] } = await env.DB.prepare(
+        `SELECT * FROM family_invites
+          WHERE family_id = ? AND status = 'pending' AND expires_at > ?
+          ORDER BY created_at DESC LIMIT 50`
+      ).bind(family.id, now).all();
+      invites = results;
+    }
+    const write = await familyWriteState(env, family);
+    families.push({
+      ...family,
+      role: membership.role,
+      can_write: write.writable ? 1 : 0,
+      owner_entitlement_status: write.entitlements?.status || 'free',
+      owner_plan_code: write.entitlements?.plan_code || 'free',
+      members,
+      invites,
+    });
+  }
+  return { families, entitlements: await getUserEntitlements(env, userId, now) };
+}
+
+async function handleFamilyCreate(request, env, auth) {
+  const ent = await getUserEntitlements(env, auth.user.id);
+  if (!ent.writable) return fail(403, 'WalletFamily needs an active family plan.', 'plan_required');
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  const name = String(body.name || '').trim();
+  if (name.length < 1 || name.length > 80) return fail(422, 'Enter a family name', 'invalid_family_name');
+  const currency = String(body.currency || 'BDT').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency) || FAMILY_WALLET_ONLY.has(currency)) {
+    return fail(422, 'Pick a valid family currency', 'invalid_family_currency');
+  }
+  const budget = body.monthly_budget_minor === undefined || body.monthly_budget_minor === null
+    ? 0 : Number(body.monthly_budget_minor);
+  if (!Number.isSafeInteger(budget) || budget < 0) {
+    return fail(422, 'Family budget cannot be negative', 'invalid_family_budget');
+  }
+
+  const draftFamily = { id: '', currency };
+  let wallet;
+  if (body.default_wallet_id) {
+    wallet = await validateFamilyWallet(env, draftFamily, auth.user.id, String(body.default_wallet_id));
+  } else {
+    wallet = await pickFamilyWallet(env, draftFamily, auth.user.id);
+  }
+  if (!wallet) {
+    return fail(422, `Add a wallet in ${currency} before you create the family.`, 'family_wallet_required');
+  }
+
+  const now = nowMs();
+  const familyId = newId('fam');
+  const memberId = `fm_${familyId}_${auth.user.id}`;
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO families (id, name, owner_user_id, currency, monthly_budget_minor, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
+    ).bind(familyId, name, auth.user.id, currency, budget, now, now),
+    env.DB.prepare(
+      `INSERT INTO family_members (id, family_id, user_id, role, nickname, default_wallet_id, allow_delegate_entry,
+                                   status, joined_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'owner', NULL, ?, 0, 'active', ?, ?, ?)`
+    ).bind(memberId, familyId, auth.user.id, wallet.id, now, now, now),
+  ]);
+  const family = await getFamilyById(env, familyId);
+  const member = await fetchFamilyMemberShape(env, familyId, auth.user.id, auth.user.id);
+  return json({
+    data: {
+      family: {
+        ...family,
+        role: 'owner',
+        can_write: 1,
+        owner_entitlement_status: ent.status,
+        owner_plan_code: ent.plan_code,
+        members: [member],
+        invites: [],
+      },
+      member,
+    },
+  }, 201);
+}
+
+async function handleFamilyInviteCreate(request, env, auth, familyId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const caller = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  if (caller.role !== 'owner' && caller.role !== 'admin') {
+    return fail(403, 'Only the owner or an admin can invite members', 'forbidden');
+  }
+  const write = await familyWriteState(env, family);
+  if (!write.writable) return familyReadonlyError();
+
+  const body = (await readJson(request)) || {};
+  const targetEmail = body.target_email ? String(body.target_email).trim().toLowerCase() : null;
+  if (targetEmail && !EMAIL_RE.test(targetEmail)) {
+    return fail(422, 'Enter a valid email address', 'invalid_email');
+  }
+  const maxMembers = Number(write.entitlements?.max_family_members || 0);
+  const { results: activeMembers = [] } = await env.DB.prepare(
+    "SELECT user_id FROM family_members WHERE family_id = ? AND status = 'active' AND deleted_at IS NULL"
+  ).bind(familyId).all();
+  const { results: pendingInvites = [] } = await env.DB.prepare(
+    "SELECT id FROM family_invites WHERE family_id = ? AND status = 'pending' AND expires_at > ?"
+  ).bind(familyId, nowMs()).all();
+  if (maxMembers > 0 && activeMembers.length + pendingInvites.length >= maxMembers) {
+    return fail(409, `This family has reached its ${maxMembers}-member limit.`, 'family_full');
+  }
+  if (targetEmail) {
+    const existingUser = await userByEmail(env, targetEmail);
+    if (existingUser && activeMembers.some((row) => row.user_id === existingUser.id)) {
+      return fail(409, 'That person is already in this family.', 'already_member');
+    }
+  }
+
+  let code = '';
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const candidate = newFamilyInviteCode();
+    const clash = await env.DB.prepare('SELECT id FROM family_invites WHERE invite_code = ?').bind(candidate).first();
+    if (!clash) { code = candidate; break; }
+  }
+  if (!code) return fail(503, 'Could not create a join code. Try again.', 'code_failed');
+
+  const now = nowMs();
+  const expiresAt = now + FAMILY_INVITE_TTL_MS;
+  const inviteId = newId('finv');
+  await env.DB.prepare(
+    `INSERT INTO family_invites (id, family_id, invited_by_user_id, target_email, invite_code, status, expires_at,
+                                 accepted_by_user_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL, ?, ?)`
+  ).bind(inviteId, familyId, auth.user.id, targetEmail, code, expiresAt, now, now).run();
+
+  let mailSent = false;
+  let mailMessage = '';
+  if (targetEmail) {
+    const inviterName = await familyMemberDisplayName(env, familyId, auth.user.id);
+    try {
+      await sendMail(env, {
+        to: targetEmail,
+        subject: `Join ${family.name} on WalletPlanner`,
+        html: familyInviteHtml({ familyName: family.name, code, inviterName, expiresAt }),
+      });
+      mailSent = true;
+    } catch (error) {
+      mailMessage = 'Invite saved, but the email did not send. Share the code instead.';
+      console.warn('Family invite mail failed:', error?.message || error);
+    }
+  }
+  const invite = await env.DB.prepare('SELECT * FROM family_invites WHERE id = ?').bind(inviteId).first();
+  return json({ data: { invite, mail_sent: mailSent, mail_message: mailMessage } }, 201);
+}
+
+async function handleFamilyInviteRevoke(request, env, auth, familyId, inviteId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const caller = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  if (caller.role !== 'owner' && caller.role !== 'admin') {
+    return fail(403, 'Only the owner or an admin can revoke invites', 'forbidden');
+  }
+  const invite = await env.DB.prepare(
+    'SELECT * FROM family_invites WHERE id = ? AND family_id = ?'
+  ).bind(inviteId, familyId).first();
+  if (!invite) return fail(404, 'Invite not found', 'not_found');
+  if (invite.status !== 'pending') return fail(409, 'This invite is no longer pending', 'invite_not_pending');
+  const now = nowMs();
+  await env.DB.prepare(
+    "UPDATE family_invites SET status = 'revoked', updated_at = ? WHERE id = ? AND family_id = ?"
+  ).bind(now, inviteId, familyId).run();
+  return json({ data: { id: inviteId, status: 'revoked', updated_at: now } });
+}
+
+async function handleFamilyInviteAccept(request, env, auth) {
+  const body = await readJson(request);
+  if (!body) return fail(400, 'Invalid JSON body', 'invalid_json');
+  const code = String(body.invite_code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return fail(422, 'Enter the 6-character join code', 'invalid_invite_code');
+  const invite = await env.DB.prepare('SELECT * FROM family_invites WHERE invite_code = ?').bind(code).first();
+  if (!invite) return fail(404, 'That join code is not valid', 'invite_not_found');
+  const now = nowMs();
+  if (invite.status !== 'pending') return fail(409, 'That join code is no longer active', 'invite_not_pending');
+  if (Number(invite.expires_at) <= now) {
+    await env.DB.prepare("UPDATE family_invites SET status = 'expired', updated_at = ? WHERE id = ?")
+      .bind(now, invite.id).run();
+    return fail(410, 'That join code has expired', 'invite_expired');
+  }
+  if (invite.target_email && String(invite.target_email).toLowerCase() !== String(auth.user.email || '').toLowerCase()) {
+    return fail(403, 'This invite is for another email address', 'invite_email_mismatch');
+  }
+  const family = await getFamilyById(env, invite.family_id);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const write = await familyWriteState(env, family);
+  if (!write.writable) return familyReadonlyError();
+
+  const existing = await getFamilyMember(env, family.id, auth.user.id);
+  if (existing && existing.status === 'active') {
+    return fail(409, 'You are already a member of this family', 'already_member');
+  }
+  const maxMembers = Number(write.entitlements?.max_family_members || 0);
+  const countRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM family_members WHERE family_id = ? AND status = 'active' AND deleted_at IS NULL"
+  ).bind(family.id).first();
+  if (maxMembers > 0 && Number(countRow?.total || 0) >= maxMembers) {
+    return fail(409, `This family has reached its ${maxMembers}-member limit.`, 'family_full');
+  }
+
+  const wallet = await validateFamilyWallet(env, family, auth.user.id, String(body.default_wallet_id || ''));
+  const nickname = body.nickname ? String(body.nickname).trim().slice(0, 40) || null : null;
+  const memberId = `fm_${family.id}_${auth.user.id}`;
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE family_invites SET status = 'accepted', accepted_by_user_id = ?, updated_at = ? WHERE id = ?"
+    ).bind(auth.user.id, now, invite.id),
+    env.DB.prepare(
+      `INSERT INTO family_members (id, family_id, user_id, role, nickname, default_wallet_id, allow_delegate_entry,
+                                   status, joined_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'member', ?, ?, 0, 'active', ?, ?, ?)
+       ON CONFLICT(family_id, user_id) DO UPDATE SET
+         role = 'member', nickname = excluded.nickname, default_wallet_id = excluded.default_wallet_id,
+         status = 'active', joined_at = excluded.joined_at, updated_at = excluded.updated_at, deleted_at = NULL`
+    ).bind(memberId, family.id, auth.user.id, nickname, wallet.id, now, now, now),
+  ]);
+  const member = await fetchFamilyMemberShape(env, family.id, auth.user.id, auth.user.id);
+  return json({ data: { family: { ...family, role: 'member' }, member } });
+}
+
+async function handleFamilyMemberPatch(request, env, auth, familyId, memberUserId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const caller = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  const target = await getFamilyMember(env, familyId, memberUserId);
+  if (!target || target.status !== 'active') return fail(404, 'Member not found', 'not_found');
+  const body = (await readJson(request)) || {};
+  const now = nowMs();
+  const isSelf = memberUserId === auth.user.id;
+
+  if (isSelf) {
+    if (body.leave === true || body.status === 'left') {
+      if (caller.role === 'owner') {
+        return fail(409, 'The owner cannot leave the family while they own it.', 'owner_cannot_leave');
+      }
+      await env.DB.prepare(
+        "UPDATE family_members SET status = 'left', updated_at = ? WHERE id = ?"
+      ).bind(now, caller.id).run();
+      return json({ data: { left: true, member: await fetchFamilyMemberShape(env, familyId, memberUserId, auth.user.id) } });
+    }
+    if (body.role !== undefined && body.role !== caller.role) {
+      return fail(403, 'Only the owner can change roles', 'forbidden');
+    }
+    if (body.status !== undefined && body.status !== 'active') {
+      return fail(403, 'Only the owner or an admin can remove a member', 'forbidden');
+    }
+    const updates = [];
+    const binds = [];
+    if (body.default_wallet_id !== undefined) {
+      await validateFamilyWallet(env, family, auth.user.id, String(body.default_wallet_id || ''));
+      updates.push('default_wallet_id = ?');
+      binds.push(String(body.default_wallet_id));
+    }
+    if (body.nickname !== undefined) {
+      const nickname = String(body.nickname || '').trim().slice(0, 40) || null;
+      updates.push('nickname = ?');
+      binds.push(nickname);
+    }
+    if (body.allow_delegate_entry !== undefined) {
+      updates.push('allow_delegate_entry = ?');
+      binds.push(Number(body.allow_delegate_entry) ? 1 : 0);
+    }
+    if (updates.length) {
+      updates.push('updated_at = ?');
+      binds.push(now, caller.id);
+      await env.DB.prepare(`UPDATE family_members SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+    }
+    return json({ data: { member: await fetchFamilyMemberShape(env, familyId, memberUserId, auth.user.id) } });
+  }
+
+  if (caller.role !== 'owner' && caller.role !== 'admin') {
+    return fail(403, 'Only the owner or an admin can change another member', 'forbidden');
+  }
+  if (target.role === 'owner') {
+    return fail(403, 'The family owner cannot be changed here', 'forbidden');
+  }
+  if (caller.role === 'admin' && target.role === 'admin' && body.status === 'removed') {
+    return fail(403, 'Only the owner can remove another admin', 'forbidden');
+  }
+  if (body.default_wallet_id !== undefined || body.allow_delegate_entry !== undefined) {
+    return fail(403, 'Members change their own wallet and delegate setting', 'forbidden');
+  }
+  const updates = [];
+  const binds = [];
+  if (body.role !== undefined) {
+    if (caller.role !== 'owner') return fail(403, 'Only the owner can change roles', 'forbidden');
+    if (!['admin', 'member'].includes(body.role)) return fail(422, 'Role must be admin or member', 'invalid_role');
+    updates.push('role = ?');
+    binds.push(body.role);
+  }
+  if (body.nickname !== undefined) {
+    updates.push('nickname = ?');
+    binds.push(String(body.nickname || '').trim().slice(0, 40) || null);
+  }
+  if (body.status !== undefined) {
+    if (!['active', 'removed'].includes(body.status)) return fail(422, 'Unknown member status', 'invalid_status');
+    if (body.status === 'removed') {
+      updates.push("status = 'removed'");
+    } else {
+      updates.push('status = ?');
+      binds.push('active');
+    }
+  }
+  if (updates.length) {
+    updates.push('updated_at = ?');
+    binds.push(now, target.id);
+    await env.DB.prepare(`UPDATE family_members SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+  }
+  return json({ data: { member: await fetchFamilyMemberShape(env, familyId, memberUserId, auth.user.id) } });
+}
+
+async function validateFamilyCategory(env, userId, categoryId) {
+  if (!categoryId) {
+    throw Object.assign(new Error('Pick a category'), { status: 422, code: 'category_required' });
+  }
+  const category = await env.DB.prepare(
+    `SELECT * FROM categories
+      WHERE id = ? AND deleted_at IS NULL AND (user_id = ? OR (user_id IS NULL AND is_default = 1))`
+  ).bind(categoryId, userId).first();
+  if (!category) throw Object.assign(new Error('Unknown category'), { status: 422, code: 'category_invalid' });
+  return category;
+}
+
+function validateFamilyReceiptKey(key, familyId, actorUserId) {
+  if (key === undefined || key === null || key === '') return null;
+  const value = String(key);
+  if (value.startsWith(`receipts/family/${familyId}/`) || value.startsWith(`receipts/${actorUserId}/`)) return value;
+  throw Object.assign(new Error('Invalid receipt for this family entry'), { status: 422, code: 'family_receipt_invalid' });
+}
+
+async function handleFamilyTransactionCreate(request, env, auth, familyId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const member = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  const write = await familyWriteState(env, family);
+  if (!write.writable) return familyReadonlyError();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+  if (!body || typeof body !== 'object') return fail(400, 'Invalid JSON body', 'invalid_json');
+
+  const clientRef = String(body.client_ref || '').trim().slice(0, 80) || crypto.randomUUID();
+  const duplicate = await env.DB.prepare(
+    'SELECT * FROM family_transactions WHERE family_id = ? AND client_ref = ?'
+  ).bind(familyId, clientRef).first();
+  if (duplicate) {
+    return json({ data: { transaction: sanitizeFamilyTx(duplicate, auth.user.id), duplicate: true } });
+  }
+
+  const kind = String(body.kind || '').trim();
+  if (!['income', 'expense', 'transfer'].includes(kind)) {
+    return fail(422, 'Family entry kind must be income, expense or transfer', 'invalid_kind');
+  }
+  const amount = Number(body.amount_minor);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return fail(422, 'Amount must be greater than zero.', 'invalid_amount');
+  }
+  if (body.currency && String(body.currency).toUpperCase() !== family.currency) {
+    return fail(422, `Family entries must use ${family.currency}`, 'family_currency_mismatch');
+  }
+  const transactionAt = Number(body.transaction_at) || nowMs();
+  if (!Number.isFinite(transactionAt) || transactionAt <= 0) {
+    return fail(422, 'Enter a valid date', 'invalid_date');
+  }
+  const note = body.note ? String(body.note).trim().slice(0, 500) || null : null;
+
+  const txId = body.id ? String(body.id) : newId('ftx');
+  if (!/^ftx_[A-Za-z0-9_]{6,50}$/.test(txId)) return fail(422, 'Invalid family entry id', 'invalid_id');
+  const idExists = await env.DB.prepare('SELECT id, family_id FROM family_transactions WHERE id = ?').bind(txId).first();
+  if (idExists) return fail(409, 'That family entry id already exists', 'id_taken');
+
+  const actorUserId = body.actor_user_id ? String(body.actor_user_id) : auth.user.id;
+  const delegated = actorUserId !== auth.user.id;
+  let actorMember = member;
+  if (delegated) {
+    if (kind === 'transfer') return fail(422, 'Transfers are always made from your own wallet', 'delegate_transfer_invalid');
+    if (member.role !== 'owner' && member.role !== 'admin') {
+      return fail(403, 'Only the owner or an admin can log for another member', 'forbidden');
+    }
+    actorMember = await getFamilyMember(env, familyId, actorUserId);
+    if (!actorMember || actorMember.status !== 'active') return fail(422, 'Unknown family member', 'actor_invalid');
+    if (!Number(actorMember.allow_delegate_entry || 0)) {
+      return fail(403, 'That member has not allowed delegate entries', 'delegate_not_allowed');
+    }
+  }
+
+  let actorWallet;
+  if (delegated) {
+    if (!actorMember.default_wallet_id) {
+      return fail(422, 'That member needs a default receiving wallet first', 'family_wallet_required');
+    }
+    actorWallet = await validateFamilyWallet(env, family, actorUserId, actorMember.default_wallet_id);
+  } else {
+    const walletId = body.actor_wallet_id || actorMember.default_wallet_id;
+    if (!walletId) return fail(422, 'Pick a wallet in the family currency', 'family_wallet_required');
+    actorWallet = await validateFamilyWallet(env, family, actorUserId, String(walletId));
+  }
+
+  let counterpartyMember = null;
+  let counterpartyWallet = null;
+  if (kind === 'transfer') {
+    const counterpartyId = String(body.counterparty_user_id || '');
+    if (!counterpartyId) return fail(422, 'Pick a family member to send to', 'counterparty_required');
+    if (counterpartyId === actorUserId) return fail(422, 'Pick another family member', 'counterparty_self');
+    counterpartyMember = await getFamilyMember(env, familyId, counterpartyId);
+    if (!counterpartyMember || counterpartyMember.status !== 'active') {
+      return fail(422, 'Unknown family member', 'counterparty_invalid');
+    }
+    if (!counterpartyMember.default_wallet_id) {
+      return fail(422, 'That member needs a default receiving wallet first', 'family_wallet_required');
+    }
+    counterpartyWallet = await validateFamilyWallet(env, family, counterpartyId, counterpartyMember.default_wallet_id);
+  }
+
+  let category = null;
+  if (kind !== 'transfer') {
+    try {
+      category = await validateFamilyCategory(env, actorUserId, body.category_id);
+    } catch (error) {
+      if (!delegated) throw error;
+      category = await validateFamilyCategory(env, auth.user.id, body.category_id);
+    }
+  }
+  const receiptKey = validateFamilyReceiptKey(body.receipt_key, familyId, actorUserId);
+
+  const actorName = await familyMemberDisplayName(env, familyId, actorUserId);
+  const counterpartyName = counterpartyMember
+    ? await familyMemberDisplayName(env, familyId, counterpartyMember.user_id)
+    : null;
+  const now = nowMs();
+
+  const statements = [
+    env.DB.prepare(
+      `INSERT INTO family_transactions
+        (id, family_id, kind, amount_minor, currency, category_id, category_name_snapshot, note, receipt_key,
+         transaction_at, created_by_user_id, actor_user_id, counterparty_user_id, actor_wallet_id, counterparty_wallet_id,
+         actor_name_snapshot, counterparty_name_snapshot, status, client_ref, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, NULL)`
+    ).bind(
+      txId, familyId, kind, amount, family.currency,
+      category ? category.id : null, category ? category.name : null,
+      note, receiptKey, transactionAt, auth.user.id, actorUserId,
+      counterpartyMember ? counterpartyMember.user_id : null,
+      actorWallet.id, counterpartyWallet ? counterpartyWallet.id : null,
+      actorName, counterpartyName, clientRef, now, now,
+    ),
+  ];
+  const mirrorSql = `INSERT OR IGNORE INTO transactions
+    (id, user_id, type, category_id, wallet_id, amount_minor, note, receipt_key, transaction_at, is_pending,
+     external_ref, family_id, family_tx_id, family_kind, created_at, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NULL)`;
+
+  if (kind === 'transfer') {
+    statements.push(
+      env.DB.prepare(mirrorSql).bind(
+        `mir_${txId}_a`, actorUserId, 'expense', 'cat_family_transfer_out', actorWallet.id, amount,
+        note, receiptKey, transactionAt, `fam_out:${txId}`, familyId, txId, 'transfer_out', now, now,
+      ),
+      env.DB.prepare(mirrorSql).bind(
+        `mir_${txId}_b`, counterpartyMember.user_id, 'income', 'cat_family_transfer_in', counterpartyWallet.id, amount,
+        note, null, transactionAt, `fam_in:${txId}`, familyId, txId, 'transfer_in', now, now,
+      ),
+    );
+  } else {
+    statements.push(
+      env.DB.prepare(mirrorSql).bind(
+        `mir_${txId}_a`, actorUserId, kind, category.id, actorWallet.id, amount,
+        note, receiptKey, transactionAt, `fam_tx:${txId}`, familyId, txId, kind, now, now,
+      ),
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    if (/UNIQUE|constraint/i.test(String(error?.message || ''))) {
+      const raced = await env.DB.prepare(
+        'SELECT * FROM family_transactions WHERE family_id = ? AND client_ref = ?'
+      ).bind(familyId, clientRef).first();
+      if (raced) return json({ data: { transaction: sanitizeFamilyTx(raced, auth.user.id), duplicate: true } });
+      return fail(409, 'That family entry could not be saved because of a duplicate id', 'id_taken');
+    }
+    throw error;
+  }
+  const saved = await env.DB.prepare('SELECT * FROM family_transactions WHERE id = ?').bind(txId).first();
+  return json({ data: { transaction: sanitizeFamilyTx(saved, auth.user.id), duplicate: false } }, 201);
+}
+
+async function handleFamilyTransactionPatch(request, env, auth, familyId, txId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const member = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  const tx = await env.DB.prepare(
+    'SELECT * FROM family_transactions WHERE id = ? AND family_id = ? AND deleted_at IS NULL'
+  ).bind(txId, familyId).first();
+  if (!tx) return fail(404, 'Family entry not found', 'not_found');
+  if (member.role !== 'owner' && member.role !== 'admin' && tx.created_by_user_id !== auth.user.id) {
+    return fail(403, 'Only the creator, owner or admin can edit this entry', 'forbidden');
+  }
+  const write = await familyWriteState(env, family);
+  if (!write.writable) return familyReadonlyError();
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+  if (!body || typeof body !== 'object') return fail(400, 'Invalid JSON body', 'invalid_json');
+  if (body.kind && body.kind !== tx.kind) {
+    return fail(422, 'Delete this entry and add a new one to change its type', 'kind_immutable');
+  }
+  if (body.counterparty_user_id && body.counterparty_user_id !== tx.counterparty_user_id) {
+    return fail(422, 'Delete and add a new transfer to change the recipient', 'counterparty_immutable');
+  }
+
+  const amount = body.amount_minor === undefined ? Number(tx.amount_minor) : Number(body.amount_minor);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return fail(422, 'Amount must be greater than zero.', 'invalid_amount');
+  }
+  const transactionAt = body.transaction_at === undefined ? Number(tx.transaction_at) : Number(body.transaction_at);
+  if (!Number.isFinite(transactionAt) || transactionAt <= 0) {
+    return fail(422, 'Enter a valid date', 'invalid_date');
+  }
+  const note = body.note === undefined ? tx.note : (String(body.note || '').trim().slice(0, 500) || null);
+  const receiptKey = body.receipt_key === undefined
+    ? tx.receipt_key
+    : validateFamilyReceiptKey(body.receipt_key, familyId, tx.actor_user_id);
+
+  let categoryId = tx.category_id;
+  let categoryName = tx.category_name_snapshot;
+  if (tx.kind !== 'transfer' && body.category_id !== undefined && body.category_id !== tx.category_id) {
+    const category = await validateFamilyCategory(env, auth.user.id, body.category_id);
+    categoryId = category.id;
+    categoryName = category.name;
+  }
+  let actorWalletId = tx.actor_wallet_id;
+  if (body.actor_wallet_id !== undefined && body.actor_wallet_id !== tx.actor_wallet_id) {
+    const wallet = await validateFamilyWallet(env, family, tx.actor_user_id, String(body.actor_wallet_id || ''));
+    actorWalletId = wallet.id;
+  }
+  const now = nowMs();
+
+  const statements = [
+    env.DB.prepare(
+      `UPDATE family_transactions
+          SET amount_minor = ?, category_id = ?, category_name_snapshot = ?, note = ?, receipt_key = ?,
+              transaction_at = ?, actor_wallet_id = ?, updated_at = ?
+        WHERE id = ? AND family_id = ? AND deleted_at IS NULL`
+    ).bind(amount, categoryId, categoryName, note, receiptKey, transactionAt, actorWalletId, now, txId, familyId),
+  ];
+  if (tx.kind === 'transfer') {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE transactions
+            SET amount_minor = ?, wallet_id = ?, note = ?, receipt_key = ?, transaction_at = ?, updated_at = ?
+          WHERE family_tx_id = ? AND family_id = ? AND family_kind = 'transfer_out' AND deleted_at IS NULL`
+      ).bind(amount, actorWalletId, note, receiptKey, transactionAt, now, txId, familyId),
+      env.DB.prepare(
+        `UPDATE transactions
+            SET amount_minor = ?, note = ?, transaction_at = ?, updated_at = ?
+          WHERE family_tx_id = ? AND family_id = ? AND family_kind = 'transfer_in' AND deleted_at IS NULL`
+      ).bind(amount, note, transactionAt, now, txId, familyId),
+    );
+  } else {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE transactions
+            SET amount_minor = ?, category_id = ?, wallet_id = ?, note = ?, receipt_key = ?, transaction_at = ?, updated_at = ?
+          WHERE family_tx_id = ? AND family_id = ? AND family_kind IN ('income', 'expense') AND deleted_at IS NULL`
+      ).bind(amount, categoryId, actorWalletId, note, receiptKey, transactionAt, now, txId, familyId),
+    );
+  }
+  await env.DB.batch(statements);
+  const saved = await env.DB.prepare('SELECT * FROM family_transactions WHERE id = ?').bind(txId).first();
+  return json({ data: { transaction: sanitizeFamilyTx(saved, auth.user.id) } });
+}
+
+async function handleFamilyTransactionDelete(request, env, auth, familyId, txId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const member = await requireActiveFamilyMember(env, familyId, auth.user.id);
+  const tx = await env.DB.prepare(
+    'SELECT * FROM family_transactions WHERE id = ? AND family_id = ? AND deleted_at IS NULL'
+  ).bind(txId, familyId).first();
+  if (!tx) return fail(404, 'Family entry not found', 'not_found');
+  if (member.role !== 'owner' && member.role !== 'admin' && tx.created_by_user_id !== auth.user.id) {
+    return fail(403, 'Only the creator, owner or admin can delete this entry', 'forbidden');
+  }
+  const write = await familyWriteState(env, family);
+  if (!write.writable) return familyReadonlyError();
+
+  let warning = null;
+  if (tx.kind === 'transfer' && tx.counterparty_user_id && tx.counterparty_wallet_id) {
+    const balance = await env.DB.prepare(
+      `SELECT w.opening_balance_minor + COALESCE((
+          SELECT SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE -t.amount_minor END)
+            FROM transactions t
+           WHERE t.wallet_id = w.id AND t.user_id = w.user_id AND t.deleted_at IS NULL
+             AND NOT (t.family_tx_id = ? AND t.family_kind = 'transfer_in')
+        ), 0) AS balance
+         FROM wallets w
+        WHERE w.id = ? AND w.user_id = ? AND w.deleted_at IS NULL`
+    ).bind(tx.id, tx.counterparty_wallet_id, tx.counterparty_user_id).first();
+    if (balance && Number(balance.balance) < 0) {
+      warning = 'The receiver may have already spent this transfer. Their wallet balance is now below zero.';
+    }
+  }
+  const now = nowMs();
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE family_transactions SET deleted_at = ?, updated_at = ? WHERE id = ? AND family_id = ? AND deleted_at IS NULL'
+    ).bind(now, now, txId, familyId),
+    env.DB.prepare(
+      'UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE family_tx_id = ? AND family_id = ? AND deleted_at IS NULL'
+    ).bind(now, now, txId, familyId),
+  ]);
+  return json({ data: { id: txId, deleted_at: now, warning } });
+}
+
+async function handleFamilyReassignWallet(request, env, auth, familyId, txId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  await requireActiveFamilyMember(env, familyId, auth.user.id);
+  const tx = await env.DB.prepare(
+    'SELECT * FROM family_transactions WHERE id = ? AND family_id = ? AND deleted_at IS NULL'
+  ).bind(txId, familyId).first();
+  if (!tx) return fail(404, 'Family entry not found', 'not_found');
+  if (tx.kind !== 'transfer' || tx.counterparty_user_id !== auth.user.id) {
+    return fail(403, 'Only the receiving member can change this wallet', 'forbidden');
+  }
+  const body = (await readJson(request)) || {};
+  const wallet = await validateFamilyWallet(env, family, auth.user.id, String(body.wallet_id || body.new_wallet_id || ''));
+  const now = nowMs();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE transactions SET wallet_id = ?, updated_at = ?
+        WHERE family_tx_id = ? AND family_id = ? AND user_id = ? AND family_kind = 'transfer_in' AND deleted_at IS NULL`
+    ).bind(wallet.id, now, txId, familyId, auth.user.id),
+    env.DB.prepare(
+      'UPDATE family_transactions SET counterparty_wallet_id = ?, updated_at = ? WHERE id = ? AND family_id = ?'
+    ).bind(wallet.id, now, txId, familyId),
+  ]);
+  const saved = await env.DB.prepare('SELECT * FROM family_transactions WHERE id = ?').bind(txId).first();
+  return json({ data: { transaction: sanitizeFamilyTx(saved, auth.user.id), wallet_id: wallet.id } });
+}
+
+/* -------------------------- premium plans & orders ------------------------ */
+
+function premiumPaymentConfig(env) {
+  const bkash = String(env.PREMIUM_BKASH_NUMBER || '').trim();
+  const nagad = String(env.PREMIUM_NAGAD_NUMBER || '').trim();
+  const supportEmail = String(env.SUPPORT_EMAIL || '').trim();
+  return {
+    bkash_number: bkash,
+    nagad_number: nagad,
+    support_email: supportEmail,
+    configured: Boolean(bkash || nagad),
+  };
+}
+
+async function publicPlans(env) {
+  const { results = [] } = await env.DB.prepare(
+    'SELECT * FROM subscription_plans WHERE is_active = 1 ORDER BY price_minor ASC, code ASC'
+  ).all();
+  return results.map((row) => ({
+    code: row.code,
+    name_en: row.name_en,
+    name_bn: row.name_bn,
+    price_minor: Number(row.price_minor || 0),
+    currency: row.currency || 'BDT',
+    billing_days: Number(row.billing_days || 30),
+    max_family_members: Number(row.max_family_members || 0),
+    features_json: parseFamilyFeatures(row.features_json),
+  }));
+}
+
+async function handlePlans(env, auth) {
+  return json({
+    data: {
+      plans: await publicPlans(env),
+      payment: premiumPaymentConfig(env),
+      entitlements: await getUserEntitlements(env, auth.user.id),
+    },
+  });
+}
+
+async function handleSubscriptionOrders(request, env, auth) {
+  const method = request.method;
+  const userId = auth.user.id;
+  if (method === 'GET') {
+    const { results = [] } = await env.DB.prepare(
+      `SELECT o.*, p.name_en, p.name_bn
+         FROM subscription_orders o
+         JOIN subscription_plans p ON p.code = o.plan_code
+        WHERE o.user_id = ?
+        ORDER BY o.created_at DESC LIMIT 25`
+    ).bind(userId).all();
+    return json({ data: { orders: results, payment: premiumPaymentConfig(env) } });
+  }
+  if (method !== 'POST') return fail(405, 'Method not allowed', 'method_not_allowed');
+  const body = (await readJson(request)) || {};
+  const planCode = String(body.plan_code || 'family').trim();
+  const plan = await env.DB.prepare('SELECT * FROM subscription_plans WHERE code = ? AND is_active = 1')
+    .bind(planCode).first();
+  if (!plan || planCode === 'free') return fail(422, 'This plan cannot be purchased', 'invalid_plan');
+  const priceMinor = Number(plan.price_minor || 0);
+  if (!Number.isFinite(priceMinor) || priceMinor <= 0) {
+    return fail(422, 'This plan has no price set', 'plan_not_purchasable');
+  }
+  const billingDays = Math.max(1, Number(plan.billing_days || 30));
+  const requestedDays = body.duration_days === undefined ? billingDays : Number(body.duration_days);
+  const months = Math.round(requestedDays / billingDays);
+  if (!Number.isFinite(requestedDays) || months < 1 || months > 12) {
+    return fail(422, 'Pick 1, 3 or 12 months', 'invalid_duration');
+  }
+  const durationDays = months * billingDays;
+  const methodName = String(body.payment_method || '').trim().toLowerCase();
+  if (!['bkash', 'nagad', 'bank'].includes(methodName)) {
+    return fail(422, 'Pick a payment method', 'invalid_payment_method');
+  }
+  const senderNumber = String(body.sender_number || '').trim().slice(0, 80);
+  const transactionId = String(body.transaction_id || '').trim().slice(0, 120);
+  if (!senderNumber) return fail(422, 'Enter the sender number or account', 'sender_required');
+  if (!transactionId) return fail(422, 'Enter the transaction ID', 'transaction_required');
+  const amountMinor = priceMinor * months;
+  const currency = plan.currency || 'BDT';
+  const orderId = newId('ord');
+  const now = nowMs();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE subscription_orders SET status = 'cancelled', updated_at = ?
+        WHERE user_id = ? AND plan_code = ? AND status = 'pending'`
+    ).bind(now, userId, planCode),
+    env.DB.prepare(
+      `INSERT INTO subscription_orders
+        (id, user_id, plan_code, duration_days, amount_minor, currency, payment_method,
+         sender_number, transaction_id, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+    ).bind(
+      orderId, userId, planCode, durationDays, amountMinor, currency, methodName,
+      senderNumber, transactionId, now, now,
+    ),
+  ]);
+  const order = await env.DB.prepare('SELECT * FROM subscription_orders WHERE id = ?').bind(orderId).first();
+  return json({ data: { order, payment: premiumPaymentConfig(env) } }, 201);
+}
+
+async function handleFamilyRequest(request, env, path, auth) {
+  const method = request.method;
+  const userId = auth.user.id;
+
+  if (path === '/api/entitlements' && method === 'GET') {
+    return json({ data: await getUserEntitlements(env, userId) });
+  }
+  if (path === '/api/plans' && method === 'GET') return handlePlans(env, auth);
+  if (path === '/api/subscription/orders') return handleSubscriptionOrders(request, env, auth);
+
+  if (path === '/api/family' && method === 'GET') {
+    return json({ data: await familyListPayload(env, userId) });
+  }
+  if (path === '/api/family' && method === 'POST') {
+    return handleFamilyCreate(request, env, auth);
+  }
+  if (path === '/api/family/invites/accept' && method === 'POST') {
+    return handleFamilyInviteAccept(request, env, auth);
+  }
+
+  let match = path.match(/^\/api\/family\/([^/]+)\/invites$/);
+  if (match && method === 'POST') return handleFamilyInviteCreate(request, env, auth, decodeURIComponent(match[1]));
+  match = path.match(/^\/api\/family\/([^/]+)\/invites\/([^/]+)$/);
+  if (match && method === 'DELETE') {
+    return handleFamilyInviteRevoke(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+  }
+  match = path.match(/^\/api\/family\/([^/]+)\/members\/([^/]+)$/);
+  if (match && method === 'PATCH') {
+    return handleFamilyMemberPatch(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+  }
+  match = path.match(/^\/api\/family\/([^/]+)\/transactions$/);
+  if (match && method === 'POST') {
+    return handleFamilyTransactionCreate(request, env, auth, decodeURIComponent(match[1]));
+  }
+  match = path.match(/^\/api\/family\/([^/]+)\/transactions\/([^/]+)\/reassign-wallet$/);
+  if (match && method === 'POST') {
+    return handleFamilyReassignWallet(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+  }
+  match = path.match(/^\/api\/family\/([^/]+)\/transactions\/([^/]+)$/);
+  if (match && method === 'PATCH') {
+    return handleFamilyTransactionPatch(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+  }
+  if (match && method === 'DELETE') {
+    return handleFamilyTransactionDelete(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+  }
+  match = path.match(/^\/api\/family\/([^/]+)$/);
+  if (match && method === 'PATCH') {
+    const familyId = decodeURIComponent(match[1]);
+    const family = await getFamilyById(env, familyId);
+    if (!family) return fail(404, 'Family not found', 'not_found');
+    const member = await requireActiveFamilyMember(env, familyId, userId);
+    if (member.role !== 'owner' && member.role !== 'admin') {
+      return fail(403, 'Only the owner or an admin can edit the family', 'forbidden');
+    }
+    const write = await familyWriteState(env, family);
+    if (!write.writable) return familyReadonlyError();
+    const body = (await readJson(request)) || {};
+    const name = body.name === undefined ? family.name : String(body.name || '').trim();
+    if (!name || name.length > 80) return fail(422, 'Enter a family name', 'invalid_family_name');
+    const budget = body.monthly_budget_minor === undefined
+      ? Number(family.monthly_budget_minor || 0) : Number(body.monthly_budget_minor);
+    if (!Number.isSafeInteger(budget) || budget < 0) {
+      return fail(422, 'Family budget cannot be negative', 'invalid_family_budget');
+    }
+    const now = nowMs();
+    await env.DB.prepare(
+      'UPDATE families SET name = ?, monthly_budget_minor = ?, updated_at = ? WHERE id = ?'
+    ).bind(name, budget, now, familyId).run();
+    const saved = await getFamilyById(env, familyId);
+    return json({ data: { family: saved } });
+  }
+  return fail(404, 'Not found', 'not_found');
+}
+
+/* --------------------------- admin subscriptions -------------------------- */
+
+async function adminSubscriptionsList(env, queryUserId = null) {
+  const plansQuery = env.DB.prepare('SELECT * FROM subscription_plans ORDER BY is_active DESC, code ASC');
+  const subsSql = `SELECT s.*, u.name AS user_name, u.email AS user_email, p.name_en, p.name_bn,
+                          p.max_family_members, p.features_json
+                     FROM user_subscriptions s
+                     JOIN users u ON u.id = s.user_id
+                     JOIN subscription_plans p ON p.code = s.plan_code
+                    ${queryUserId ? 'WHERE s.user_id = ?' : ''}
+                    ORDER BY s.updated_at DESC LIMIT 500`;
+  const ordersSql = `SELECT o.*, u.name AS user_name, u.email AS user_email, p.name_en, p.name_bn
+                       FROM subscription_orders o
+                       JOIN users u ON u.id = o.user_id
+                       JOIN subscription_plans p ON p.code = o.plan_code
+                      ${queryUserId ? 'WHERE o.user_id = ?' : ''}
+                      ORDER BY o.created_at DESC LIMIT 300`;
+  const [plansRes, subsRes, ordersRes] = await Promise.all([
+    plansQuery.all(),
+    queryUserId ? env.DB.prepare(subsSql).bind(queryUserId).all() : env.DB.prepare(subsSql).all(),
+    queryUserId ? env.DB.prepare(ordersSql).bind(queryUserId).all() : env.DB.prepare(ordersSql).all(),
+  ]);
+  const plans = (plansRes.results || []).map((row) => ({
+    ...row,
+    features_json: parseFamilyFeatures(row.features_json),
+    is_active: Number(row.is_active || 0),
+  }));
+  const now = nowMs();
+  const subscriptions = (subsRes.results || []).map((row) => {
+    let effective = 'expired';
+    const expires = row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at);
+    const grace = row.grace_until === null || row.grace_until === undefined
+      ? (expires ? expires + FAMILY_GRACE_MS : null) : Number(row.grace_until);
+    if (row.status !== 'cancelled') {
+      if (expires === null || now <= expires) effective = 'active';
+      else if (grace && now <= grace) effective = 'grace';
+    }
+    return { ...row, features_json: parseFamilyFeatures(row.features_json), effective_status: effective };
+  });
+  return { plans, subscriptions, orders: ordersRes.results || [] };
+}
+
+async function applySubscriptionGrant(env, { userId, planCode, durationDays, paymentRef = null, adminId = null }) {
+  const now = nowMs();
+  const existing = await env.DB.prepare(
+    `SELECT * FROM user_subscriptions
+      WHERE user_id = ? AND plan_code = ? AND status IN ('active', 'grace')
+      ORDER BY updated_at DESC LIMIT 1`
+  ).bind(userId, planCode).first();
+  let subscriptionId;
+  if (existing) {
+    subscriptionId = existing.id;
+    let expiresAt = null;
+    if (existing.expires_at !== null && existing.expires_at !== undefined && durationDays > 0) {
+      const base = Math.max(Number(existing.expires_at), now);
+      expiresAt = base + Math.round(durationDays * 86400000);
+    }
+    const graceUntil = expiresAt ? expiresAt + FAMILY_GRACE_MS : null;
+    await env.DB.prepare(
+      `UPDATE user_subscriptions
+          SET status = 'active', expires_at = ?, grace_until = ?, payment_ref = COALESCE(?, payment_ref), updated_at = ?
+        WHERE id = ?`
+    ).bind(expiresAt, graceUntil, paymentRef, now, existing.id).run();
+  } else {
+    subscriptionId = newId('sub');
+    let expiresAt = null;
+    if (durationDays > 0) expiresAt = now + Math.round(durationDays * 86400000);
+    const graceUntil = expiresAt ? expiresAt + FAMILY_GRACE_MS : null;
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE user_subscriptions SET status = 'cancelled', updated_at = ?
+          WHERE user_id = ? AND status IN ('active', 'grace')`
+      ).bind(now, userId),
+      env.DB.prepare(
+        `INSERT INTO user_subscriptions
+          (id, user_id, plan_code, status, started_at, expires_at, grace_until, payment_ref, granted_by_admin_id, created_at, updated_at)
+         VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        subscriptionId, userId, planCode, now, expiresAt, graceUntil,
+        paymentRef, adminId, now, now,
+      ),
+    ]);
+  }
+  const entitlements = await getUserEntitlements(env, userId, now);
+  const subscription = await env.DB.prepare('SELECT * FROM user_subscriptions WHERE id = ?').bind(subscriptionId).first();
+  return { subscription, entitlements };
+}
+
+async function adminSubscriptionOrderReview(request, env, auth, orderId) {
+  const body = (await readJson(request)) || {};
+  const action = String(body.action || '').trim().toLowerCase();
+  if (!['approve', 'reject'].includes(action)) return fail(422, 'Pick approve or reject', 'invalid_action');
+  const order = await env.DB.prepare('SELECT * FROM subscription_orders WHERE id = ?').bind(orderId).first();
+  if (!order) return fail(404, 'Order not found', 'not_found');
+  if (order.status !== 'pending') return fail(409, 'Order was already reviewed', 'order_reviewed');
+  const now = nowMs();
+  const note = body.admin_note ? String(body.admin_note).trim().slice(0, 300) : null;
+  let entitlements = null;
+  if (action === 'approve') {
+    const plan = await env.DB.prepare('SELECT * FROM subscription_plans WHERE code = ?').bind(order.plan_code).first();
+    if (!plan) return fail(422, 'Unknown subscription plan', 'invalid_plan');
+    const granted = await applySubscriptionGrant(env, {
+      userId: order.user_id, planCode: order.plan_code, durationDays: Number(order.duration_days || 0),
+      paymentRef: order.transaction_id ? `order:${order.id}:${order.transaction_id}`.slice(0, 120) : order.id,
+      adminId: auth.user.id,
+    });
+    entitlements = granted.entitlements;
+  }
+  await env.DB.prepare(
+    `UPDATE subscription_orders
+        SET status = ?, admin_note = ?, reviewed_by_admin_id = ?, reviewed_at = ?, updated_at = ?
+      WHERE id = ?`
+  ).bind(action === 'approve' ? 'approved' : 'rejected', note, auth.user.id, now, now, orderId).run();
+  const saved = await env.DB.prepare('SELECT * FROM subscription_orders WHERE id = ?').bind(orderId).first();
+  return json({ data: { order: saved, entitlements } });
+}
+
+async function adminGrantSubscription(request, env, auth) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, 'Invalid JSON body', 'invalid_json');
+  }
+  const userId = String(body?.user_id || '');
+  const planCode = String(body?.plan_code || '').trim();
+  if (!userId) return fail(422, 'Pick a user', 'user_required');
+  if (!planCode) return fail(422, 'Pick a plan', 'plan_required');
+  const target = await env.DB.prepare('SELECT id, name, email FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(userId).first();
+  if (!target) return fail(404, 'User not found', 'not_found');
+  const plan = await env.DB.prepare('SELECT * FROM subscription_plans WHERE code = ?').bind(planCode).first();
+  if (!plan) return fail(422, 'Unknown subscription plan', 'invalid_plan');
+  const now = nowMs();
+
+  if (planCode === 'free' || body?.revoke === true) {
+    await env.DB.prepare(
+      `UPDATE user_subscriptions SET status = 'cancelled', updated_at = ?
+        WHERE user_id = ? AND status IN ('active', 'grace')`
+    ).bind(now, userId).run();
+    return json({ data: { revoked: true, user_id: userId, entitlements: await getUserEntitlements(env, userId, now) } });
+  }
+
+  const durationDays = body?.duration_days === undefined ? 30 : Number(body.duration_days);
+  if (!Number.isFinite(durationDays) || durationDays < 0) {
+    return fail(422, 'Duration must be zero or more days', 'invalid_duration');
+  }
+  const paymentRef = body?.payment_ref ? String(body.payment_ref).slice(0, 120) : null;
+  const { subscription, entitlements } = await applySubscriptionGrant(env, {
+    userId, planCode, durationDays, paymentRef, adminId: auth.user.id,
+  });
+  return json({ data: { subscription, entitlements, user_id: userId } });
+}
+
 /* --------------------------------- sync ---------------------------------- */
 
 /** Rows per page when a device pulls its changes. */
@@ -1245,6 +2590,17 @@ async function handleSyncGet(env, url, userId) {
     deletedTable = last.table_name;
     deletedId = last.row_id;
   }
+  const familySince = Number(url.searchParams.get('family_since')) || 0;
+  const familyIdCursor = url.searchParams.get('family_id') || '';
+  const family = await familySyncDelta(env, userId, familySince, familyIdCursor);
+  payload.family_ids = family.family_ids || [];
+  payload.families = family.families;
+  payload.family_members = family.family_members;
+  payload.family_transactions = family.family_transactions;
+  payload.family_has_more = family.has_more;
+  payload.next_family_since = family.next_family_since;
+  payload.next_family_id = family.next_family_id;
+  payload.server_family_time = family.server_family_time;
   payload.server_time = serverTime;
   return json({ data: payload });
 }
@@ -1276,6 +2632,11 @@ async function handleSyncPost(request, env, userId) {
       const table = String(change.table || '').replace(/-/g, '_');
       if (!TABLES[table]) throw Object.assign(new Error(`Unknown table "${table}"`), { status: 404 });
       const data = { ...(change.data || {}) };
+      // Family entries are created and changed only through the family ledger.
+      if (table === 'transactions'
+        && (data.family_id || data.family_tx_id || data.family_kind || String(data.external_ref || '').startsWith('fam_'))) {
+        throw Object.assign(new Error('Family entries change through the family ledger'), { status: 403, code: 'family_managed' });
+      }
       // The owner is never taken from the request body.
       data.user_id = userId;
       const now = nowMs();
@@ -1286,6 +2647,9 @@ async function handleSyncPost(request, env, userId) {
         if (existing && existing.user_id !== userId) {
           throw Object.assign(new Error('That record belongs to another account'), { status: 409 });
         }
+        if (table === 'transactions' && existing?.family_tx_id) {
+          throw Object.assign(new Error('Family entries change through the family ledger'), { status: 403, code: 'family_managed' });
+        }
         if (!existing) throw Object.assign(new Error('Record not found'), { status: 404 });
         await deleteRowPermanently(env, table, existing, userId, now);
         applied.push({ table, op: 'delete', id });
@@ -1293,6 +2657,9 @@ async function handleSyncPost(request, env, userId) {
         const previous = data.id
           ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(data.id).first()
           : null;
+        if (table === 'transactions' && previous?.family_tx_id) {
+          throw Object.assign(new Error('Family entries change through the family ledger'), { status: 403, code: 'family_managed' });
+        }
         if (previous && isGlobalDefaultCategory(table, previous)) {
           // A built-in category stays the same for every account; keep this
           // account's edit in its override row so it syncs to all devices.
@@ -1334,6 +2701,17 @@ function handleSync(request, env, url, auth) {
 
 /* --------------------------------- files --------------------------------- */
 
+async function canAccessFamilyReceipt(env, familyId, userId) {
+  if (!familyId) return false;
+  const row = await env.DB.prepare(
+    `SELECT fm.id FROM family_members fm
+       JOIN families f ON f.id = fm.family_id
+      WHERE fm.family_id = ? AND fm.user_id = ? AND fm.status = 'active'
+        AND fm.deleted_at IS NULL AND f.deleted_at IS NULL`
+  ).bind(familyId, userId).first();
+  return Boolean(row);
+}
+
 async function handleFiles(request, env, path, auth) {
   const bucket = env.BUCKET || env.FILES;
   if (!bucket) return fail(503, 'R2 bucket is not configured. Bind it as BUCKET.', 'no_storage');
@@ -1341,6 +2719,11 @@ async function handleFiles(request, env, path, auth) {
   const isAdmin = auth.user.role === 'admin';
 
   if (path === '/api/files/upload' && request.method === 'POST') {
+    const uploadUrl = new URL(request.url);
+    const familyId = uploadUrl.searchParams.get('family_id') || '';
+    if (familyId && !(await canAccessFamilyReceipt(env, familyId, userId)) && !isAdmin) {
+      return fail(403, 'You cannot upload a receipt for this family', 'forbidden');
+    }
     const contentType = request.headers.get('content-type') || '';
     let bytes;
     let name = 'attachment';
@@ -1354,7 +2737,7 @@ async function handleFiles(request, env, path, auth) {
     } else {
       bytes = await request.arrayBuffer();
       if (bytes.byteLength > MAX_FILE_BYTES) return fail(413, 'File is larger than 10 MB', 'too_large');
-      name = new URL(request.url).searchParams.get('name') || name;
+      name = uploadUrl.searchParams.get('name') || name;
     }
     if (!bytes.byteLength) return fail(422, 'Empty upload', 'invalid_upload');
 
@@ -1373,7 +2756,8 @@ async function handleFiles(request, env, path, auth) {
 
     const safeName = name.replace(/[^\w.\-]/g, '_').replace(/\.[^.]*$/, '').slice(0, 60) || 'attachment';
     const storedName = `${safeName}.${FILE_EXTENSION[sniffed]}`;
-    const key = `receipts/${userId}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${storedName}`;
+    const prefix = familyId ? `receipts/family/${familyId}/` : `receipts/${userId}/`;
+    const key = `${prefix}${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${storedName}`;
     await bucket.put(key, bytes, {
       httpMetadata: { contentType: sniffed },
     });
@@ -1383,10 +2767,15 @@ async function handleFiles(request, env, path, auth) {
   if (path.startsWith('/api/files/') && request.method === 'GET') {
     const key = decodeURIComponent(path.slice('/api/files/'.length));
     if (!key) return fail(400, 'Missing file key', 'bad_request');
-    if (!key.startsWith(`receipts/${userId}/`) && !isAdmin) {
+    if (!key.startsWith('receipts/')) return fail(403, 'Only receipt files can be read', 'forbidden');
+    let allowed = key.startsWith(`receipts/${userId}/`) || isAdmin;
+    if (!allowed) {
+      const familyMatch = key.match(/^receipts\/family\/([^/]+)\//);
+      if (familyMatch) allowed = await canAccessFamilyReceipt(env, familyMatch[1], userId);
+    }
+    if (!allowed) {
       return fail(403, 'You cannot open this file', 'forbidden');
     }
-    if (!key.startsWith('receipts/')) return fail(403, 'Only receipt files can be read', 'forbidden');
     const object = await bucket.get(key);
     if (!object) return fail(404, 'File not found', 'not_found');
 
@@ -1414,7 +2803,12 @@ async function handleFiles(request, env, path, auth) {
     if (!key.startsWith('receipts/')) {
       return fail(403, 'Only receipt files can be deleted', 'forbidden');
     }
-    if (!key.startsWith(`receipts/${userId}/`) && !isAdmin) {
+    let allowed = key.startsWith(`receipts/${userId}/`) || isAdmin;
+    if (!allowed) {
+      const familyMatch = key.match(/^receipts\/family\/([^/]+)\//);
+      if (familyMatch) allowed = await canAccessFamilyReceipt(env, familyMatch[1], userId);
+    }
+    if (!allowed) {
       return fail(403, 'You cannot delete this file', 'forbidden');
     }
     await bucket.delete(key);
@@ -1650,7 +3044,8 @@ const USER_ROW_TABLES = [
   'goal_details', 'goals',
   'budget_details', 'budgets',
   'transfers', 'transactions', 'recurring_transactions',
-  'wallets', 'categories', 'settings', 'push_subscriptions', 'push_devices', 'notification_log',
+  'wallets', 'categories', 'settings', 'user_subscriptions',
+  'push_subscriptions', 'push_devices', 'notification_log',
 ];
 
 async function activeAdminCount(env, exceptId) {
@@ -1759,6 +3154,29 @@ async function purgeUser(env, target) {
   statements.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id));
   statements.push(env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email));
   statements.push(env.DB.prepare('DELETE FROM users WHERE id = ?').bind(target.id));
+
+  // Family rows hold references to the account. Remove family data before the
+  // user row so foreign keys stay valid and no orphaned family remains.
+  const familyStatements = [];
+  const { results: ownedFamilies = [] } = await env.DB.prepare(
+    'SELECT id FROM families WHERE owner_user_id = ?'
+  ).bind(target.id).all();
+  for (const family of ownedFamilies) {
+    familyStatements.push(
+      env.DB.prepare('DELETE FROM family_transactions WHERE family_id = ?').bind(family.id),
+      env.DB.prepare('DELETE FROM family_invites WHERE family_id = ?').bind(family.id),
+      env.DB.prepare('DELETE FROM family_members WHERE family_id = ?').bind(family.id),
+      env.DB.prepare('DELETE FROM families WHERE id = ?').bind(family.id),
+    );
+  }
+  familyStatements.push(
+    env.DB.prepare('DELETE FROM family_transactions WHERE actor_user_id = ? OR counterparty_user_id = ? OR created_by_user_id = ?')
+      .bind(target.id, target.id, target.id),
+    env.DB.prepare('DELETE FROM family_members WHERE user_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM family_invites WHERE invited_by_user_id = ? OR accepted_by_user_id = ? OR lower(target_email) = ?')
+      .bind(target.id, target.id, email),
+  );
+  if (familyStatements.length) await env.DB.batch(familyStatements);
 
   const results = await env.DB.batch(statements);
   const removed = {};
@@ -1988,6 +3406,21 @@ async function handleAdmin(request, env, path, auth) {
   if (path === '/api/admin/notifications' && method === 'POST') return adminNotificationTimesSave(request, env);
   if (path === '/api/admin/notifications/test' && method === 'POST') return adminNotificationTest(env);
   if (path === '/api/admin/users' && method === 'GET') return adminUsers(env);
+  if (path === '/api/admin/subscriptions' && method === 'GET') {
+    const queryUrl = new URL(request.url);
+    const queryUserId = queryUrl.searchParams.get('user_id') || null;
+    return json({ data: await adminSubscriptionsList(env, queryUserId) });
+  }
+  if (path === '/api/admin/subscriptions' && method === 'POST') return adminGrantSubscription(request, env, auth);
+  if (path === '/api/admin/subscription-orders' && method === 'GET') {
+    const queryUrl = new URL(request.url);
+    const queryUserId = queryUrl.searchParams.get('user_id') || null;
+    return json({ data: { orders: (await adminSubscriptionsList(env, queryUserId)).orders } });
+  }
+  const orderMatch = path.match(/^\/api\/admin\/subscription-orders\/([^/]+)$/);
+  if (orderMatch && method === 'POST') {
+    return adminSubscriptionOrderReview(request, env, auth, decodeURIComponent(orderMatch[1]));
+  }
   if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);
   if (path === '/api/admin/mail/test' && method === 'POST') return adminMailTest(request, env, auth);
@@ -2075,6 +3508,11 @@ async function handle(request, env, ctx) {
     const handled = await handleNotificationRoutes(request, env, path, auth);
     if (handled) return handled;
     return fail(404, 'Not found', 'not_found');
+  }
+
+  if (path === '/api/entitlements' || path === '/api/plans' || path.startsWith('/api/family/') || path === '/api/family'
+    || path === '/api/subscription/orders') {
+    return handleFamilyRequest(request, env, path, auth);
   }
 
   if (path === '/api/sync') return handleSync(request, env, url, auth);

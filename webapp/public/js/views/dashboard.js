@@ -12,7 +12,10 @@ import {
   currentMonth, shiftMonth, openSheet, closeSheet, toast, setBusy, parseAmountToMinor,
   currencyInfo, walletCurrency,
 } from '../ui.js';
-import { getAll, putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import {
+  getAll, putRow, softDeleteRow, getSettings, getFamilyState, getActiveUserId,
+} from '../db-offline.js';
+import { activeFamilies, familySummary, isFamilyWritable } from '../family-store.js';
 import { processAutomations } from '../automation.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail, openTransferDetail } from './entry-sheet.js';
@@ -172,6 +175,22 @@ export async function render(root, { keepMetro = false } = {}) {
     stopMetroScan();
   }
   const data = await loadAll();
+  const famState = await getFamilyState();
+  const currentUserId = getActiveUserId();
+  const familyList = activeFamilies({
+    families: famState.families, members: famState.members, transactions: famState.transactions,
+  }).filter((family) => famState.members.some((member) => (
+    member.family_id === family.id && member.user_id === currentUserId && member.status === 'active'
+  )));
+  const activeFamily = familyList[0] || null;
+  const familyMonthKey = `${month.year}-${String(month.month).padStart(2, '0')}`;
+  const familySum = activeFamily ? familySummary({
+    families: famState.families, members: famState.members, transactions: famState.transactions, categories: data.categories,
+  }, activeFamily.id, familyMonthKey) : null;
+  const familyPending = famState.queue.filter((item) => (
+    !activeFamily || (item.action || item)?.family_id === activeFamily.id
+  )).length;
+  const familyWritable = activeFamily ? isFamilyWritable(activeFamily, famState.entitlements) : false;
   const { start, end } = monthBounds(month.year, month.month);
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
@@ -279,6 +298,32 @@ export async function render(root, { keepMetro = false } = {}) {
         </span>
       </a>
 
+      ${activeFamily ? `
+        <section class="card family-strip" aria-label="${escapeHtml(t('family.title'))}">
+          <a class="family-strip-main pressable" href="/family" data-route="/family">
+            <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
+            <span class="strip-main">
+              <span class="strip-title">${escapeHtml(activeFamily.name)}${familyPending ? ` <span class="family-badge">${t('family.pendingBadge')} ${localizeDigits(familyPending)}</span>` : ''}</span>
+              <span class="strip-sub">${escapeHtml(t('family.dashboardSub', {
+                spent: fmtMoneyShort(familySum?.expenseMinor || 0, activeFamily.currency),
+                month: fmtMonth(month.year, month.month),
+              }))}</span>
+            </span>
+          </a>
+          <div class="family-strip-actions">
+            ${familyWritable ? `<button class="btn sm primary" type="button" data-family-quick-transfer>${icon('walletArrow', 15)} ${t('family.transfer')}</button>` : ''}
+            <a class="btn sm" href="/family" data-route="/family">${t('family.open')}</a>
+          </div>
+        </section>` : `
+        <a class="budget-strip card pressable family-strip-empty" href="/family" data-route="/family" aria-label="${escapeHtml(t('family.open'))}">
+          <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
+          <span class="strip-main">
+            <span class="strip-title">${t('family.title')}</span>
+            <span class="strip-sub">${t('family.dashboardJoinSub')}</span>
+          </span>
+          <span class="strip-end">${t('family.open')} ${icon('chevronRight', 16)}</span>
+        </a>`}
+
       <div class="tour-goals" data-tour="goals-section">
         <div class="section-head">
           <h2 class="section-title">${t('dashboard.myGoals')}</h2>
@@ -348,10 +393,10 @@ export async function render(root, { keepMetro = false } = {}) {
   staggerIn(root.querySelector('.col-main'), ':scope > *');
   animateMoneyIn(root, (value) => fmtMoney(value));
   animateBars(root);
-  wire(root, data);
+  wire(root, data, activeFamily);
 }
 
-function wire(root, data) {
+function wire(root, data, activeFamily = null) {
   root.querySelectorAll('[data-month]').forEach((button) => {
     button.addEventListener('click', () => {
       month = shiftMonth(month, Number(button.dataset.month));
@@ -449,6 +494,11 @@ function wire(root, data) {
 
   root.querySelectorAll('[data-add]').forEach((button) => {
     button.addEventListener('click', () => openEntrySheet({ type: button.dataset.add }));
+  });
+  root.querySelectorAll('[data-family-quick-transfer]').forEach((button) => {
+    button.addEventListener('click', () => openEntrySheet({
+      type: 'transfer', defaults: { family_id: activeFamily?.id, familyMode: 'family-transfer' },
+    }));
   });
   root.querySelectorAll('[data-add-goal]').forEach((button) => {
     button.addEventListener('click', () => openGoalSheet({ root }));

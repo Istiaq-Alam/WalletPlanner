@@ -72,6 +72,12 @@ async function cleanupOrphanReceipts(env, now) {
     "SELECT receipt_key FROM transactions WHERE receipt_key IS NOT NULL AND receipt_key != ''"
   ).all();
   const used = new Set((results || []).map((row) => row.receipt_key).filter(Boolean));
+  try {
+    const familyReceipts = await env.DB.prepare(
+      "SELECT receipt_key FROM family_transactions WHERE receipt_key IS NOT NULL AND receipt_key != ''"
+    ).all();
+    for (const row of familyReceipts.results || []) used.add(row.receipt_key);
+  } catch { /* older schemas may not have family_transactions */ }
   const stale = [];
   let cursor;
   for (;;) {
@@ -205,6 +211,15 @@ async function cleanupDanglingLinks(env, now) {
       ).bind(now).run();
       links.recurrence_templates = Number(result?.meta?.changes || 0);
     } catch { /* older schemas may not have recurrence_template_id */ }
+    try {
+      const result = await env.DB.prepare(
+        `UPDATE family_members SET default_wallet_id = NULL, updated_at = ?
+         WHERE default_wallet_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM wallets w WHERE w.id = family_members.default_wallet_id AND w.deleted_at IS NULL AND w.user_id = family_members.user_id
+         )`
+      ).bind(now).run();
+      links.family_members = Number(result?.meta?.changes || 0);
+    } catch { /* older schemas may not have family_members */ }
   }
   return links;
 }

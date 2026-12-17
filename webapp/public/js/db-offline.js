@@ -24,9 +24,10 @@ export const TABLES = [
   'settings',
 ];
 
+export const FAMILY_TABLES = ['families', 'family_members', 'family_transactions'];
 const DB_PREFIX = 'wallet_planner_u_';
-const DB_VERSION = 4;
-const STORES = [...TABLES, 'outbox', 'meta', 'files'];
+const DB_VERSION = 5;
+const STORES = [...TABLES, ...FAMILY_TABLES, 'family_queue', 'outbox', 'meta', 'files'];
 const ACTIVE_KEY = 'wp_active_user_id';
 const ACCOUNTS_KEY = 'wp_accounts';
 
@@ -46,6 +47,8 @@ export const DEFAULT_CATEGORIES = [
   ['cat_shopping', 'Shopping', 'expense', 'bag', '#b35c44'],
   ['cat_savings', 'Savings', 'expense', 'piggy', '#0f6f5c'],
   ['cat_mrt_recharge', 'MRT Recharge', 'expense', 'train', '#0f766e'],
+  ['cat_family_transfer_out', 'Family Transfer Sent', 'expense', 'walletArrow', '#0f766e'],
+  ['cat_family_transfer_in', 'Family Transfer Received', 'income', 'walletArrow', '#078a6e'],
 ];
 
 /** Wallet template. The real row id is `wal_<user_id>_cash`. */
@@ -125,14 +128,20 @@ function openDb() {
       const db = request.result;
       for (const store of STORES) {
         if (!db.objectStoreNames.contains(store)) {
-          const keyPath = store === 'outbox' ? 'seq' : store === 'meta' ? 'key' : 'id';
-          db.createObjectStore(store, { keyPath, autoIncrement: store === 'outbox' });
+          const auto = store === 'outbox' || store === 'family_queue';
+          const keyPath = auto ? 'seq' : store === 'meta' ? 'key' : 'id';
+          db.createObjectStore(store, { keyPath, autoIncrement: auto });
         }
       }
       const transaction = request.transaction;
       const txStore = transaction.objectStore('transactions');
       if (!txStore.indexNames.contains('by_time')) txStore.createIndex('by_time', 'transaction_at');
       if (!txStore.indexNames.contains('by_category')) txStore.createIndex('by_category', 'category_id');
+      const memberStore = transaction.objectStore('family_members');
+      if (!memberStore.indexNames.contains('by_family')) memberStore.createIndex('by_family', 'family_id');
+      const familyTxStore = transaction.objectStore('family_transactions');
+      if (!familyTxStore.indexNames.contains('by_family_time')) familyTxStore.createIndex('by_family_time', ['family_id', 'transaction_at']);
+      if (!familyTxStore.indexNames.contains('by_family')) familyTxStore.createIndex('by_family', 'family_id');
       // Drop old local soft-deleted tombstones so backups and the new snapshot
       // push cannot upload dead rows again.
       if (request.oldVersion > 0 && request.oldVersion < 4) {
@@ -223,6 +232,10 @@ export async function removeLocalRow(table, id) {
 }
 
 export async function mergeServerRow(table, row) {
+  if (row && row.deleted_at) {
+    await removeLocalRow(table, row.id);
+    return true;
+  }
   const pending = await pendingIds(table);
   if (pending.has(row.id)) return false;
   let next = row;
@@ -290,7 +303,12 @@ export async function removeOutbox(seqs) {
 
 export async function outboxCount() {
   const db = await openDb();
-  return req(db.transaction('outbox', 'readonly').objectStore('outbox').count());
+  const normal = await req(db.transaction('outbox', 'readonly').objectStore('outbox').count());
+  let family = 0;
+  if (db.objectStoreNames.contains('family_queue')) {
+    family = await req(db.transaction('family_queue', 'readonly').objectStore('family_queue').count());
+  }
+  return normal + family;
 }
 
 export async function getMeta(key, fallback = null) {
@@ -303,6 +321,130 @@ export async function getMeta(key, fallback = null) {
 
 export async function setMeta(key, value) {
   await tx('meta', 'readwrite', (store) => store.put({ key, value }));
+}
+
+/* ---------------- WalletFamily offline cache and queue ---------------- */
+
+export async function getFamilyQueue() {
+  const items = await getAll('family_queue');
+  return items.sort((a, b) => a.seq - b.seq);
+}
+
+export async function familyQueueCount() {
+  const db = await openDb();
+  return req(db.transaction('family_queue', 'readonly').objectStore('family_queue').count());
+}
+
+export async function queueFamilyAction(input) {
+  const db = await openDb();
+  const raw = input || {};
+  const { local_rows = raw.local_rows || [], ...rest } = raw;
+  const entry = rest.action
+    ? { action: rest.action, local_rows: rest.local_rows || local_rows }
+    : { action: rest, local_rows };
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('family_queue', 'readwrite');
+    const request = transaction.objectStore('family_queue').add({ ...entry, created_at: Date.now() });
+    let seq = null;
+    request.onsuccess = () => { seq = request.result; };
+    transaction.oncomplete = () => resolve(seq);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export async function updateFamilyQueueItem(seq, patch) {
+  const db = await openDb();
+  const existing = await req(db.transaction('family_queue', 'readonly').objectStore('family_queue').get(seq));
+  if (!existing) return null;
+  const next = { ...existing, ...patch };
+  await tx('family_queue', 'readwrite', (store) => store.put(next));
+  return next;
+}
+
+export async function removeFamilyQueueItems(seqs) {
+  if (!seqs.length) return;
+  await tx('family_queue', 'readwrite', (store) => {
+    for (const seq of seqs) store.delete(seq);
+  });
+}
+
+export async function getFamilyState() {
+  const [families, members, transactions, queue, entitlements, cursor] = await Promise.all([
+    getAll('families'),
+    getAll('family_members'),
+    getAll('family_transactions'),
+    getFamilyQueue(),
+    getMeta('entitlements', null),
+    getMeta('family_sync_cursor', null),
+  ]);
+  const liveRows = (rows) => (rows || []).filter((row) => !row.deleted_at);
+  return {
+    families: liveRows(families),
+    members: liveRows(members),
+    transactions: liveRows(transactions),
+    queue,
+    entitlements,
+    cursor,
+  };
+}
+
+/** Merge family deltas from /api/sync into the local cache. */
+export async function applyFamilySyncBatch(batch) {
+  if (!batch || typeof batch !== 'object') return 0;
+  const db = await openDb();
+  let applied = 0;
+  const writeStore = (storeName, rows, removeDeleted = true) => new Promise((resolve, reject) => {
+    if (!Array.isArray(rows) || (!rows.length && !removeDeleted)) { resolve(); return; }
+    const transaction = db.transaction(storeName, 'readwrite');
+    const store = transaction.objectStore(storeName);
+    for (const row of rows) {
+      if (!row || !row.id) continue;
+      if (removeDeleted && row.deleted_at) {
+        store.delete(row.id);
+      } else {
+        store.put(row);
+      }
+      applied += 1;
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+  await writeStore('families', batch.families || []);
+  await writeStore('family_members', batch.family_members || []);
+  await writeStore('family_transactions', batch.family_transactions || []);
+  return applied;
+}
+
+/** Drop cached family data for families the user no longer belongs to. */
+export async function pruneFamilyCache(activeFamilyIds) {
+  if (!Array.isArray(activeFamilyIds)) return;
+  const keep = new Set(activeFamilyIds);
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(['families', 'family_members', 'family_transactions'], 'readwrite');
+    const families = transaction.objectStore('families');
+    const members = transaction.objectStore('family_members');
+    const txs = transaction.objectStore('family_transactions');
+    const famReq = families.getAll();
+    famReq.onsuccess = () => {
+      for (const row of famReq.result || []) {
+        if (!keep.has(row.id)) families.delete(row.id);
+      }
+    };
+    for (const [store, key] of [[members, 'family_id'], [txs, 'family_id']]) {
+      const listReq = store.getAll();
+      listReq.onsuccess = () => {
+        for (const row of listReq.result || []) {
+          if (!keep.has(row[key])) store.delete(row.id);
+        }
+      };
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
 }
 
 /** Receipt blobs that still need an R2 upload. */

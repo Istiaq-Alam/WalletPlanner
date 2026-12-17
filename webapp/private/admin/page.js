@@ -776,12 +776,17 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     }
 
     async function renderOverview() {
-      const [overview, users, mail] = await Promise.all([
+      const [overview, users, mail, subs] = await Promise.all([
         api('/api/admin/overview'),
         api('/api/admin/users'),
         api('/api/admin/mail').catch(() => null),
+        api('/api/admin/subscriptions').catch(() => ({ plans: [], subscriptions: [], orders: [] })),
       ]);
       paintMailTag(mail);
+      const plans = subs.plans || [];
+      const subscriptions = subs.subscriptions || [];
+      const orders = subs.orders || [];
+      const pendingOrders = orders.filter((order) => order.status === 'pending');
 
       setHtml(\`
         <div class="admin-head">
@@ -832,16 +837,83 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
           \${statCard({ label: 'Income logged', value: money(overview.income_minor) })}
           \${statCard({ label: 'Spending logged', value: money(overview.expense_minor) })}
         </div>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Plans & pricing</h2><span class="count">\${plans.length} plans</span></div>
+          <div class="panel-body">
+            \${plans.length ? plans.map((plan) => \`
+              <div class="list-row">
+                <span class="grow">
+                  <div>\${escapeHtml(plan.name_en)} <span class="pill \${Number(plan.is_active) ? 'pill-on' : 'pill-off'}">\${Number(plan.is_active) ? 'active' : 'inactive'}</span></div>
+                  <div class="muted">\${escapeHtml(plan.code)} · \${Number(plan.price_minor) ? escapeHtml(money(plan.price_minor, plan.currency || 'BDT')) + ' / ' + Number(plan.billing_days || 30) + ' days' : 'free'} · up to \${Number(plan.max_family_members || 0)} members</div>
+                </span>
+              </div>\`).join('') : '<div class="empty-state">No plans.</div>'}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Subscription orders</h2><span class="count">\${pendingOrders.length} pending · \${orders.length} total</span></div>
+          <div class="panel-body">
+            \${orders.length ? orders.slice(0, 30).map((order) => \`
+              <div class="list-row">
+                <span class="grow">
+                  <div>\${escapeHtml(order.user_email || order.user_name || order.user_id)} · \${escapeHtml(order.name_en || order.plan_code)} · \${Number(order.duration_days)} days</div>
+                  <div class="muted">\${escapeHtml(order.payment_method)} · \${escapeHtml(money(order.amount_minor, order.currency || 'BDT'))} · sender \${escapeHtml(order.sender_number || '')} · trx \${escapeHtml(order.transaction_id || '')} · \${escapeHtml(when(order.created_at))}</div>
+                </span>
+                <span class="pill \${order.status === 'approved' ? 'pill-on' : order.status === 'rejected' ? 'pill-off' : 'pill-user'}">\${escapeHtml(order.status)}</span>
+                \${order.status === 'pending' ? \`<button class="btn sm primary" type="button" data-order-action="approve" data-order-id="\${escapeHtml(order.id)}">Approve</button><button class="btn sm" type="button" data-order-action="reject" data-order-id="\${escapeHtml(order.id)}">Reject</button>\` : ''}
+              </div>\`).join('') : '<div class="empty-state">No subscription orders yet.</div>'}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Active subscriptions</h2><span class="count">\${subscriptions.length} records</span></div>
+          <div class="panel-body">
+            \${subscriptions.length ? subscriptions.slice(0, 30).map((sub) => \`
+              <div class="list-row">
+                <span class="grow">
+                  <div>\${escapeHtml(sub.user_email || sub.user_name || sub.user_id)} · \${escapeHtml(sub.name_en || sub.plan_code)}</div>
+                  <div class="muted">\${escapeHtml(sub.effective_status)} · \${sub.expires_at ? 'expires ' + escapeHtml(when(sub.expires_at)) : 'never expires'}\${sub.payment_ref ? ' · ref ' + escapeHtml(sub.payment_ref) : ''}</div>
+                </span>
+                <span class="pill \${sub.effective_status === 'active' ? 'pill-on' : sub.effective_status === 'grace' ? 'pill-user' : 'pill-off'}">\${escapeHtml(sub.effective_status)}</span>
+              </div>\`).join('') : '<div class="empty-state">No subscriptions yet.</div>'}
+          </div>
+        </section>
       \`);
 
+      document.querySelectorAll('[data-order-action]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await api(\`/api/admin/subscription-orders/\${encodeURIComponent(button.dataset.orderId)}\`, {
+              method: 'POST',
+              body: JSON.stringify({ action: button.dataset.orderAction }),
+            });
+            toast(button.dataset.orderAction === 'approve' ? 'Order approved. Plan activated.' : 'Order rejected.');
+            renderOverview();
+          } catch (error) {
+            toast(error.message);
+            button.disabled = false;
+          }
+        });
+      });
     }
 
     async function renderUser(id) {
-      const data = await api(\`/api/admin/users/\${encodeURIComponent(id)}/ledger\`);
+      const [data, subs] = await Promise.all([
+        api(\`/api/admin/users/\${encodeURIComponent(id)}/ledger\`),
+        api(\`/api/admin/subscriptions?user_id=\${encodeURIComponent(id)}\`).catch(() => ({ plans: [], subscriptions: [], orders: [] })),
+      ]);
       const user = data.user;
       const summary = data.summary;
       const currency = user.currency || 'BDT';
       const recent = data.transactions.slice(0, 40);
+      const plans = subs.plans || [];
+      const grantPlans = plans.filter((plan) => plan.code !== 'free');
+      if (!grantPlans.length) grantPlans.push({ code: 'family', name_en: 'WalletFamily' });
+      const userSubs = subs.subscriptions || [];
+      const userOrders = subs.orders || [];
+      const activeSub = userSubs.find((sub) => sub.effective_status === 'active' || sub.effective_status === 'grace') || userSubs[0] || null;
 
       setHtml(\`
         <a class="back-link" href="/admin">← All users</a>
@@ -875,6 +947,43 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
               </button>
             </div>
             \${user.email_verified ? '' : '<p class="verify-note">The verify mail can land in spam. Ask the user to check the spam folder.</p>'}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Plan & subscription</h2><span class="count">\${activeSub ? escapeHtml(activeSub.effective_status) : 'free'}</span></div>
+          <div class="panel-body" style="display:grid;gap:10px;padding:14px 18px">
+            <div class="muted" style="font-size:12px">
+              \${activeSub
+                ? escapeHtml(activeSub.name_en || activeSub.plan_code) + ' · ' + (activeSub.expires_at ? 'expires ' + escapeHtml(when(activeSub.expires_at)) : 'never expires') + (activeSub.effective_status === 'grace' && activeSub.grace_until ? ' · grace until ' + escapeHtml(when(activeSub.grace_until)) : '')
+                : 'Free plan'}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+              <label class="field" style="min-width:150px"><span class="label">Plan</span>
+                <select class="input" id="sub-plan">
+                  \${grantPlans.map((plan) => \`<option value="\${escapeHtml(plan.code)}" \${activeSub?.plan_code === plan.code ? 'selected' : ''}>\${escapeHtml(plan.name_en)}\${Number(plan.price_minor) ? ' · ' + escapeHtml(money(plan.price_minor, plan.currency || 'BDT')) : ''}</option>\`).join('')}
+                </select>
+              </label>
+              <label class="field" style="min-width:120px"><span class="label">Duration</span>
+                <select class="input" id="sub-days">
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                  <option value="365">365 days</option>
+                  <option value="0">Lifetime</option>
+                </select>
+              </label>
+              <label class="field" style="min-width:150px"><span class="label">Payment ref (optional)</span>
+                <input class="input" id="sub-ref" placeholder="Order or transaction ID" />
+              </label>
+              <button class="btn sm primary" type="button" data-sub-grant>Grant / Extend</button>
+              <button class="btn sm danger" type="button" data-sub-revoke \${activeSub ? '' : 'disabled'}>Revoke</button>
+            </div>
+            \${userOrders.length ? \`<div style="display:grid;gap:6px">
+              \${userOrders.slice(0, 5).map((order) => \`<div class="muted" style="font-size:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+                <span>\${escapeHtml(order.status)} · \${escapeHtml(order.plan_code)} · \${Number(order.duration_days)} days · \${escapeHtml(money(order.amount_minor, order.currency || 'BDT'))} · trx \${escapeHtml(order.transaction_id || '')}</span>
+                \${order.status === 'pending' ? \`<button class="btn sm primary" type="button" data-user-order="\${escapeHtml(order.id)}" data-user-action="approve">Approve</button><button class="btn sm" type="button" data-user-order="\${escapeHtml(order.id)}" data-user-action="reject">Reject</button>\` : ''}
+              </div>\`).join('')}
+            </div>\` : ''}
           </div>
         </section>
 
@@ -970,6 +1079,60 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
 
       $('[data-delete]')?.addEventListener('click', () => {
         openDeleteSheet(user, summary, data.wallets.length);
+      });
+
+      $('[data-sub-grant]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await api('/api/admin/subscriptions', {
+            method: 'POST',
+            body: JSON.stringify({
+              user_id: id,
+              plan_code: $('#sub-plan').value,
+              duration_days: Number($('#sub-days').value),
+              payment_ref: $('#sub-ref').value.trim() || null,
+            }),
+          });
+          toast('Subscription updated.');
+          renderUser(id);
+        } catch (error) {
+          toast(error.message);
+          button.disabled = false;
+        }
+      });
+
+      $('[data-sub-revoke]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await api('/api/admin/subscriptions', {
+            method: 'POST',
+            body: JSON.stringify({ user_id: id, plan_code: 'free', revoke: true }),
+          });
+          toast('Subscription revoked.');
+          renderUser(id);
+        } catch (error) {
+          toast(error.message);
+          button.disabled = false;
+        }
+      });
+
+      document.querySelectorAll('[data-user-order]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await api('/api/admin/subscription-orders/' + encodeURIComponent(button.dataset.userOrder), {
+              method: 'POST',
+              body: JSON.stringify({ action: button.dataset.userAction }),
+            });
+            toast(button.dataset.userAction === 'approve' ? 'Order approved. Plan activated.' : 'Order rejected.');
+            renderUser(id);
+          } catch (error) {
+            toast(error.message);
+            button.disabled = false;
+          }
+        });
       });
     }
 

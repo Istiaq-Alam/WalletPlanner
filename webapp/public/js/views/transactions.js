@@ -13,6 +13,7 @@ import { t, localizeDigits, translateCategoryName, translateWalletName } from '.
 const state = {
   query: '',
   type: 'all',
+  scope: 'all',
   wallet: 'all',
   category: 'all',
   from: '',
@@ -61,6 +62,11 @@ export async function render(root) {
       </button>
     </div>
 
+    <div class="chips family-scope-chips" role="group" aria-label="${t('transactions.filterByScope')}">
+      ${[['all', t('transactions.scopeAll')], ['personal', t('transactions.scopePersonal')], ['family', t('transactions.scopeFamily')], ['transfers', t('transactions.scopeTransfers')]].map(([value, label]) => `
+        <button class="chip" type="button" data-scope="${value}" aria-pressed="${state.scope === value}">${label}</button>`).join('')}
+    </div>
+
     <div class="tx-results" id="tx-results">
       ${filtered.length ? groups : emptyState(data.transactions.length === 0 && data.transfers.length === 0)}
     </div>
@@ -80,6 +86,13 @@ export async function render(root) {
   root.querySelectorAll('[data-type]').forEach((button) => {
     button.addEventListener('click', () => {
       state.type = button.dataset.type;
+      render(root);
+    });
+  });
+
+  root.querySelectorAll('[data-scope]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.scope = button.dataset.scope;
       render(root);
     });
   });
@@ -122,7 +135,7 @@ export async function render(root) {
 
   root.querySelectorAll('[data-clear]').forEach((button) => {
     button.addEventListener('click', () => {
-      Object.assign(state, { query: '', type: 'all', wallet: 'all', category: 'all', from: '', to: '' });
+      Object.assign(state, { query: '', type: 'all', scope: 'all', wallet: 'all', category: 'all', from: '', to: '' });
       render(root);
     });
   });
@@ -178,11 +191,15 @@ export async function render(root) {
     // The title already shows the category when there is no note, so the meta
     // line keeps only the wallet then.
     const meta = [tx.note ? categoryName : null, wallet ? translateWalletName(wallet) : null].filter(Boolean).join(' · ');
+    const familyTransferMirror = tx.family_kind === 'transfer_out' || tx.family_kind === 'transfer_in';
+    const badge = tx.family_tx_id
+      ? `<span class="family-badge${familyTransferMirror ? ' family-badge-transfer' : ''}">${t(familyTransferMirror ? 'family.transferBadge' : 'family.badge')}</span>`
+      : '';
     return `
       <button class="tx-row pressable" type="button" data-tx="${escapeHtml(tx.id)}">
         <span class="tile tile-sm" style="background:${escapeHtml(color)}">${icon(transactionIconKey(tx, wallet, category), 20)}</span>
         <span class="tx-main">
-          <span class="tx-title">${escapeHtml(tx.note || categoryName)}</span>
+          <span class="tx-title">${escapeHtml(tx.note || categoryName)}${badge}</span>
           <span class="tx-meta">${escapeHtml(meta)}${tx.receipt_key ? `${meta ? ' · ' : ''}${icon('receipt', 12)}` : ''}</span>
         </span>
         <span class="tx-amount ${tx.type}">${tx.type === 'income' ? '+' : '−'}${fmtMoney(tx.amount_minor, { currency: rowCurrency(tx) })}</span>
@@ -200,6 +217,11 @@ function filterRows(rows, filters, data) {
   const categoryName = (id) => translateCategoryName(categories.get(id)) || '';
   return rows.filter((tx) => {
     const isTransfer = tx.kind === 'transfer';
+    const familyTransferMirror = tx.family_kind === 'transfer_out' || tx.family_kind === 'transfer_in';
+    const isFamilyMirror = Boolean(tx.family_tx_id);
+    if (filters.scope === 'personal' && isFamilyMirror) return false;
+    if (filters.scope === 'family' && !(isFamilyMirror && !familyTransferMirror)) return false;
+    if (filters.scope === 'transfers' && !(isTransfer || familyTransferMirror)) return false;
     if (filters.type !== 'all' && tx.type !== filters.type) return false;
     if (filters.wallet !== 'all') {
       if (isTransfer) {

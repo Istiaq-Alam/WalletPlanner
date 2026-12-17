@@ -14,7 +14,7 @@ import {
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
-  getAll, getActiveAccount,
+  getAll, getActiveAccount, getFamilyState,
 } from '../db-offline.js';
 import {
   t, currentLanguage, languageMeta, setLanguage, SUPPORTED_LANGUAGES, localizeDigits,
@@ -145,6 +145,13 @@ export function applyTheme() {
 
 export async function render(root) {
   const data = await loadAll();
+  const famState = await getFamilyState();
+  const entitlements = famState.entitlements;
+  const planText = !entitlements || entitlements.plan_code === 'free'
+    ? t('plans.status.free')
+    : entitlements.status === 'grace' ? t('plans.status.grace')
+      : entitlements.status === 'expired' ? t('plans.status.expired')
+        : entitlements.plan_code === 'family' ? t('plans.familyName') : t('plans.plan2Name');
   const settings = data.settings;
   // Deleted wallets leave orphan rows. Do not show them as a "No wallet" row.
   const balances = walletBalances(data).filter(({ wallet }) => wallet.id);
@@ -385,6 +392,12 @@ export async function render(root) {
           <span class="setting-sub">${escapeHtml(account?.email || '')}${account?.role ? ` · ${escapeHtml(account.role)}` : ''}</span>
         </span>
       </div>
+      <a class="setting-row" href="/family">
+        <span class="setting-icon setting-icon-mint">${icon('walletArrow', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.walletFamily')}</span><span class="setting-sub">${t('settings.walletFamilySub')}</span></span>
+        <span class="setting-value">${escapeHtml(planText)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>
       <button class="setting-row" type="button" data-google-photo>
         <span class="setting-icon setting-icon-soft">${icon('image', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.useGooglePhoto')}</span><span class="setting-sub">${t('settings.useGooglePhotoSub')}</span></span>
