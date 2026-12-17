@@ -1,3 +1,6 @@
+# Firebase config (contains project API key)
+android/app/google-services.json
+
 # Miscellaneous
 *.class
 *.log
