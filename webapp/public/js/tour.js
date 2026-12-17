@@ -41,6 +41,13 @@ let repositionRaf = 0;
 let resizeObserver = null;
 let stepAbort = null;
 let globalAbort = null;
+<<<<<<< Updated upstream
+=======
+<<<<<<< HEAD
+let preparing = false;
+=======
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
 
 /* ------------------------------ easing / utils ---------------------------- */
 
@@ -134,6 +141,13 @@ export function stopTour({ markComplete = false } = {}) {
     }
   }
   active = false;
+<<<<<<< Updated upstream
+=======
+<<<<<<< HEAD
+  preparing = false;
+=======
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
   token += 1;
   cancelAnimationFrame(holeRaf);
   holeRaf = 0;
@@ -555,6 +569,13 @@ function createOverlay() {
   });
   tipEl.addEventListener('click', onTipClick);
   updateMaskViewport();
+<<<<<<< Updated upstream
+=======
+<<<<<<< HEAD
+  updateBlockers({ x: 0, y: 0, w: 0, h: 0 });
+=======
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
 }
 
 function updateMaskViewport() {
@@ -628,6 +649,15 @@ async function goTo(next, { initial = false } = {}) {
   if (!Number.isFinite(nextIndex) || nextIndex < 0) return;
   const clamped = Math.max(0, Math.min(Math.round(nextIndex), STEPS.length - 1));
   const myToken = ++token;
+<<<<<<< Updated upstream
+=======
+<<<<<<< HEAD
+  preparing = true;
+  cancelAnimationFrame(holeRaf);
+  holeRaf = 0;
+=======
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
   const previous = STEPS[index];
   cleanupStep();
   if (!initial && previous?.onLeave) {
@@ -674,6 +704,19 @@ async function goTo(next, { initial = false } = {}) {
     target = await waitForTarget(step.target, TARGET_TIMEOUT_MS, myToken, step);
     if (!active || myToken !== token) return;
   }
+<<<<<<< Updated upstream
+=======
+<<<<<<< HEAD
+  if (target) {
+    await bringIntoView(target, myToken);
+    if (!active || myToken !== token) return;
+    target = findVisibleTarget(step.target) || target;
+  }
+  currentTarget = target || null;
+  if (currentTarget) attachResizeObserver(currentTarget);
+  preparing = false;
+=======
+>>>>>>> Stashed changes
   currentTarget = target || null;
 
   if (target) {
@@ -682,6 +725,10 @@ async function goTo(next, { initial = false } = {}) {
     currentTarget = findVisibleTarget(step.target) || target;
     attachResizeObserver(currentTarget);
   }
+<<<<<<< Updated upstream
+=======
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
 
   // The step's own pointer listener only lives while that step is showing.
   stepAbort = new AbortController();
@@ -1071,7 +1118,15 @@ function updateGesture() {
 /* ------------------------------- live updates ----------------------------- */
 
 function scheduleReposition() {
+<<<<<<< Updated upstream
   if (!active || repositionRaf) return;
+=======
+<<<<<<< HEAD
+  if (!active || preparing || repositionRaf) return;
+=======
+  if (!active || repositionRaf) return;
+>>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
+>>>>>>> Stashed changes
   repositionRaf = requestAnimationFrame(() => {
     repositionRaf = 0;
     if (!active) return;
