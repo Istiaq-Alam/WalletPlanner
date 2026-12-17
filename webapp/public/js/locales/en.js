@@ -863,14 +863,6 @@ export default {
     updateFailed: 'Could not start the update. Try again.',
     opening: 'Opening the release page…',
   },
-<<<<<<< Updated upstream
-=======
-<<<<<<< HEAD
-<<<<<<< Updated upstream
-=======
-=======
->>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
->>>>>>> Stashed changes
   tour: {
     skip: 'Skip tour',
     back: 'Back',
@@ -890,15 +882,7 @@ export default {
     nfcEnabledTitle: 'Metro card: tap to scan',
     nfcEnabledBody: 'NFC is enabled on this device! Tap the highlighted Scan button and hold your MRT Card or Rapid Pass on the back of the phone to read and add it automatically. Manual setup is also available.',
     nfcDisabledTitle: 'Metro card: turn on NFC',
-<<<<<<< Updated upstream
-    nfcDisabledBody: 'Your device supports NFC, but NFC is turned off. Open NFC settings and turn it on, or use the button below. You can also set up the card manually right now.',
-=======
-<<<<<<< HEAD
     nfcDisabledBody: 'Your device supports NFC, but NFC is turned off. Turn NFC on in phone settings. You can also set up the card manually right now.',
-=======
-    nfcDisabledBody: 'Your device supports NFC, but NFC is turned off. Open NFC settings and turn it on, or use the button below. You can also set up the card manually right now.',
->>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
->>>>>>> Stashed changes
     nfcDisabledAction: 'Open NFC settings',
     nfcUnsupportedTitle: 'Metro card: add or scan',
     nfcUnsupportedBody: 'NFC scanning is not supported on this device or browser. Use the highlighted Manual setup fields to enter the card name, pass type, balance and optional card number. You can log rides with the station fare calculator or reconcile the balance by hand.',
@@ -939,12 +923,5 @@ export default {
     stepSyncTitle: 'Sync and cloud backup',
     stepSyncBody: 'WalletPlanner works offline-first. Every change saves on your device at once. Offline edits wait safely in the queue and sync to the cloud when you are back online. Tap this Sync button anytime to sync now.',
   },
-<<<<<<< Updated upstream
-=======
-<<<<<<< HEAD
->>>>>>> Stashed changes
-=======
->>>>>>> c130953bebbc0e5a59a47cb6b8b9b9d960dc4c74
->>>>>>> Stashed changes
   // @@END@@
 };
