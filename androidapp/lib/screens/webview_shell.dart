@@ -710,7 +710,15 @@ class _WebViewShellState extends State<WebViewShell>
     if (uri == null) return NavigationActionPolicy.ALLOW;
     final scheme = uri.scheme.toLowerCase();
     if (scheme == 'http' || scheme == 'https') {
-      if (_isInternalHost(uri.host)) return NavigationActionPolicy.ALLOW;
+      if (_isInternalHost(uri.host)) {
+        // Android WebView cannot show PDF files. Open them in the phone's
+        // browser so the user manual is readable instead of shared as a file.
+        if (_isPdfUri(uri)) {
+          await _openExternal(Uri.parse(uri.toString()));
+          return NavigationActionPolicy.CANCEL;
+        }
+        return NavigationActionPolicy.ALLOW;
+      }
       await _openExternal(Uri.parse(uri.toString()));
       return NavigationActionPolicy.CANCEL;
     }
@@ -723,6 +731,10 @@ class _WebViewShellState extends State<WebViewShell>
     }
     await _openExternal(Uri.parse(uri.toString()));
     return NavigationActionPolicy.CANCEL;
+  }
+
+  bool _isPdfUri(Uri uri) {
+    return uri.path.toLowerCase().endsWith('.pdf');
   }
 
   Future<void> _openExternal(Uri uri) async {
@@ -779,6 +791,12 @@ class _WebViewShellState extends State<WebViewShell>
   Future<void> _handleDownload(DownloadStartRequest request) async {
     try {
       final uri = Uri.parse(request.url.toString());
+      final mimeType = (request.mimeType ?? '').toLowerCase();
+      if (mimeType == 'application/pdf' || _isPdfUri(uri)) {
+        // Open PDFs in the default browser/Chrome instead of sharing a file.
+        await _openExternal(uri);
+        return;
+      }
       final client = HttpClient();
       final httpRequest = await client.getUrl(uri);
       try {
@@ -983,7 +1001,7 @@ class _WebViewShellState extends State<WebViewShell>
                   if (raw.isEmpty || raw == 'about:blank') return false;
                   final parsed = Uri.tryParse(raw);
                   if (parsed == null) return false;
-                  if (_isInternalHost(parsed.host)) {
+                  if (_isInternalHost(parsed.host) && !_isPdfUri(parsed)) {
                     await controller.loadUrl(urlRequest: action.request);
                   } else {
                     await _openExternal(parsed);

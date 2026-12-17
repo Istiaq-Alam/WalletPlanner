@@ -167,7 +167,7 @@ export async function render(root, { keepMetro = false } = {}) {
     .sort((a, b) => b.transaction_at - a.transaction_at);
   // The balance card counts the main wallets only. Card rows stay in Recent
   // activity, but they never change the main balance card figures.
-  const mainTx = monthTx.filter((tx) => !isCardTransaction(tx, wallets));
+  const mainTx = monthTx.filter((tx) => wallets.has(tx.wallet_id) && !isCardTransaction(tx, wallets));
   const stats = totals(monthTx, wallets, { scope: 'main' });
   const budgets = budgetProgress(data, month.year, month.month);
   const safe = safeToSpend(data, month.year, month.month);

@@ -220,6 +220,17 @@
   border-radius: var(--radius-lg);
 }
 
+/* A chosen chip keeps its solid accent fill. The frosted panel rule above
+   otherwise replaces the fill with light glass and the white text vanishes. */
+:root[data-skin='liquidglass'] .chips .chip[aria-pressed='true'],
+:root[data-skin='liquidglass'] .chip.mrt-amount-chip[aria-pressed='true'] {
+  background-color: var(--accent-primary);
+  background-image: var(--accent-gradient);
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 70%, transparent);
+  color: var(--accent-contrast);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent-primary) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
 :root[data-skin='liquidglass'] .sheet,
 :root[data-skin='liquidglass'] .cselect-menu {
   background-color: var(--surface-elevated);

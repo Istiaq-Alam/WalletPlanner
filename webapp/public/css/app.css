@@ -1723,6 +1723,41 @@ a.setting-row { text-decoration: none; }
   text-align: right;
 }
 
+/* Compact notification time chips inside the settings row. */
+.notif-time-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.time-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Two-column time picker grid in the notification times sheet. */
+.notif-time-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin-bottom: 2px;
+}
+
+.notif-time-grid .field { margin: 0; min-width: 0; }
+.notif-time-grid .input { width: 100%; min-width: 0; }
+
+
 .setting-chevron {
   display: grid;
   place-items: center;
@@ -4172,7 +4207,7 @@ a,
 .mrt-discount-badge {
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--accent-soft, #E3F5EF);
+  background: var(--accent-weak);
   color: var(--accent-strong);
   font-weight: 600;
 }

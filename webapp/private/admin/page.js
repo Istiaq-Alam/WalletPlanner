@@ -568,6 +568,12 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
           <p class="mail-error" id="admin-notif-error" role="alert" hidden></p>
           <div class="mail-actions"><button class="btn primary sm" type="submit">Save for all users</button></div>
         </form>
+        <div class="set-form" id="admin-notif-test-form">
+          <p class="sheet-note">Notification test: send one test push to every registered browser and Android device of all users.</p>
+          <p class="mail-error" id="admin-notif-test-error" role="alert" hidden></p>
+          <p class="sheet-note" id="admin-notif-test-result" role="status" hidden></p>
+          <div class="mail-actions"><button class="btn primary sm" type="button" id="admin-notif-test-btn">Send test notification</button></div>
+        </div>
       </div>\`;
     }
 
@@ -644,6 +650,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         \${appearanceSection()}\`;
       wireMailButtons(mail);
       wireNotificationForm();
+      wireNotificationTest();
       wireAppearance(body, close);
       wirePasswordForm(close);
     }
@@ -703,6 +710,42 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         form.dataset.busy = '';
         button.disabled = false;
         button.textContent = 'Save for all users';
+      });
+    }
+
+    function wireNotificationTest() {
+      const button = document.getElementById('admin-notif-test-btn');
+      const errorBox = document.getElementById('admin-notif-test-error');
+      const resultBox = document.getElementById('admin-notif-test-result');
+      if (!button) return;
+      button.addEventListener('click', async () => {
+        if (button.dataset.busy === '1') return;
+        button.dataset.busy = '1';
+        button.disabled = true;
+        button.textContent = 'Sending…';
+        errorBox.hidden = true;
+        resultBox.hidden = true;
+        try {
+          const data = await api('/api/admin/notifications/test', { method: 'POST', body: '{}' });
+          const sent = Number(data?.sent || 0);
+          const failed = Number(data?.failed || 0);
+          if (!sent) {
+            resultBox.textContent = failed
+              ? \`No test notification went out. \${failed} failed.\`
+              : 'No registered browser or Android devices yet.';
+          } else {
+            resultBox.textContent = \`Test sent to \${sent} device\${sent === 1 ? '' : 's'} (browser \${data.web || 0}, Android \${data.android || 0})\${failed ? \`, \${failed} failed\` : ''}.\`;
+          }
+          resultBox.hidden = false;
+        } catch (error) {
+          if (error.message !== 'unauthorized') {
+            errorBox.textContent = error.message || 'Could not send the test notification.';
+            errorBox.hidden = false;
+          }
+        }
+        button.dataset.busy = '';
+        button.disabled = false;
+        button.textContent = 'Send test notification';
       });
     }
 

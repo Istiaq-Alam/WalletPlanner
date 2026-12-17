@@ -5,7 +5,7 @@
  */
 
 import {
-  loadAll, walletBalances, defaultWallet, transactionCurrency,
+  loadAll, walletBalances, defaultWallet, transactionCurrency, isCardWallet, isCardTransaction, totals, walletMap,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
@@ -152,7 +152,9 @@ export async function render(root) {
   const isGlass = skin === 'liquidglass';
   const glassBg = getGlassBackground();
   const notificationTimes = parseNotificationTimes(settings.notification_times);
-  const notificationTimesLabel = localizeDigits(notificationTimes.join(', '));
+  const notificationTimeChips = notificationTimes
+    .map((value) => `<span class="time-chip">${escapeHtml(localizeDigits(value))}</span>`)
+    .join('');
 
   root.className = 'view view-settings';
   root.innerHTML = `
@@ -341,8 +343,8 @@ export async function render(root) {
         <span class="setting-main">
           <span class="setting-title">${t('settings.notificationTimes')}</span>
           <span class="setting-sub">${t('settings.notificationTimesSub')}</span>
+          <span class="notif-time-chips" aria-label="${escapeHtml(localizeDigits(notificationTimes.join(', ')))}">${notificationTimeChips}</span>
         </span>
-        <span class="setting-value">${escapeHtml(notificationTimesLabel)}</span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
     </div>
@@ -677,11 +679,13 @@ function openNotificationTimesSheet(settings, root) {
         <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
-        ${times.map((value, index) => `
-          <div class="field">
-            <label class="label" for="nt-${index}">${escapeHtml(t('settings.notificationTimeSlot', { number: localizeDigits(index + 1) }))}</label>
-            <input class="input" type="time" id="nt-${index}" value="${escapeHtml(value)}" />
-          </div>`).join('')}
+        <div class="notif-time-grid">
+          ${times.map((value, index) => `
+            <div class="field">
+              <label class="label" for="nt-${index}">${escapeHtml(t('settings.notificationTimeSlot', { number: localizeDigits(index + 1) }))}</label>
+              <input class="input" type="time" id="nt-${index}" value="${escapeHtml(value)}" />
+            </div>`).join('')}
+        </div>
         <p class="field-hint">${t('settings.notificationTimesHint')}</p>
         <p class="field-error" id="nt-error" role="alert" hidden>${t('settings.notificationTimesError')}</p>
         <div class="sheet-actions">
@@ -861,6 +865,7 @@ function openWalletSheet(wallet, walletCount, root) {
         <div class="field"><label class="label" for="w-opening">${t('settings.openingBalance')}</label>
           <input class="input" id="w-opening" inputmode="decimal"
             value="${wallet ? (wallet.opening_balance_minor / 10 ** currencyInfo(initialCurrency).decimals).toFixed(currencyInfo(initialCurrency).decimals) : '0.00'}" />
+          <p class="field-hint">${escapeHtml(t('settings.openingBalanceHint'))}</p>
         </div>
         <label class="setting-row" style="border:0;padding:4px 0;gap:12px">
           <span class="setting-main"><span class="setting-title">${t('settings.useAsDefault')}</span><span class="setting-sub">${t('settings.useAsDefaultSub')}</span></span>
@@ -1022,8 +1027,10 @@ function openAdjustWalletSheet(data, root) {
           errorBox.hidden = false;
           return;
         }
-        const diff = target - row.balance;
-        if (!diff) {
+        // Keep income and expense fixed; the opening balance absorbs the
+        // difference so the wallet balance matches the amount the user typed.
+        const nextOpening = target - (row.income - row.expense);
+        if (nextOpening === (Number(row.wallet.opening_balance_minor) || 0)) {
           closeSheet();
           toast(t('settings.adjustSame'));
           return;
@@ -1032,7 +1039,7 @@ function openAdjustWalletSheet(data, root) {
         try {
           await putRow('wallets', {
             ...row.wallet,
-            opening_balance_minor: (Number(row.wallet.opening_balance_minor) || 0) + diff,
+            opening_balance_minor: nextOpening,
           });
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
@@ -1341,13 +1348,20 @@ function transactionRows(data) {
     .map((tx) => {
       const wallet = wallets.get(tx.wallet_id);
       const currency = wallet ? walletCurrency(wallet) : getSettings().currency;
+      const decimals = currencyInfo(currency).decimals;
+      const isCard = wallet ? isCardWallet(wallet) : isCardTransaction(tx, wallets);
+      const amountNumber = (Number(tx.amount_minor) || 0) / 10 ** decimals;
       return {
         date: new Date(tx.transaction_at).toISOString().slice(0, 10),
         type: tx.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
+        rawType: tx.type,
         category: categories.get(tx.category_id) || '',
-        wallet: wallet?.name || '',
+        wallet: wallet?.name || t(isCard ? 'settings.removedCard' : 'settings.removedWallet'),
+        hasWallet: Boolean(wallet),
+        isCard,
         // Each row keeps its own currency, so a report is never mislabelled.
-        amount: (tx.amount_minor / 100).toFixed(2),
+        amount: amountNumber.toFixed(decimals),
+        amountNumber,
         symbol: currencyInfo(currency).symbol,
         currency,
         note: tx.note || '',
@@ -1355,61 +1369,291 @@ function transactionRows(data) {
     });
 }
 
-function exportCsv(data) {
-  const rows = transactionRows(data);
-  const header = ['date', 'type', 'category', 'wallet', 'amount', 'note'];
-  const lines = [header.join(',')];
-  for (const row of rows) {
-    const cells = [row.date, row.type, row.category, row.wallet, row.amount, row.note];
-    lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
+/** Wallet or card totals, with opening balances and live entries. */
+function exportSummaryRows(data, card) {
+  const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
+  const groups = new Map();
+  for (const wallet of data.wallets) {
+    if (isCardWallet(wallet) !== card) continue;
+    groups.set(wallet.id, {
+      name: translateWalletName(wallet),
+      type: walletTypeLabel(wallet.type),
+      currency: walletCurrency(wallet),
+      opening: Number(wallet.opening_balance_minor) || 0,
+      income: 0,
+      expense: 0,
+    });
   }
+  for (const tx of data.transactions) {
+    const wallet = wallets.get(tx.wallet_id);
+    if (!wallet) {
+      // Removed main wallets stay out of the main summary, matching the home
+      // balance. Removed card rows still belong to the card section.
+      if (!card || !isCardTransaction(tx, wallets)) continue;
+    } else if (isCardWallet(wallet) !== card) {
+      continue;
+    }
+    const currency = wallet ? walletCurrency(wallet) : getSettings().currency;
+    const key = wallet ? wallet.id : 'removed-card';
+    if (!groups.has(key)) {
+      groups.set(key, {
+        name: t(card ? 'settings.removedCard' : 'settings.removedWallet'),
+        type: walletTypeLabel(card ? 'card' : 'cash'),
+        currency,
+        opening: 0,
+        income: 0,
+        expense: 0,
+      });
+    }
+    const group = groups.get(key);
+    const amount = Number(tx.amount_minor) || 0;
+    if (tx.type === 'income') group.income += amount;
+    else group.expense += amount;
+  }
+  return [...groups.values()].map((row) => ({
+    ...row,
+    symbol: currencyInfo(row.currency).symbol,
+    net: row.income - row.expense,
+    balance: row.opening + row.income - row.expense,
+  }));
+}
+
+function exportMoney(row, minor) {
+  const decimals = currencyInfo(row.currency).decimals;
+  return (Number(minor) / 10 ** decimals).toFixed(decimals);
+}
+
+function reportSections(data) {
+  const rows = transactionRows(data);
+  return {
+    rows,
+    walletSummaries: exportSummaryRows(data, false),
+    cardSummaries: exportSummaryRows(data, true),
+    walletRows: rows.filter((row) => !row.isCard && row.hasWallet),
+    cardRows: rows.filter((row) => row.isCard),
+  };
+}
+
+function csvCell(value) {
+  return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function exportCsv(data) {
+  const { walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
+  const lines = [];
+  const push = (cells) => lines.push(cells.map(csvCell).join(','));
+  const summaryHead = () => push([
+    t('settings.reportWallet'), t('settings.reportType'), t('settings.reportCurrency'),
+    t('settings.reportIncome'), t('settings.reportExpense'), t('settings.reportNetAmount'), t('settings.reportBalance'),
+  ]);
+  const summaryRow = (row) => push([
+    row.name, row.type, row.currency,
+    exportMoney(row, row.income), exportMoney(row, row.expense),
+    exportMoney(row, row.net), exportMoney(row, row.balance),
+  ]);
+  const detailHead = () => push([
+    t('settings.reportDate'), t('settings.reportType'), t('settings.reportCategory'),
+    t('settings.reportWallet'), t('settings.reportAmount'), t('settings.reportCurrency'), t('settings.reportNote'),
+  ]);
+  const detailRow = (row) => push([
+    row.date, row.type, row.category, row.wallet, row.amount, row.currency, row.note,
+  ]);
+
+  lines.push(csvCell(t('settings.reportWalletSummary')));
+  if (walletSummaries.length) {
+    summaryHead();
+    walletSummaries.forEach(summaryRow);
+  } else {
+    push([t('settings.reportNoWallets')]);
+  }
+  lines.push('');
+  push([t('settings.reportDetails')]);
+  detailHead();
+  walletRows.forEach(detailRow);
+
+  lines.push('');
+  lines.push(csvCell(t('settings.reportCardSummary')));
+  if (cardSummaries.length) {
+    summaryHead();
+    cardSummaries.forEach(summaryRow);
+  } else {
+    push([t('settings.reportNoCards')]);
+  }
+  lines.push('');
+  push([t('settings.reportDetails')]);
+  detailHead();
+  cardRows.forEach(detailRow);
+
   download(`wallet-planner-${todayInputValue()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   toast(t('settings.csvDownloaded'));
 }
 
 /** Real .xls workbook (SpreadsheetML), so Excel opens it as a sheet. */
 function exportExcel(data) {
-  const rows = transactionRows(data);
-  const head = [
-    t('settings.reportDate'), t('settings.reportType'), t('settings.reportCategory'), t('settings.reportWallet'),
-    t('settings.reportAmount'), t('settings.reportNote'),
-  ];
-  const cells = (values, style) => values
-    .map((value) => `<Cell ss:StyleID="${style}"><Data ss:Type="${typeof value === 'number' ? 'Number' : 'String'}">${escapeHtml(String(value))}</Data></Cell>`)
-    .join('');
-  const body = rows
-    .map((row) => `<Row>${cells([row.date, row.type, row.category, row.wallet, row.symbol + row.amount, row.note], 'body')}</Row>`)
-    .join('');
+  const { walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
+  const cell = (value, style = 'body', numeric = false) => `<Cell ss:StyleID="${style}"><Data ss:Type="${numeric ? 'Number' : 'String'}">${escapeHtml(String(value ?? ''))}</Data></Cell>`;
+  const row = (values) => `<Row>${values.join('')}</Row>`;
+  const blank = () => '<Row/>';
+
+  // Avoid relying on String.prototype at call sites that may be shadowed.
+  const safeTitle = (text) => String(text).replace(/[\\/:*?"<>]/g, ' ');
+
+  const buildSheet = (name, title, summaries, detailRows) => {
+    const out = [];
+    out.push(row([cell(title, 'title')]));
+    out.push(blank());
+    if (summaries.length) {
+      out.push(row([
+        t('settings.reportWallet'), t('settings.reportType'), t('settings.reportCurrency'),
+        t('settings.reportIncome'), t('settings.reportExpense'), t('settings.reportNetAmount'), t('settings.reportBalance'),
+      ].map((value) => cell(value, 'head'))));
+      for (const entry of summaries) {
+        out.push(row([
+          cell(entry.name), cell(entry.type), cell(entry.currency),
+          cell(exportMoney(entry, entry.income), 'body', true),
+          cell(exportMoney(entry, entry.expense), 'body', true),
+          cell(exportMoney(entry, entry.net), 'body', true),
+          cell(exportMoney(entry, entry.balance), 'body', true),
+        ]));
+      }
+    } else {
+      out.push(row([cell(name === 'Cards' ? t('settings.reportNoCards') : t('settings.reportNoWallets'))]));
+    }
+    out.push(blank());
+    out.push(row([cell(t('settings.reportDetails'), 'sub')]));
+    out.push(row([
+      t('settings.reportDate'), t('settings.reportType'), t('settings.reportCategory'),
+      t('settings.reportWallet'), t('settings.reportAmount'), t('settings.reportCurrency'), t('settings.reportNote'),
+    ].map((value) => cell(value, 'head'))));
+    for (const entry of detailRows) {
+      out.push(row([
+        cell(entry.date), cell(entry.type), cell(entry.category), cell(entry.wallet),
+        cell(entry.amount, 'body', true), cell(entry.currency), cell(entry.note),
+      ]));
+    }
+    return `<Worksheet ss:Name="${safeTitle(name)}">\n  <Table>\n   ${out.join('\n   ')}\n  </Table>\n </Worksheet>`;
+  };
+
   const xml = `<?xml version="1.0"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
  <Styles>
+  <Style ss:ID="title"><Font ss:Bold="1" ss:Size="14"/></Style>
+  <Style ss:ID="sub"><Font ss:Bold="1" ss:Size="12"/></Style>
   <Style ss:ID="head"><Font ss:Bold="1"/><Interior ss:Color="#DCFCE7" ss:Pattern="Solid"/></Style>
   <Style ss:ID="body"/>
  </Styles>
- <Worksheet ss:Name="Transactions">
-  <Table>
-   <Row>${cells(head, 'head')}</Row>
-   ${body}
-  </Table>
- </Worksheet>
+ ${buildSheet('Wallets', t('settings.reportWalletSummary'), walletSummaries, walletRows)}
+ ${buildSheet('Cards', t('settings.reportCardSummary'), cardSummaries, cardRows)}
 </Workbook>`;
   download(`wallet-planner-${todayInputValue()}.xls`, xml, 'application/vnd.ms-excel');
   toast(t('settings.excelDownloaded'));
 }
 
+/** Plain-language lines for the PDF report. */
+function exportInsights(data) {
+  const wallets = walletMap(data);
+  const rows = data.transactions || [];
+  const main = totals(rows, wallets, { scope: 'main' });
+  const cards = totals(rows, wallets, { scope: 'cards' });
+  const plain = (value) => String(value).replace(/<[^>]*>/g, '');
+  const out = [];
+  if (main.income > 0 || main.expense > 0) {
+    const saved = main.income - main.expense;
+    if (saved >= 0 && main.income > 0) out.push(plain(t('analytics.covered', { amount: fmtMoney(saved) })));
+    else if (saved < 0) out.push(plain(t('analytics.passed', { amount: fmtMoney(-saved) })));
+    if (main.income > 0) {
+      const percent = Math.round((Math.abs(saved) / main.income) * 100);
+      out.push(plain(t(saved >= 0 ? 'analytics.savingsRate' : 'analytics.overspentRate', { percent })));
+    }
+    const byCat = new Map();
+    for (const tx of rows) {
+      if (tx.type !== 'expense' || !wallets.get(tx.wallet_id) || isCardTransaction(tx, wallets)) continue;
+      if (transactionCurrency(tx, wallets) !== data.settings.currency) continue;
+      byCat.set(tx.category_id, (byCat.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
+    }
+    const top = [...byCat.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (top && main.expense > 0) {
+      const category = data.categories.find((item) => item.id === top[0]);
+      out.push(plain(t('analytics.topShare', {
+        name: translateCategoryName(category) || category?.name || '',
+        amount: fmtMoney(top[1]),
+        percent: Math.round((top[1] / main.expense) * 100),
+      })));
+    }
+  }
+  if (cards.income > 0 || cards.expense > 0) {
+    out.push(plain(t('settings.reportCardInsight', {
+      income: fmtMoney(cards.income),
+      expense: fmtMoney(cards.expense),
+    })));
+  }
+  return out;
+}
+
+function pdfSummaryTable(summaries) {
+  if (!summaries.length) return '';
+  return `<table>
+    <thead><tr>
+      <th>${escapeHtml(t('settings.reportWallet'))}</th>
+      <th>${escapeHtml(t('settings.reportType'))}</th>
+      <th class="num">${escapeHtml(t('settings.reportIncome'))}</th>
+      <th class="num">${escapeHtml(t('settings.reportExpense'))}</th>
+      <th class="num">${escapeHtml(t('settings.reportNetAmount'))}</th>
+      <th class="num">${escapeHtml(t('settings.reportBalance'))}</th>
+    </tr></thead>
+    <tbody>${summaries.map((row) => `<tr>
+      <td>${escapeHtml(row.name)}</td>
+      <td>${escapeHtml(row.type)}</td>
+      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.income))}</td>
+      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.expense))}</td>
+      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.net))}</td>
+      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.balance))}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+function pdfBarChart(summaries, emptyKey) {
+  if (!summaries.length) return `<p class="empty">${escapeHtml(t(emptyKey))}</p>`;
+  const max = Math.max(1, ...summaries.flatMap((row) => [row.income, row.expense]));
+  return `<div class="chart">${summaries.map((row) => `
+    <div class="bar-row">
+      <p class="bar-name">${escapeHtml(row.name)} <span>${escapeHtml(row.currency)}</span></p>
+      <div class="bar-line"><span class="bar-label">${escapeHtml(t('settings.reportIncome'))}</span>
+        <span class="bar-track"><span class="bar-fill income" style="width:${Math.max(2, Math.round((row.income / max) * 100))}%"></span></span>
+        <span class="bar-value">${escapeHtml(row.symbol + exportMoney(row, row.income))}</span></div>
+      <div class="bar-line"><span class="bar-label">${escapeHtml(t('settings.reportExpense'))}</span>
+        <span class="bar-track"><span class="bar-fill expense" style="width:${Math.max(2, Math.round((row.expense / max) * 100))}%"></span></span>
+        <span class="bar-value">${escapeHtml(row.symbol + exportMoney(row, row.expense))}</span></div>
+    </div>`).join('')}</div>`;
+}
+
+function pdfDetailTable(rows) {
+  if (!rows.length) return '';
+  return `<table>
+    <thead><tr>
+      <th>${escapeHtml(t('settings.reportDate'))}</th>
+      <th>${escapeHtml(t('settings.reportType'))}</th>
+      <th>${escapeHtml(t('settings.reportCategory'))}</th>
+      <th>${escapeHtml(t('settings.reportWallet'))}</th>
+      <th class="num">${escapeHtml(t('settings.reportAmount'))}</th>
+      <th>${escapeHtml(t('settings.reportNote'))}</th>
+    </tr></thead>
+    <tbody>${rows.map((row) => `<tr>
+      <td>${escapeHtml(row.date)}</td>
+      <td>${escapeHtml(row.type)}</td>
+      <td>${escapeHtml(row.category)}</td>
+      <td>${escapeHtml(row.wallet)}</td>
+      <td class="num">${escapeHtml(row.symbol + row.amount)}</td>
+      <td>${escapeHtml(row.note)}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
 /** Open a print-ready report. The browser's print dialog saves it as PDF. */
 function exportPdf(data) {
-  const rows = transactionRows(data);
-  const baseCurrency = getSettings().currency;
-  const symbol = currencyInfo(baseCurrency).symbol;
-  const walletById = new Map(data.wallets.map((row) => [row.id, row]));
-  // Amounts in other currencies never add into a base-currency net figure.
-  const total = data.transactions.reduce((sum, tx) => {
-    if (transactionCurrency(tx, walletById, baseCurrency) !== baseCurrency) return sum;
-    return sum + (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor);
-  }, 0);
-  const money = (minor) => `${minor < 0 ? '-' : ''}${symbol}${Math.abs(minor / 100).toFixed(2)}`;
+  const { rows, walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
+  const insights = exportInsights(data);
   const report = window.open('', '_blank');
   if (!report) {
     toast(t('settings.pdfBlocked'), 'error');
@@ -1417,21 +1661,48 @@ function exportPdf(data) {
   }
   report.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(t('settings.reportTitleWithDate', { date: todayInputValue() }))}</title>
   <style>
-    body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #0f172a; padding: 28px; }
+    body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #1E2422; padding: 28px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
-    p.meta { color: #475569; margin: 0 0 18px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
-    th { background: #ecfdf5; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    td.num, th.num { text-align: right; white-space: nowrap; }
-    tfoot td { font-weight: 700; border-top: 2px solid #cbd5e1; }
-    @media print { body { padding: 0; } }
+    h2 { font-size: 15px; margin: 26px 0 10px; color: #056B55; border-bottom: 1px solid #E8ECEA; padding-bottom: 6px; }
+    p.meta { color: #64706B; margin: 0 0 18px; }
+    p.empty { color: #64706B; margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; page-break-inside: auto; }
+    tr { page-break-inside: avoid; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #E8ECEA; }
+    th { background: #E7F6F2; color: #056B55; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .chart { display: grid; gap: 10px; margin-bottom: 14px; }
+    .bar-row { border: 1px solid #E8ECEA; border-radius: 12px; padding: 10px 12px; page-break-inside: avoid; }
+    .bar-name { margin: 0 0 6px; font-weight: 700; }
+    .bar-name span { color: #64706B; font-weight: 500; margin-left: 4px; }
+    .bar-line { display: grid; grid-template-columns: 62px 1fr 92px; align-items: center; gap: 8px; margin: 3px 0; }
+    .bar-label { color: #64706B; font-size: 11px; }
+    .bar-track { height: 10px; border-radius: 999px; background: #EDF1EF; overflow: hidden; }
+    .bar-fill { display: block; height: 100%; border-radius: 999px; }
+    .bar-fill.income { background: #078A6E; }
+    .bar-fill.expense { background: #E53935; }
+    .bar-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .insights { margin: 0 0 12px; padding-left: 18px; }
+    .insights li { margin: 4px 0; }
+    @media print { body { padding: 0; } h2 { page-break-after: avoid; } }
   </style></head><body>
   <h1>${escapeHtml(t('settings.reportTitle'))}</h1>
   <p class="meta">${escapeHtml(t('settings.reportMeta', { name: getActiveAccount()?.name || '', count: rows.length, date: todayInputValue() }))}</p>
-  <table><thead><tr><th>${escapeHtml(t('settings.reportDate'))}</th><th>${escapeHtml(t('settings.reportType'))}</th><th>${escapeHtml(t('settings.reportCategory'))}</th><th>${escapeHtml(t('settings.reportWallet'))}</th><th class="num">${escapeHtml(t('settings.reportAmount'))}</th><th>${escapeHtml(t('settings.reportNote'))}</th></tr></thead>
-  <tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.type)}</td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.wallet)}</td><td class="num">${escapeHtml(row.symbol + row.amount)}</td><td>${escapeHtml(row.note)}</td></tr>`).join('')}</tbody>
-  <tfoot><tr><td colspan="4">${escapeHtml(t('settings.reportNet'))}</td><td class="num">${money(total)}</td><td></td></tr></tfoot></table>
+
+  <h2>${escapeHtml(t('settings.reportWalletSummary'))}</h2>
+  ${pdfBarChart(walletSummaries, 'settings.reportNoWallets')}
+  ${pdfSummaryTable(walletSummaries)}
+  ${pdfDetailTable(walletRows)}
+
+  <h2>${escapeHtml(t('settings.reportCardSummary'))}</h2>
+  ${pdfBarChart(cardSummaries, 'settings.reportNoCards')}
+  ${pdfSummaryTable(cardSummaries)}
+  ${pdfDetailTable(cardRows)}
+
+  <h2>${escapeHtml(t('settings.reportInsights'))}</h2>
+  ${insights.length
+    ? `<ul class="insights">${insights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
+    : `<p class="empty">${escapeHtml(t('settings.reportNoWallets'))}</p>`}
   </body></html>`);
   report.document.close();
   report.focus();

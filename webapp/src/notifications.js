@@ -351,6 +351,7 @@ const PHRASES = {
     budgetOver: ({ amount, cap }) => `You are over your ${cap} month budget by ${amount}.`,
     budgetNear: ({ percent, amount }) => `You used ${percent}% of your month budget. ${amount} is left.`,
     empty: () => 'Add a transaction to see what stands out.',
+    reminder: 'Log today’s income and expenses in WalletPlanner.',
   },
   bn: {
     title: 'যা চোখে পড়ে',
@@ -373,6 +374,7 @@ const PHRASES = {
     budgetOver: ({ amount, cap }) => `${cap} মাসের বাজেটের চেয়ে আপনি ${amount} বেশি খরচ করেছেন।`,
     budgetNear: ({ percent, amount }) => `আপনি মাসের বাজেটের ${percent}% ব্যবহার করেছেন। বাকি ${amount}।`,
     empty: () => 'কী আলাদা তা দেখতে একটি লেনদেন যোগ করুন।',
+    reminder: 'আজকের আয় ও ব্যয় WalletPlanner-এ যোগ করুন।',
   },
 };
 
@@ -488,7 +490,7 @@ function renderInsights(data, lang) {
   }
 
   if (!out.length) out.push(p.empty());
-  return { title: p.title, phrases: out };
+  return { title: p.title, phrases: out, reminder: p.reminder };
 }
 
 async function loadInsightData(env, userId, settings, local, now) {
@@ -554,6 +556,13 @@ async function loadInsightData(env, userId, settings, local, now) {
 
 /* ------------------------------ scheduled send ---------------------------- */
 
+function randomItem(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return list[buffer[0] % list.length];
+}
+
 function notificationPayload(phrase, insightTitle, slotKey) {
   return {
     title: insightTitle,
@@ -563,6 +572,92 @@ function notificationPayload(phrase, insightTitle, slotKey) {
     icon: '/icons/icon-192.png',
     badge: '/icons/favicon-32.png',
   };
+}
+
+const TEST_COPY = {
+  en: {
+    title: 'WalletPlanner test',
+    body: 'Notifications are working. Tap to add today’s income and expenses.',
+  },
+  bn: {
+    title: 'ওয়ালেটপ্ল্যানার পরীক্ষা',
+    body: 'নোটিফিকেশন কাজ করছে। আজকের আয় ও ব্যয় যোগ করতে ট্যাপ করুন।',
+  },
+};
+
+/**
+ * Admin test push: send one test message to every registered browser
+ * subscription and Android device of an active account.
+ */
+export async function sendTestNotifications(env, now = Date.now()) {
+  const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  const androidReady = fcmConfigured(env);
+  if (!webReady && !androidReady) {
+    return { skipped: true, reason: 'not_configured', sent: 0, web: 0, android: 0, failed: 0 };
+  }
+  const subResult = webReady
+    ? await env.DB.prepare(
+      `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.lang
+         FROM push_subscriptions s
+         JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.is_active = 1`
+    ).all()
+    : { results: [] };
+  const deviceResult = androidReady
+    ? await env.DB.prepare(
+      `SELECT d.id, d.token, d.lang
+         FROM push_devices d
+         JOIN users u ON u.id = d.user_id AND u.deleted_at IS NULL AND u.is_active = 1
+        WHERE d.platform = 'android'`
+    ).all()
+    : { results: [] };
+  const subscriptions = subResult.results || [];
+  const devices = deviceResult.results || [];
+  let web = 0;
+  let android = 0;
+  const errors = [];
+  const tag = `wp-test-${now}`;
+
+  for (const subscription of subscriptions) {
+    const copy = TEST_COPY[notificationLang(subscription.lang)] || TEST_COPY.en;
+    const payload = {
+      title: copy.title,
+      body: copy.body,
+      tag,
+      url: '/',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/favicon-32.png',
+    };
+    try {
+      const res = await sendWebPush(env, subscription, payload);
+      if (res.ok) web += 1;
+      else if (res.gone) {
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(subscription.id).run();
+      } else errors.push({ channel: 'web', status: res.status });
+    } catch (error) {
+      errors.push({ channel: 'web', error: error?.message || String(error) });
+    }
+  }
+
+  for (const device of devices) {
+    const copy = TEST_COPY[notificationLang(device.lang)] || TEST_COPY.en;
+    try {
+      const res = await sendFcm(env, device.token, {
+        title: copy.title,
+        body: copy.body,
+        data: { url: '/', slot: tag },
+        tag,
+      });
+      if (res.ok) android += 1;
+      else if (res.gone) {
+        await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
+      } else if (!res.skipped) errors.push({ channel: 'android', status: res.status, error: res.error });
+    } catch (error) {
+      errors.push({ channel: 'android', error: error?.message || String(error) });
+    }
+  }
+
+  if (errors.length) console.warn('Test notification errors:', JSON.stringify(errors.slice(0, 10)));
+  return { skipped: false, sent: web + android, web, android, failed: errors.length };
 }
 
 /**
@@ -620,8 +715,9 @@ export async function runScheduledPush(env, now = Date.now()) {
       const code = notificationLang(lang);
       if (!cache.has(code)) cache.set(code, renderInsights(insightData, code));
       const rendered = cache.get(code);
-      const index = (slotIndex + local.day) % rendered.phrases.length;
-      return { title: rendered.title, body: rendered.phrases[index] };
+      const phrase = randomItem(rendered.phrases);
+      const body = rendered.reminder ? `${phrase} ${rendered.reminder}` : phrase;
+      return { title: rendered.title, body };
     };
 
     let delivered = 0;

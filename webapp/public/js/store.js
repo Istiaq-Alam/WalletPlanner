@@ -92,8 +92,13 @@ export function isCardWallet(wallet) {
 
 /** True when the entry belongs to a card wallet. */
 export function isCardTransaction(tx, walletById) {
-  if (!tx || !walletById) return false;
-  return isCardWallet(walletById.get(tx.wallet_id));
+  if (!tx) return false;
+  const wallet = walletById?.get ? walletById.get(tx.wallet_id) : null;
+  if (wallet) return isCardWallet(wallet);
+  // Old Metro card rows can outlive their wallet row. They still belong to
+  // the card ledger, so they never change the main balance or main trend.
+  if (String(tx.external_ref || '').startsWith('mrt:')) return true;
+  return tx.category_id === 'cat_mrt_recharge';
 }
 
 /**
@@ -103,9 +108,10 @@ export function isCardTransaction(tx, walletById) {
  */
 export function totals(transactions, walletById = null, { scope = 'all' } = {}) {
   const base = getSettings().currency;
+  const hasWalletMap = Boolean(walletById && typeof walletById.get === 'function');
   const rows = (transactions || []).filter((tx) => {
     if (!inBaseCurrency(tx, walletById, base)) return false;
-    if (scope === 'main') return !isCardTransaction(tx, walletById);
+    if (scope === 'main') return (!hasWalletMap || Boolean(walletById.get(tx.wallet_id))) && !isCardTransaction(tx, walletById);
     if (scope === 'cards') return isCardTransaction(tx, walletById);
     return true;
   });
@@ -146,7 +152,7 @@ export function walletBalances(data) {
 /** Total sums base-currency wallets except the separate card wallets. */
 export function totalBalance(data) {
   return walletBalances(data)
-    .filter((row) => row.inBaseCurrency && !row.isCard)
+    .filter((row) => row.wallet.id && row.inBaseCurrency && !row.isCard)
     .reduce((sum, row) => sum + row.balance, 0);
 }
 
@@ -169,7 +175,8 @@ export function budgetProgress(data, year, month) {
   const { start, end } = monthBounds(year, month);
   const wallets = walletMap(data);
   const monthTx = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && wallets.get(tx.wallet_id)
+      && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
   const categorySpent = new Map();
   for (const tx of monthTx) {
     categorySpent.set(tx.category_id, (categorySpent.get(tx.category_id) || 0) + (Number(tx.amount_minor) || 0));
@@ -268,7 +275,8 @@ export function spendingByCategory(data, start, end) {
   const categories = categoryMap(data);
   const wallets = walletMap(data);
   const expenses = transactionsBetween(data.transactions, start, end)
-    .filter((tx) => tx.type === 'expense' && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
+    .filter((tx) => tx.type === 'expense' && wallets.get(tx.wallet_id)
+      && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
   const map = new Map();
   for (const tx of expenses) {
     const entry = map.get(tx.category_id) || { categoryId: tx.category_id, value: 0 };

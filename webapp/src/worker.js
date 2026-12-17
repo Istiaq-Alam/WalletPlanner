@@ -62,6 +62,7 @@ import {
   normalizeNotificationTimes,
   getGlobalNotificationTimes,
   saveGlobalNotificationTimes,
+  sendTestNotifications,
   validTimeZone,
 } from './notifications.js';
 
@@ -1841,6 +1842,15 @@ async function adminNotificationTimesSave(request, env) {
   return json({ data: saved });
 }
 
+/** POST /api/admin/notifications/test — one push to every registered channel. */
+async function adminNotificationTest(env) {
+  const result = await sendTestNotifications(env, nowMs());
+  if (result.skipped) return fail(503, 'Push notifications are not configured', 'not_configured');
+  return json({
+    data: { sent: result.sent, web: result.web, android: result.android, failed: result.failed },
+  });
+}
+
 async function handleAdmin(request, env, path, auth) {
   const method = request.method;
   if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
@@ -1848,6 +1858,7 @@ async function handleAdmin(request, env, path, auth) {
     return json({ data: { times: await getGlobalNotificationTimes(env) } });
   }
   if (path === '/api/admin/notifications' && method === 'POST') return adminNotificationTimesSave(request, env);
+  if (path === '/api/admin/notifications/test' && method === 'POST') return adminNotificationTest(env);
   if (path === '/api/admin/users' && method === 'GET') return adminUsers(env);
   if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);

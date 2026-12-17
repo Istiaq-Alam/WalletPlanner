@@ -32,7 +32,7 @@ export async function render(root) {
   const stats = totals(rows, wallets, { scope: 'main' });
   // The main trend counts money in the base currency outside card wallets.
   // Cards get their own trend below, so the two never mix.
-  const baseRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
+  const baseRows = rows.filter((tx) => wallets.has(tx.wallet_id) && inBaseCurrency(tx, wallets) && !isCardTransaction(tx, wallets));
   const cardRows = rows.filter((tx) => inBaseCurrency(tx, wallets) && isCardTransaction(tx, wallets));
   const split = spendingByCategory(data, range.start, range.end);
   const previous = periodRange(period, true);
