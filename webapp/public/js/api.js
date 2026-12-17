@@ -29,7 +29,7 @@ import {
   queueSettings,
 } from './db-offline.js';
 
-const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
+const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'transfers', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
 const SYNC_INTERVAL_MS = 60_000;
 
 /** Set once this device has offered its local rows to the account. */
@@ -218,6 +218,9 @@ export function syncNow({ force = false } = {}) {
       }
       for (const item of payload.deleted || []) {
         if (!item || !item.id || !TABLES.includes(item.table)) continue;
+        // A row already deleted on the server must not be offered back by the
+        // first-sync local snapshot below.
+        seen.add(`${item.table}:${item.id}`);
         await removeLocalRow(item.table, item.id);
       }
       if (payload.server_time) await setMeta('sync_cursor', payload.server_time);

@@ -243,6 +243,13 @@ const STEPS = [
     bodyKey: 'tour.stepGoalsBody',
   },
   {
+    id: 'goalsAuto',
+    route: '/',
+    target: '[data-tour="goals-section"]',
+    titleKey: 'tour.stepGoalsAutoTitle',
+    bodyKey: 'tour.stepGoalsAutoBody',
+  },
+  {
     id: 'settings',
     route: '/',
     target: '[data-tour="settings-btn"]',
@@ -274,6 +281,13 @@ const STEPS = [
     target: '[data-tour="setting-categories"]',
     titleKey: 'tour.stepCategoriesTitle',
     bodyKey: 'tour.stepCategoriesBody',
+  },
+  {
+    id: 'recurring',
+    route: '/settings',
+    target: '[data-tour="setting-recurring"]',
+    titleKey: 'tour.stepRecurringTitle',
+    bodyKey: 'tour.stepRecurringBody',
   },
   {
     id: 'notifications',
@@ -339,6 +353,22 @@ const STEPS = [
     onEnter: async () => {
       await nextFrames(1);
       if (!findVisibleTarget('[data-tour="entry-fields"]') && !document.querySelector('.sheet-backdrop')) {
+        document.getElementById('fab')?.click();
+      }
+    },
+    onLeave: ({ nextId } = {}) => {
+      if (nextId !== 'transfer') closeTourEntry();
+    },
+  },
+  {
+    id: 'transfer',
+    route: '/',
+    target: '[data-tour="entry-transfer"]',
+    titleKey: 'tour.stepTransferTitle',
+    bodyKey: 'tour.stepTransferBody',
+    onEnter: async () => {
+      await nextFrames(1);
+      if (!findVisibleTarget('[data-tour="entry-transfer"]') && !document.querySelector('.sheet-backdrop')) {
         document.getElementById('fab')?.click();
       }
     },
@@ -638,7 +668,9 @@ async function goTo(next, { initial = false } = {}) {
   const previous = STEPS[index];
   cleanupStep();
   if (!initial && previous?.onLeave) {
-    try { previous.onLeave(); } catch { /* closing an optional sheet must not stop the tour */ }
+    try {
+      previous.onLeave({ nextId: STEPS[clamped]?.id });
+    } catch { /* closing an optional sheet must not stop the tour */ }
   }
   index = clamped;
   const step = STEPS[index];

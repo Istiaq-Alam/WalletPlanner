@@ -90,10 +90,15 @@ const TABLES = {
       'recurrence_occurrence_date_millis', 'transaction_at', 'is_pending', 'external_ref', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'transaction_at'],
   },
+  transfers: {
+    columns: ['id', 'user_id', 'from_wallet_id', 'to_wallet_id', 'amount_minor', 'fee_minor', 'note', 'transfer_at',
+      'created_at', 'updated_at', 'deleted_at'],
+    required: ['id', 'from_wallet_id', 'to_wallet_id', 'amount_minor', 'transfer_at'],
+  },
   recurring_transactions: {
-    columns: ['id', 'user_id', 'type', 'category_id', 'amount_minor', 'note', 'icon_key', 'repeat_type', 'repeat_start_date_millis',
+    columns: ['id', 'user_id', 'type', 'category_id', 'wallet_id', 'amount_minor', 'note', 'icon_key', 'repeat_type', 'repeat_start_date_millis',
       'repeat_end_type', 'repeat_end_date_millis', 'repeat_interval', 'repeat_week_days', 'repeat_month_days',
-      'last_processed_date_millis', 'created_at', 'updated_at', 'deleted_at'],
+      'last_processed_date_millis', 'is_paused', 'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'type', 'category_id', 'amount_minor', 'repeat_type'],
   },
   budgets: {
@@ -106,13 +111,13 @@ const TABLES = {
   },
   goals: {
     columns: ['id', 'user_id', 'name', 'target_amount_minor', 'saved_amount_minor', 'start_date_millis', 'target_date_millis',
-      'icon_key', 'color_key', 'funding_type', 'funding_amount_minor',
+      'wallet_id', 'icon_key', 'color_key', 'funding_type', 'funding_amount_minor',
       'auto_contribution_last_processed_year_month_key', 'is_force_completed', 'is_completed',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'name', 'target_amount_minor', 'target_date_millis'],
   },
   goal_details: {
-    columns: ['id', 'user_id', 'goal_id', 'amount_minor', 'type', 'contribution_year_month_key', 'is_pending',
+    columns: ['id', 'user_id', 'goal_id', 'wallet_id', 'amount_minor', 'type', 'contribution_year_month_key', 'is_pending',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id', 'goal_id', 'amount_minor', 'type'],
   },
@@ -231,11 +236,66 @@ function ownsRow(table, row, userId) {
   return isGlobalDefaultCategory(table, row);
 }
 
+/** Delete a list of child rows and leave a tombstone for each one. */
+async function deleteRowsWithTombstones(env, table, rows, userId, now) {
+  for (let index = 0; index < rows.length; index += 40) {
+    const chunk = rows.slice(index, index + 40);
+    const statements = [];
+    for (const item of chunk) {
+      statements.push(
+        env.DB.prepare(`DELETE FROM ${table} WHERE id = ? AND user_id = ?`).bind(item.id, userId),
+        env.DB.prepare(
+          `INSERT INTO deleted_rows (table_name, row_id, user_id, deleted_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(table_name, row_id) DO UPDATE SET user_id = excluded.user_id, deleted_at = excluded.deleted_at`
+        ).bind(table, item.id, userId, now),
+      );
+    }
+    if (statements.length) await env.DB.batch(statements);
+  }
+}
+
 /**
  * Remove one owned ledger row from D1 and its receipt from R2 at once.
- * A small tombstone stays for 30 days so other devices drop their copy.
+ * Child rows are removed and dangling wallet links are cleared so D1 has no
+ * unreachable data. A small tombstone stays for 30 days so other devices drop
+ * their copy too.
  */
 async function deleteRowPermanently(env, table, row, userId, now) {
+  if (table === 'wallets') {
+    const { results: transfers = [] } = await env.DB.prepare(
+      'SELECT id FROM transfers WHERE user_id = ? AND (from_wallet_id = ? OR to_wallet_id = ?)'
+    ).bind(userId, row.id, row.id).all();
+    await deleteRowsWithTombstones(env, 'transfers', transfers || [], userId, now);
+    // Ledger history stays, but it is no longer tied to the removed wallet.
+    await env.DB.batch([
+      env.DB.prepare('UPDATE transactions SET wallet_id = NULL, updated_at = ? WHERE user_id = ? AND wallet_id = ?')
+        .bind(now, userId, row.id),
+      env.DB.prepare('UPDATE recurring_transactions SET wallet_id = NULL, updated_at = ? WHERE user_id = ? AND wallet_id = ?')
+        .bind(now, userId, row.id),
+      env.DB.prepare('UPDATE goals SET wallet_id = NULL, updated_at = ? WHERE user_id = ? AND wallet_id = ?')
+        .bind(now, userId, row.id),
+      env.DB.prepare('UPDATE goal_details SET wallet_id = NULL, updated_at = ? WHERE user_id = ? AND wallet_id = ?')
+        .bind(now, userId, row.id),
+    ]);
+  }
+  if (table === 'goals') {
+    const { results: details = [] } = await env.DB.prepare(
+      'SELECT id FROM goal_details WHERE user_id = ? AND goal_id = ?'
+    ).bind(userId, row.id).all();
+    await deleteRowsWithTombstones(env, 'goal_details', details || [], userId, now);
+  }
+  if (table === 'categories') {
+    const { results: details = [] } = await env.DB.prepare(
+      'SELECT id FROM budget_details WHERE user_id = ? AND category_id = ?'
+    ).bind(userId, row.id).all();
+    await deleteRowsWithTombstones(env, 'budget_details', details || [], userId, now);
+    const { results: recurring = [] } = await env.DB.prepare(
+      'SELECT id FROM recurring_transactions WHERE user_id = ? AND category_id = ?'
+    ).bind(userId, row.id).all();
+    await deleteRowsWithTombstones(env, 'recurring_transactions', recurring || [], userId, now);
+    await env.DB.prepare('DELETE FROM category_overrides WHERE user_id = ? AND category_id = ?')
+      .bind(userId, row.id).run();
+  }
   const results = await env.DB.batch([
     env.DB.prepare(`DELETE FROM ${table} WHERE id = ? AND user_id = ?`).bind(row.id, userId),
     env.DB.prepare(
@@ -255,6 +315,8 @@ function coerce(column, value) {
   if (typeof value === 'boolean') return column === 'icon_key' ? String(value) : Number(value);
   switch (column) {
     case 'amount_minor':
+    case 'fee_minor':
+    case 'transfer_at':
     case 'opening_balance_minor':
     case 'saved_amount_minor':
     case 'monthly_income_minor':
@@ -271,6 +333,7 @@ function coerce(column, value) {
     case 'year':
     case 'is_default':
     case 'is_pending':
+    case 'is_paused':
     case 'is_every_month':
     case 'is_completed':
     case 'is_force_completed':
@@ -327,7 +390,9 @@ async function upsertRow(env, table, input, now, userId) {
     if (row.repeat_week_days == null) row.repeat_week_days = '';
     if (row.repeat_month_days == null) row.repeat_month_days = '';
     if (row.icon_key == null || row.icon_key === '') row.icon_key = 'repeat';
+    if (row.is_paused == null) row.is_paused = 0;
   }
+  if (table === 'transfers' && row.fee_minor == null) row.fee_minor = 0;
   if (table === 'goals' && row.saved_amount_minor == null) row.saved_amount_minor = 0;
 
   // Ownership is decided here, never by the client payload.
@@ -372,8 +437,14 @@ async function upsertRow(env, table, input, now, userId) {
   return env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(row.id).first();
 }
 
+/** Effective currency of a wallet row; null means the account base currency. */
+function walletRuleCurrency(wallet) {
+  const type = String(wallet?.type || '').toLowerCase();
+  return (type === 'bank' || type === 'card') && wallet?.currency ? wallet.currency : null;
+}
+
 /** Business rules enforced on the server, mirroring the Android app. */
-async function checkRules(env, table, row, previous, userId) {
+async function checkRules(env, table, row, previous, userId, options = {}) {
   if (table === 'transactions') {
     if (!['income', 'expense'].includes(row.type)) {
       throw Object.assign(new Error('Transaction type must be income or expense'), { status: 422 });
@@ -391,6 +462,46 @@ async function checkRules(env, table, row, previous, userId) {
       if (!wallet) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
     }
   }
+  if (table === 'transfers') {
+    if (!row.from_wallet_id || !row.to_wallet_id) {
+      throw Object.assign(new Error('A transfer needs both wallets'), { status: 422 });
+    }
+    if (row.from_wallet_id === row.to_wallet_id) {
+      throw Object.assign(new Error('Pick two different wallets'), { status: 422 });
+    }
+    if (Number(row.amount_minor) <= 0) {
+      throw Object.assign(new Error('Amount must be greater than zero.'), { status: 422 });
+    }
+    if (Number(row.fee_minor || 0) < 0) {
+      throw Object.assign(new Error('Fee cannot be negative'), { status: 422 });
+    }
+    const from = await env.DB.prepare('SELECT * FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+      .bind(row.from_wallet_id, userId).first();
+    const to = await env.DB.prepare('SELECT * FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+      .bind(row.to_wallet_id, userId).first();
+    if (!from || !to) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
+    if (walletRuleCurrency(from) !== walletRuleCurrency(to)) {
+      throw Object.assign(new Error('Use wallets with the same currency'), { status: 422 });
+    }
+  }
+  if (table === 'recurring_transactions') {
+    if (!['income', 'expense'].includes(row.type)) {
+      throw Object.assign(new Error('Recurring type must be income or expense'), { status: 422 });
+    }
+    if (Number(row.amount_minor) <= 0) {
+      throw Object.assign(new Error('Amount must be greater than zero.'), { status: 422 });
+    }
+    if (row.wallet_id) {
+      const wallet = await env.DB.prepare('SELECT id FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+        .bind(row.wallet_id, userId).first();
+      if (!wallet) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
+    }
+  }
+  if (table === 'goal_details' && row.wallet_id) {
+    const wallet = await env.DB.prepare('SELECT id FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+      .bind(row.wallet_id, userId).first();
+    if (!wallet) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
+  }
   if (table === 'wallets' && !row.name) {
     throw Object.assign(new Error('A wallet needs a name'), { status: 422 });
   }
@@ -407,7 +518,13 @@ async function checkRules(env, table, row, previous, userId) {
     if (Number(row.saved_amount_minor) > Number(row.target_amount_minor)) {
       throw Object.assign(new Error('Saved amount cannot exceed target amount.'), { status: 422 });
     }
-    if (previous && Number(previous.saved_amount_minor) !== Number(row.saved_amount_minor)) {
+    if (row.wallet_id) {
+      const wallet = await env.DB.prepare('SELECT id FROM wallets WHERE id = ? AND deleted_at IS NULL AND user_id = ?')
+        .bind(row.wallet_id, userId).first();
+      if (!wallet) throw Object.assign(new Error('Unknown wallet'), { status: 422 });
+    }
+    if (previous && Number(previous.saved_amount_minor) !== Number(row.saved_amount_minor)
+      && !options.explicitGoalLedger) {
       // Keep the ledger in step with the goal balance.
       const delta = Number(row.saved_amount_minor) - Number(previous.saved_amount_minor);
       const now = nowMs();
@@ -1143,6 +1260,15 @@ async function handleSyncPost(request, env, userId) {
   const changes = Array.isArray(body?.changes) ? body.changes : [];
   if (changes.length > 500) return fail(413, 'Too many changes in one batch', 'too_large');
 
+  // When a client sends its own goal ledger rows in this batch, do not let
+  // the goals rule add a second copy of the same movement.
+  const explicitGoalLedger = new Set(
+    changes
+      .filter((change) => String(change?.table || '').replace(/-/g, '_') === 'goal_details' && change?.op !== 'delete')
+      .map((change) => change?.data?.goal_id)
+      .filter(Boolean)
+  );
+
   const applied = [];
   const rejected = [];
   for (const change of changes) {
@@ -1177,7 +1303,9 @@ async function handleSyncPost(request, env, userId) {
         } else {
           try {
             const saved = await upsertRow(env, table, data, now, userId);
-            await checkRules(env, table, saved, previous, userId);
+            await checkRules(env, table, saved, previous, userId, {
+              explicitGoalLedger: explicitGoalLedger.has(saved.id),
+            });
             applied.push({ table, op: 'upsert', id: saved.id });
           } catch (error) {
             if (error.code === 'external_ref_taken') {
@@ -1521,7 +1649,7 @@ async function adminPatchUser(request, env, targetId, actingUser) {
 const USER_ROW_TABLES = [
   'goal_details', 'goals',
   'budget_details', 'budgets',
-  'transactions', 'recurring_transactions',
+  'transfers', 'transactions', 'recurring_transactions',
   'wallets', 'categories', 'settings', 'push_subscriptions', 'push_devices', 'notification_log',
 ];
 

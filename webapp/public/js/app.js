@@ -4,6 +4,7 @@
  */
 
 import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
+import { processAutomations } from './automation.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
 import { toast, isAccountActive, presenceDot, fmtWalletMoney, walletCurrency } from './ui.js';
@@ -47,9 +48,28 @@ function requestPersistentStorage() {
     .catch(() => {});
 }
 
+let automationBusy = false;
+async function runAutomations({ notify = true } = {}) {
+  if (!getActiveUserId() || automationBusy) return { postedRecurring: 0, autoSaved: 0 };
+  automationBusy = true;
+  try {
+    const result = await processAutomations();
+    if (notify && (result.postedRecurring || result.autoSaved)) {
+      window.dispatchEvent(new Event('wp:changed'));
+    }
+    return result;
+  } catch (error) {
+    console.warn('Automation failed', error);
+    return { postedRecurring: 0, autoSaved: 0 };
+  } finally {
+    automationBusy = false;
+  }
+}
+
 async function boot() {
   lockBrowserGestures();
   await seedDefaults();
+  await runAutomations({ notify: false });
   applyTheme();
   applyTranslations(document);
   startRouter();
@@ -128,6 +148,7 @@ async function boot() {
   window.addEventListener('wp:auth-changed', () => {
     stopActiveTour();
     reloadRoute();
+    runAutomations();
     initNotifications();
   });
 
@@ -182,8 +203,12 @@ async function boot() {
     toast(message);
     window.dispatchEvent(new Event('wp:changed'));
   });
-  // A finished pull means other devices wrote rows: redraw what is on screen.
-  window.addEventListener('wp:synced', () => refresh());
+  // A finished pull means other devices wrote rows: run due automations and
+  // redraw what is on screen.
+  window.addEventListener('wp:synced', async () => {
+    await runAutomations();
+    refresh();
+  });
   window.addEventListener('wp:sync', paintSyncState);
   window.addEventListener('wp:lang-changed', () => {
     applyTranslations(document);
@@ -206,6 +231,13 @@ async function boot() {
   startSyncLoop();
   paintSyncState();
   window.addEventListener('load', paintSyncState);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') runAutomations();
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible') runAutomations();
+  }, 5 * 60_000);
 
   initNotifications();
 

@@ -834,6 +834,16 @@
 
 .goal-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 
+.goal-meta { margin-top: 2px; }
+
+.goal-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.goal-actions .btn { min-height: 44px; }
+
 .goal-main .card-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -936,6 +946,7 @@
 
 .tx-amount.income { color: var(--income-color); }
 .tx-amount.expense { color: var(--expense-color); }
+.tx-amount.transfer { color: var(--text); }
 
 .search-wrap {
   position: relative;
@@ -2334,6 +2345,7 @@ a.setting-row { text-decoration: none; }
 
 .amount-value.income { color: var(--income-color); }
 .amount-value.expense { color: var(--expense-color); }
+.amount-value.transfer { color: var(--text); }
 
 .keypad {
   display: grid;

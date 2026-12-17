@@ -2,11 +2,11 @@
  * Activity: searchable, filterable history grouped by day.
  */
 
-import { loadAll, totals, transactionCurrency } from '../store.js';
+import { loadAll, totals, transactionCurrency, activityRows } from '../store.js';
 import {
-  escapeHtml, fmtMoney, fmtDate, fmtDayLabel, icon, openSheet, closeSheet, toast, sumBy,
+  escapeHtml, fmtMoney, fmtDate, fmtDayLabel, icon, openSheet, closeSheet, toast, sumBy, walletCurrency,
 } from '../ui.js';
-import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
+import { openEntrySheet, openTransactionDetail, openTransferDetail } from './entry-sheet.js';
 import { transactionIconKey } from '../mrt.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 
@@ -25,9 +25,9 @@ export async function render(root) {
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const base = data.settings.currency;
   const rowCurrency = (tx) => transactionCurrency(tx, wallets, base);
-  const filtered = filterRows(data.transactions, state);
+  const filtered = filterRows(activityRows(data), state, data);
   const groups = groupByDay(filtered);
-  const sums = totals(filtered, wallets);
+  const sums = totals(filtered.filter((row) => row.kind !== 'transfer'), wallets);
   const income = sums.income;
   const expense = sums.expense;
   const activeFilters = [state.wallet !== 'all', state.category !== 'all', Boolean(state.from || state.to)].filter(Boolean).length;
@@ -54,7 +54,7 @@ export async function render(root) {
     </div>
 
     <div class="chips" role="group" aria-label="${t('transactions.filterByType')}">
-      ${[['all', t('transactions.all')], ['expense', t('transactions.expenses')], ['income', t('dashboard.income')]].map(([value, label]) => `
+      ${[['all', t('transactions.all')], ['expense', t('transactions.expenses')], ['income', t('dashboard.income')], ['transfer', t('transactions.transfers')]].map(([value, label]) => `
         <button class="chip" type="button" data-type="${value}" aria-pressed="${state.type === value}">${label}</button>`).join('')}
       <button class="chip" type="button" data-filters aria-pressed="${activeFilters > 0}">
         ${icon('filter', 16)} ${t('transactions.filters')}${activeFilters ? ` (${localizeDigits(activeFilters)})` : ''}
@@ -62,7 +62,7 @@ export async function render(root) {
     </div>
 
     <div class="tx-results" id="tx-results">
-      ${filtered.length ? groups : emptyState(data.transactions.length === 0)}
+      ${filtered.length ? groups : emptyState(data.transactions.length === 0 && data.transfers.length === 0)}
     </div>
     </div>`;
 
@@ -92,6 +92,13 @@ export async function render(root) {
     button.addEventListener('click', async () => {
       const tx = data.transactions.find((row) => row.id === button.dataset.tx);
       if (tx) await openTransactionDetail(tx);
+    });
+  });
+
+  root.querySelectorAll('[data-transfer]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const transfer = data.transfers.find((row) => row.id === button.dataset.transfer);
+      if (transfer) await openTransferDetail(transfer);
     });
   });
 
@@ -129,8 +136,8 @@ export async function render(root) {
       map.get(key).push(tx);
     }
     return [...map.entries()].map(([key, list]) => {
-      // Only base-currency rows add into one net figure.
-      const counted = list.filter((tx) => rowCurrency(tx) === base);
+      // Only base-currency income/expense rows add into one net figure.
+      const counted = list.filter((tx) => tx.kind !== 'transfer' && rowCurrency(tx) === base);
       const net = sumBy(counted, (tx) => (tx.type === 'income' ? tx.amount_minor : -tx.amount_minor));
       return `
         <div>
@@ -146,6 +153,24 @@ export async function render(root) {
   }
 
   function row(tx) {
+    if (tx.kind === 'transfer') {
+      const from = wallets.get(tx.from_wallet_id);
+      const to = wallets.get(tx.to_wallet_id);
+      const fromName = from ? translateWalletName(from) : t('entry.unknownWallet');
+      const toName = to ? translateWalletName(to) : t('entry.unknownWallet');
+      const currency = from ? walletCurrency(from) : undefined;
+      const fee = Number(tx.fee_minor) || 0;
+      const meta = [`${fromName} → ${toName}`, fee > 0 ? `${t('entry.fee')} ${fmtMoney(fee, { currency })}` : ''].filter(Boolean).join(' · ');
+      return `
+        <button class="tx-row pressable" type="button" data-transfer="${escapeHtml(tx.id)}">
+          <span class="tile tile-sm" style="background:${escapeHtml(from?.color_hex || '#64748b')}">${icon('walletArrow', 20)}</span>
+          <span class="tx-main">
+            <span class="tx-title">${escapeHtml(tx.note || t('transactions.transferFallback'))}</span>
+            <span class="tx-meta">${escapeHtml(meta)}</span>
+          </span>
+          <span class="tx-amount transfer">${escapeHtml(fmtMoney(tx.amount_minor, { currency }))}</span>
+        </button>`;
+    }
     const category = categories.get(tx.category_id);
     const wallet = wallets.get(tx.wallet_id);
     const color = category?.color_hex || '#7b857f';
@@ -165,19 +190,32 @@ export async function render(root) {
   }
 }
 
-function filterRows(rows, filters) {
+function filterRows(rows, filters, data) {
   const query = filters.query.trim().toLowerCase();
   const from = filters.from ? new Date(`${filters.from}T00:00:00`).getTime() : null;
   const to = filters.to ? new Date(`${filters.to}T23:59:59`).getTime() : null;
+  const wallets = new Map((data?.wallets || []).map((wallet) => [wallet.id, wallet]));
+  const categories = new Map((data?.categories || []).map((category) => [category.id, category]));
+  const walletName = (id) => translateWalletName(wallets.get(id)) || '';
+  const categoryName = (id) => translateCategoryName(categories.get(id)) || '';
   return rows.filter((tx) => {
+    const isTransfer = tx.kind === 'transfer';
     if (filters.type !== 'all' && tx.type !== filters.type) return false;
-    if (filters.wallet !== 'all' && tx.wallet_id !== filters.wallet) return false;
-    if (filters.category !== 'all' && tx.category_id !== filters.category) return false;
+    if (filters.wallet !== 'all') {
+      if (isTransfer) {
+        if (tx.from_wallet_id !== filters.wallet && tx.to_wallet_id !== filters.wallet) return false;
+      } else if (tx.wallet_id !== filters.wallet) return false;
+    }
+    if (filters.category !== 'all') {
+      if (isTransfer || tx.category_id !== filters.category) return false;
+    }
     if (from && tx.transaction_at < from) return false;
     if (to && tx.transaction_at > to) return false;
     if (query) {
-      const haystack = `${tx.note || ''}`.toLowerCase();
-      if (!haystack.includes(query)) return false;
+      const haystack = isTransfer
+        ? `${tx.note || ''} ${walletName(tx.from_wallet_id)} ${walletName(tx.to_wallet_id)}`
+        : `${tx.note || ''} ${categoryName(tx.category_id)} ${walletName(tx.wallet_id)}`;
+      if (!haystack.toLowerCase().includes(query)) return false;
     }
     return true;
   });

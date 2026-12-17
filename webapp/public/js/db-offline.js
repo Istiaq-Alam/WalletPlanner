@@ -15,6 +15,7 @@ export const TABLES = [
   'categories',
   'wallets',
   'transactions',
+  'transfers',
   'budgets',
   'budget_details',
   'goals',
@@ -24,7 +25,7 @@ export const TABLES = [
 ];
 
 const DB_PREFIX = 'wallet_planner_u_';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORES = [...TABLES, 'outbox', 'meta', 'files'];
 const ACTIVE_KEY = 'wp_active_user_id';
 const ACCOUNTS_KEY = 'wp_accounts';
@@ -132,6 +133,19 @@ function openDb() {
       const txStore = transaction.objectStore('transactions');
       if (!txStore.indexNames.contains('by_time')) txStore.createIndex('by_time', 'transaction_at');
       if (!txStore.indexNames.contains('by_category')) txStore.createIndex('by_category', 'category_id');
+      // Drop old local soft-deleted tombstones so backups and the new snapshot
+      // push cannot upload dead rows again.
+      if (request.oldVersion > 0 && request.oldVersion < 4) {
+        for (const table of TABLES) {
+          const cursorRequest = transaction.objectStore(table).openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            if (cursor.value?.deleted_at) cursor.delete();
+            cursor.continue();
+          };
+        }
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -191,7 +205,8 @@ export async function softDeleteRow(table, id, { queue = true } = {}) {
   const existing = await getRow(table, id);
   if (!existing) return null;
   const record = { ...existing, deleted_at: Date.now(), updated_at: Date.now() };
-  await tx(table, 'readwrite', (store) => store.put(record));
+  // Remove the local copy now; the queued delete removes it from D1 too.
+  await tx(table, 'readwrite', (store) => store.delete(id));
   if (queue) await enqueue({ table, op: 'delete', data: { id } });
   return record;
 }
@@ -407,7 +422,9 @@ export async function removeDeviceAccount(userId, { wipe = true } = {}) {
 
 export async function exportAll() {
   const data = {};
-  for (const table of TABLES) data[table] = await getAll(table);
+  for (const table of TABLES) {
+    data[table] = (await getAll(table)).filter((row) => !row.deleted_at);
+  }
   data.exported_at = new Date().toISOString();
   data.app = 'WalletPlanner';
   data.version = 1;
@@ -512,7 +529,7 @@ export async function importAll(data) {
   for (const table of TABLES) {
     if (!Array.isArray(data[table])) continue;
     for (const row of data[table]) {
-      if (!row || !row.id) continue;
+      if (!row || !row.id || row.deleted_at) continue;
       // A restored backup is new data for this account: queue it like an edit.
       if (row.user_id && activeUserId && row.user_id !== activeUserId && table !== 'categories') continue;
       await putRow(table, row);

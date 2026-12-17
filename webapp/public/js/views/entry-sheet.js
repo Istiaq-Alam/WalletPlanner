@@ -2,7 +2,7 @@
  * Quick add / edit sheet.
  * A custom keypad keeps amount entry one-handed; everything else is optional
  * except the amount itself. Receipts are stored locally first and uploaded to
- * R2 by the sync engine.
+ * R2 by the sync engine. The same sheet also handles wallet-to-wallet transfers.
  */
 
 import {
@@ -23,6 +23,10 @@ export function isEntryOpen() {
   return Boolean(openEntry);
 }
 
+function live(rows) {
+  return (rows || []).filter((row) => !row.deleted_at);
+}
+
 function currentAmountText(transaction) {
   if (!transaction) return '';
   const settings = getSettings();
@@ -32,7 +36,7 @@ function currentAmountText(transaction) {
 
 function minorToText(minor, currency = null) {
   const decimals = currencyInfo(currency || getSettings().currency).decimals;
-  return (Number(minor) / 10 ** decimals).toFixed(decimals);
+  return (Number(minor || 0) / 10 ** decimals).toFixed(decimals);
 }
 
 /** Sum the keypad parts, e.g. ['60', '+', '90'] -> 150.00 in minor units. */
@@ -64,25 +68,44 @@ function receiptPreview(url, label) {
   </div>`;
 }
 
-export function openEntrySheet({ transaction = null, type = 'expense', defaults = {} } = {}) {
+async function balanceData() {
+  const [wallets, transactions, transfers, goalDetails] = await Promise.all([
+    getAll('wallets'), getAll('transactions'), getAll('transfers'), getAll('goal_details'),
+  ]);
+  return {
+    settings: getSettings(),
+    wallets: live(wallets),
+    transactions: live(transactions),
+    transfers: live(transfers),
+    goalDetails: live(goalDetails),
+  };
+}
+
+export function openEntrySheet({ transaction = null, transfer = null, type = 'expense', defaults = {} } = {}) {
   return new Promise((resolve) => {
     let categories = [];
     let wallets = [];
-    let selectedType = transaction?.type || type;
+    const editingTransfer = Boolean(transfer);
+    let selectedType = editingTransfer ? 'transfer' : (transaction?.type || (type === 'transfer' ? 'transfer' : type));
     let selectedCategory = transaction?.category_id || defaults.category_id || '';
-    let entry = currentAmountText(transaction);
+    let entry = editingTransfer ? minorToText(transfer.amount_minor) : currentAmountText(transaction);
+    let feeText = editingTransfer ? minorToText(transfer.fee_minor || 0) : '';
     let tokens = [];
     let receiptKey = transaction?.receipt_key || '';
     let objectUrl = null;
     let pendingBlob = null;
+    const isEditing = Boolean(transaction || transfer);
+    const sheetTitle = editingTransfer
+      ? t('entry.editTransferTitle')
+      : (transaction ? t('entry.editTitle') : t('entry.addTitle'));
 
     openSheet({
-      title: transaction ? t('entry.editTitle') : t('entry.addTitle'),
+      title: sheetTitle,
       render: () => `
         <div class="sheet-head">
           <div>
-            <h2 class="sheet-title">${transaction ? t('entry.editTitle') : t('entry.addTitle')}</h2>
-            <p class="field-hint">${transaction ? t('entry.editHint') : t('entry.addHint')}</p>
+            <h2 class="sheet-title">${sheetTitle}</h2>
+            <p class="field-hint">${editingTransfer ? t('entry.transferHint') : (transaction ? t('entry.editHint') : t('entry.addHint'))}</p>
           </div>
           <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">
             ${icon('close')}
@@ -90,13 +113,16 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
         </div>
         <div class="sheet-body">
           <div class="segmented segmented-wide" role="group" aria-label="${t('entry.typeGroup')}" data-tour="entry-type-toggle">
-            <button class="seg" type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}">${t('dashboard.expense')}</button>
-            <button class="seg" type="button" data-type="income" aria-pressed="${selectedType === 'income'}">${t('dashboard.income')}</button>
+            ${editingTransfer
+              ? `<button class="seg" type="button" data-type="transfer" aria-pressed="true" data-tour="entry-transfer">${t('entry.transfer')}</button>`
+              : `<button class="seg" type="button" data-type="expense" aria-pressed="${selectedType === 'expense'}">${t('dashboard.expense')}</button>
+                 <button class="seg" type="button" data-type="income" aria-pressed="${selectedType === 'income'}">${t('dashboard.income')}</button>
+                 ${transaction ? '' : `<button class="seg" type="button" data-type="transfer" aria-pressed="${selectedType === 'transfer'}" data-tour="entry-transfer">${t('entry.transfer')}</button>`}`}
           </div>
 
           <div class="amount-box" data-tour="entry-fields">
             <div class="amount-type">
-              <span>${selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income')}</span>
+              <span id="amount-type-label">${selectedType === 'transfer' ? t('entry.transfer') : (selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income'))}</span>
               <span id="amount-currency">${escapeHtml(getSettings().currency)}</span>
             </div>
             <div class="amount-value ${selectedType}" id="amount-value" aria-live="polite">${escapeHtml(currencySymbol())}${localizeDigits(entry || '0')}</div>
@@ -117,19 +143,40 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           </div>
 
           <div class="field">
-            <label class="label" for="tx-title">${t('entry.titleLabel')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+            <label class="label" for="tx-title" id="title-label">${selectedType === 'transfer' ? t('entry.note') : t('entry.titleLabel')} <span class="field-hint">${t('dashboard.optional')}</span></label>
             <input class="input" id="tx-title" maxlength="80" autocomplete="off"
-              placeholder="${t('entry.titlePlaceholder')}" value="${escapeHtml(transaction?.note || defaults.note || '')}" />
+              placeholder="${selectedType === 'transfer' ? t('entry.notePlaceholder') : t('entry.titlePlaceholder')}"
+              value="${escapeHtml(transfer?.note || transaction?.note || defaults.note || '')}" />
           </div>
 
-          <div class="field">
+          <div class="field" id="category-field" ${selectedType === 'transfer' ? 'hidden' : ''}>
             <span class="label">${t('entry.category')}</span>
             <div class="chips" id="category-chips" role="group" aria-label="${t('entry.category')}"></div>
             <p class="field-error" id="category-error" hidden>${t('entry.pickCategory')}</p>
           </div>
 
-          <div class="form-row">
+          <div id="transfer-fields" ${selectedType === 'transfer' ? '' : 'hidden'}>
+            <div class="form-row">
+              <div class="field">
+                <label class="label" for="tr-from">${t('entry.fromWallet')}</label>
+                <select class="select" id="tr-from"></select>
+              </div>
+              <div class="field">
+                <label class="label" for="tr-to">${t('entry.toWallet')}</label>
+                <select class="select" id="tr-to"></select>
+              </div>
+            </div>
             <div class="field">
+              <label class="label" for="tr-fee">${t('entry.fee')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+              <input class="input" id="tr-fee" inputmode="decimal" autocomplete="off" placeholder="0"
+                value="${escapeHtml(feeText)}" />
+              <p class="field-hint">${t('entry.feeHint')}</p>
+            </div>
+            <p class="field-error" id="transfer-error" hidden></p>
+          </div>
+
+          <div class="form-row">
+            <div class="field" id="tx-wallet-field" ${selectedType === 'transfer' ? 'hidden' : ''}>
               <label class="label" for="tx-wallet">${t('entry.wallet')}</label>
               <select class="select" id="tx-wallet"></select>
               <p class="field-error" id="wallet-error" hidden></p>
@@ -137,11 +184,11 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
             <div class="field">
               <label class="label" for="tx-date">${t('entry.date')}</label>
               <input class="input" id="tx-date" type="date" max="2999-12-31"
-                value="${transaction ? todayInputValue(transaction.transaction_at) : todayInputValue()}" />
+                value="${todayInputValue(transfer?.transfer_at || transaction?.transaction_at || Date.now())}" />
             </div>
           </div>
 
-          <div class="field">
+          <div class="field" id="receipt-field" ${selectedType === 'transfer' ? 'hidden' : ''}>
             <span class="label">${t('entry.receipt')} <span class="field-hint">${t('entry.receiptHint')}</span></span>
             <div id="receipt-slot"></div>
             <input type="file" id="receipt-input" accept="image/*" class="sr-only" />
@@ -149,29 +196,89 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           </div>
 
           <div class="sheet-actions">
-            ${transaction ? `<button class="btn danger" type="button" data-act="delete">${icon('trash', 18)} ${t('common.delete')}</button>` : ''}
-            <button class="btn primary" type="button" data-act="save">${transaction ? t('entry.saveChanges') : t('entry.addTitle')}</button>
+            ${isEditing ? `<button class="btn danger" type="button" data-act="delete">${icon('trash', 18)} ${t('common.delete')}</button>` : ''}
+            <button class="btn primary" type="button" data-act="save" id="entry-save">${isEditing ? t('entry.saveChanges') : (selectedType === 'transfer' ? t('entry.transfer') : t('entry.addTitle'))}</button>
           </div>
         </div>`,
       mount: async (sheet, close) => {
-        categories = (await getAll('categories')).filter((row) => !row.deleted_at).sort((a, b) => a.name.localeCompare(b.name));
-        wallets = (await getAll('wallets')).filter((row) => !row.deleted_at);
+        categories = live(await getAll('categories')).sort((a, b) => a.name.localeCompare(b.name));
+        wallets = live(await getAll('wallets'));
 
         const chips = sheet.querySelector('#category-chips');
         const walletSelect = sheet.querySelector('#tx-wallet');
         const amountEl = sheet.querySelector('#amount-value');
         const amountCurrencyEl = sheet.querySelector('#amount-currency');
+        const amountTypeLabel = sheet.querySelector('#amount-type-label');
         const exprEl = sheet.querySelector('#amount-expr');
         const errorEl = sheet.querySelector('#amount-error');
         const walletError = sheet.querySelector('#wallet-error');
         const categoryError = sheet.querySelector('#category-error');
+        const transferError = sheet.querySelector('#transfer-error');
         const receiptSlot = sheet.querySelector('#receipt-slot');
+        const titleLabel = sheet.querySelector('#title-label');
+        const titleInput = sheet.querySelector('#tx-title');
+        const categoryField = sheet.querySelector('#category-field');
+        const txWalletField = sheet.querySelector('#tx-wallet-field');
+        const receiptField = sheet.querySelector('#receipt-field');
+        const transferFields = sheet.querySelector('#transfer-fields');
+        const trFrom = sheet.querySelector('#tr-from');
+        const trTo = sheet.querySelector('#tr-to');
+        const trFee = sheet.querySelector('#tr-fee');
+        const saveBtn = sheet.querySelector('#entry-save');
+
+        if (editingTransfer) {
+          const fromWallet = wallets.find((row) => row.id === transfer.from_wallet_id);
+          const fromCurrency = fromWallet ? walletCurrency(fromWallet) : undefined;
+          entry = minorToText(transfer.amount_minor, fromCurrency);
+          feeText = minorToText(transfer.fee_minor || 0, fromCurrency);
+          trFee.value = feeText;
+        }
 
         if (!selectedCategory) {
           selectedCategory = categories.find((c) => c.type === selectedType)?.id || '';
         }
 
+        function walletLabel(wallet) {
+          const code = walletCurrency(wallet);
+          const suffix = wallet.type === 'bank' || wallet.type === 'card' ? ` (${code})` : '';
+          return `${translateWalletName(wallet)}${suffix}`;
+        }
+
+        function walletOptions(selectedId) {
+          return wallets.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(walletLabel(wallet))}</option>`).join('');
+        }
+
+        let fromId = transfer?.from_wallet_id || defaults.from_wallet_id || wallets.find((w) => w.is_default)?.id || wallets[0]?.id || '';
+        let toId = transfer?.to_wallet_id || defaults.to_wallet_id || '';
+
+        function paintTransferTo() {
+          const fromWallet = wallets.find((row) => row.id === trFrom.value);
+          const currency = fromWallet ? walletCurrency(fromWallet) : getSettings().currency;
+          const options = wallets.filter((wallet) => wallet.id !== trFrom.value && walletCurrency(wallet) === currency);
+          if (!options.some((wallet) => wallet.id === toId)) {
+            const preferred = wallets.find((wallet) => wallet.id === toId && wallet.id !== trFrom.value);
+            toId = preferred ? preferred.id : (options[0]?.id || '');
+          }
+          trTo.innerHTML = options.length
+            ? walletOptions(toId)
+            : `<option value="">${t('entry.noOtherWallet')}</option>`;
+        }
+
+        function paintTransferWallets() {
+          if (!wallets.length) {
+            trFrom.innerHTML = `<option value="">${t('entry.noWallet')}</option>`;
+            trTo.innerHTML = `<option value="">${t('entry.noWallet')}</option>`;
+            return;
+          }
+          if (!wallets.some((wallet) => wallet.id === fromId)) fromId = wallets[0].id;
+          trFrom.innerHTML = walletOptions(fromId);
+          trFrom.value = fromId;
+          paintTransferTo();
+          trTo.value = toId;
+        }
+
         function paintCategories() {
+          if (selectedType === 'transfer') return;
           const list = categories.filter((category) => category.type === selectedType);
           if (!list.some((category) => category.id === selectedCategory)) {
             selectedCategory = list[0]?.id || '';
@@ -182,17 +289,21 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
         function paintWallets() {
           const preferred = transaction?.wallet_id || wallets.find((w) => w.is_default)?.id || wallets[0]?.id || '';
           walletSelect.innerHTML = wallets.length
-            ? wallets.map((wallet) => {
-              const code = walletCurrency(wallet);
-              const suffix = wallet.type === 'bank' || wallet.type === 'card' ? ` (${code})` : '';
-              return `<option value="${escapeHtml(wallet.id)}" ${wallet.id === preferred ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet) + suffix)}</option>`;
-            }).join('')
+            ? walletOptions(preferred)
             : `<option value="">${t('entry.noWallet')}</option>`;
         }
 
         function selectedWalletCurrency() {
           const wallet = wallets.find((row) => row.id === walletSelect.value);
           return wallet ? walletCurrency(wallet) : getSettings().currency;
+        }
+
+        function activeCurrency() {
+          if (selectedType === 'transfer') {
+            const wallet = wallets.find((row) => row.id === trFrom.value);
+            return wallet ? walletCurrency(wallet) : getSettings().currency;
+          }
+          return selectedWalletCurrency();
         }
 
         /** Parts to add up: the keys already pressed plus the number in progress. */
@@ -204,7 +315,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
 
         function paintAmount() {
           const parts = currentParts();
-          const currency = selectedWalletCurrency();
+          const currency = activeCurrency();
           amountCurrencyEl.textContent = currency;
           if (tokens.length) {
             const total = expressionMinor(parts, currency);
@@ -217,6 +328,26 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           }
           amountEl.classList.toggle('income', selectedType === 'income');
           amountEl.classList.toggle('expense', selectedType === 'expense');
+          amountEl.classList.toggle('transfer', selectedType === 'transfer');
+        }
+
+        function updateMode() {
+          const isTransfer = selectedType === 'transfer';
+          categoryField.hidden = isTransfer;
+          txWalletField.hidden = isTransfer;
+          receiptField.hidden = isTransfer;
+          transferFields.hidden = !isTransfer;
+          titleLabel.innerHTML = `${isTransfer ? t('entry.note') : t('entry.titleLabel')} <span class="field-hint">${t('dashboard.optional')}</span>`;
+          titleInput.placeholder = isTransfer ? t('entry.notePlaceholder') : t('entry.titlePlaceholder');
+          amountTypeLabel.textContent = isTransfer
+            ? t('entry.transfer')
+            : (selectedType === 'expense' ? t('dashboard.expense') : t('dashboard.income'));
+          if (!isEditing) {
+            saveBtn.textContent = isTransfer ? t('entry.transfer') : t('entry.addTitle');
+          }
+          errorEl.hidden = true;
+          walletError.hidden = true;
+          transferError.hidden = true;
         }
 
         async function paintReceipt() {
@@ -244,8 +375,22 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
 
         paintCategories();
         paintWallets();
+        paintTransferWallets();
         paintAmount();
+        updateMode();
         walletSelect.addEventListener('change', paintAmount);
+        trFrom.addEventListener('change', () => {
+          fromId = trFrom.value;
+          paintTransferTo();
+          trTo.value = toId;
+          transferError.hidden = true;
+          paintAmount();
+        });
+        trTo.addEventListener('change', () => {
+          toId = trTo.value;
+          transferError.hidden = true;
+        });
+        trFee.addEventListener('input', () => { transferError.hidden = true; });
         await paintReceipt();
 
         sheet.querySelectorAll('[data-type]').forEach((button) => {
@@ -254,6 +399,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
             sheet.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
             paintCategories();
             paintAmount();
+            updateMode();
           });
         });
 
@@ -284,13 +430,13 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
               tokens[tokens.length - 1] = key;
             }
           } else if (key === '=') {
-            const total = expressionMinor(currentParts(), selectedWalletCurrency());
-            entry = minorToText(total, selectedWalletCurrency());
+            const total = expressionMinor(currentParts(), activeCurrency());
+            entry = minorToText(total, activeCurrency());
             tokens = [];
           } else if (key === '.') {
             if (!entry.includes('.')) entry = entry ? `${entry}.` : '0.';
           } else {
-            const decimals = currencyInfo(selectedWalletCurrency()).decimals;
+            const decimals = currencyInfo(activeCurrency()).decimals;
             if (entry.includes('.') && entry.split('.')[1].length >= decimals) return;
             if (entry === '0') entry = key;
             else if (entry.replace(/\D/g, '').length < 9) entry += key;
@@ -323,13 +469,78 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
         sheet.querySelector('[data-act="close"]').addEventListener('click', close);
 
         sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
-          const saveBtn = event.currentTarget;
-          const minor = expressionMinor(currentParts(), selectedWalletCurrency());
+          const saveButton = event.currentTarget;
+          const currency = activeCurrency();
+          const minor = expressionMinor(currentParts(), currency);
           if (!minor || minor <= 0) {
             errorEl.hidden = false;
             amountEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
             return;
           }
+          const dialogDate = sheet.querySelector('#tx-date').value;
+
+          if (selectedType === 'transfer') {
+            transferError.hidden = true;
+            const from = wallets.find((row) => row.id === trFrom.value);
+            const to = wallets.find((row) => row.id === trTo.value);
+            if (!from || !to) {
+              transferError.textContent = t('entry.transferPickWallets');
+              transferError.hidden = false;
+              return;
+            }
+            if (from.id === to.id) {
+              transferError.textContent = t('entry.transferDifferentWallets');
+              transferError.hidden = false;
+              return;
+            }
+            if (walletCurrency(from) !== walletCurrency(to)) {
+              transferError.textContent = t('entry.transferSameCurrency');
+              transferError.hidden = false;
+              return;
+            }
+            const feeMinor = trFee.value.trim() ? parseAmountToMinor(trFee.value, currency) : 0;
+            if (feeMinor < 0) {
+              transferError.textContent = t('entry.feeNegative');
+              transferError.hidden = false;
+              return;
+            }
+            const data = await balanceData();
+            const bucket = walletBalances(data).find((item) => item.wallet.id === from.id);
+            let available = bucket ? bucket.balance : 0;
+            if (transfer && transfer.from_wallet_id === from.id) {
+              available += (Number(transfer.amount_minor) || 0) + (Number(transfer.fee_minor) || 0);
+            }
+            if (minor + feeMinor > available) {
+              transferError.textContent = t('entry.notEnoughBalance', {
+                wallet: translateWalletName(from),
+                balance: fmtWalletMoney(available, currency),
+              });
+              transferError.hidden = false;
+              return;
+            }
+            setBusy(saveButton, true, isEditing ? t('common.saving') : t('entry.transferring'));
+            try {
+              const row = {
+                ...(transfer || {}),
+                from_wallet_id: from.id,
+                to_wallet_id: to.id,
+                amount_minor: minor,
+                fee_minor: feeMinor,
+                note: titleInput.value.trim() || null,
+                transfer_at: dialogDate ? inputValueToMs(dialogDate, transfer?.transfer_at) : Date.now(),
+              };
+              await putRow('transfers', row);
+              window.dispatchEvent(new Event('wp:changed'));
+              close();
+              toast(transfer ? t('entry.transferUpdated') : t('entry.transferSaved'));
+              resolve(row);
+            } catch (error) {
+              setBusy(saveButton, false);
+              toast(t('common.couldNotSave', { message: error.message }), 'error');
+            }
+            return;
+          }
+
           if (!selectedCategory) {
             categoryError.hidden = false;
             return;
@@ -338,11 +549,7 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
           // An expense may not take a wallet below zero.
           if (selectedType === 'expense' && walletSelect.value) {
             const walletId = walletSelect.value;
-            const data = {
-              settings: getSettings(),
-              wallets: await getAll('wallets'),
-              transactions: (await getAll('transactions')).filter((row) => !row.deleted_at),
-            };
+            const data = await balanceData();
             const bucket = walletBalances(data).find((item) => item.wallet.id === walletId);
             // When an expense is edited, its own amount is still free to use.
             const own = transaction && transaction.type === 'expense' && transaction.wallet_id === walletId
@@ -353,27 +560,26 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
               const wallet = wallets.find((row) => row.id === walletId);
               walletError.textContent = t('entry.notEnoughBalance', {
                 wallet: wallet ? translateWalletName(wallet) : '',
-                balance: fmtWalletMoney(available, selectedWalletCurrency()),
+                balance: fmtWalletMoney(available, activeCurrency()),
               });
               walletError.hidden = false;
               return;
             }
           }
-          setBusy(saveBtn, true, transaction ? t('common.saving') : t('entry.adding'));
+          setBusy(saveButton, true, transaction ? t('common.saving') : t('entry.adding'));
           try {
             if (pendingBlob) {
               receiptKey = await saveLocalFile(pendingBlob);
             }
-            const dateValue = sheet.querySelector('#tx-date').value;
             const row = {
               ...(transaction || {}),
               type: selectedType,
               category_id: selectedCategory,
               wallet_id: walletSelect.value || null,
               amount_minor: minor,
-              note: sheet.querySelector('#tx-title').value.trim() || null,
+              note: titleInput.value.trim() || null,
               receipt_key: receiptKey || null,
-              transaction_at: dateValue ? inputValueToMs(dateValue, transaction?.transaction_at) : Date.now(),
+              transaction_at: dialogDate ? inputValueToMs(dialogDate, transaction?.transaction_at) : Date.now(),
               is_pending: 0,
             };
             await putRow('transactions', row);
@@ -383,21 +589,29 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
             toast(transaction ? t('entry.updated') : t('entry.added'));
             resolve(row);
           } catch (error) {
-            setBusy(saveBtn, false);
+            setBusy(saveButton, false);
             toast(t('common.couldNotSave', { message: error.message }), 'error');
           }
         });
 
         sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
-          if (!transaction) return;
+          if (!isEditing) return;
           const { confirmSheet } = await import('../ui.js');
           const ok = await confirmSheet({
-            title: t('entry.deleteTitle'),
-            message: t('entry.deleteMessage'),
+            title: editingTransfer ? t('entry.transferDeleteTitle') : t('entry.deleteTitle'),
+            message: editingTransfer ? t('entry.transferDeleteMessage') : t('entry.deleteMessage'),
             confirmLabel: t('common.delete'),
             danger: true,
           });
           if (!ok) return;
+          if (editingTransfer) {
+            await softDeleteRow('transfers', transfer.id);
+            window.dispatchEvent(new Event('wp:changed'));
+            closeSheet();
+            toast(t('entry.transferDeleted'));
+            resolve(null);
+            return;
+          }
           await softDeleteRow('transactions', transaction.id);
           await syncMrtCard(transaction, null);
           if (transaction.receipt_key) await deleteReceipt(transaction.receipt_key);
@@ -413,6 +627,52 @@ export function openEntrySheet({ transaction = null, type = 'expense', defaults 
       resolve();
     });
     openEntry = true;
+  });
+}
+
+/** Read-only transfer detail, reached from Home and Activity. */
+export async function openTransferDetail(transfer) {
+  const wallets = live(await getAll('wallets'));
+  const from = wallets.find((row) => row.id === transfer.from_wallet_id);
+  const to = wallets.find((row) => row.id === transfer.to_wallet_id);
+  const currency = from ? walletCurrency(from) : undefined;
+  const fee = Number(transfer.fee_minor) || 0;
+  const fromName = from ? translateWalletName(from) : t('entry.unknownWallet');
+  const toName = to ? translateWalletName(to) : t('entry.unknownWallet');
+
+  return openSheet({
+    title: t('entry.transferDetailsTitle'),
+    render: () => `
+      <div class="sheet-head">
+        <div>
+          <p class="field-hint">${escapeHtml(fmtDate(transfer.transfer_at, 'long'))}</p>
+          <h2 class="sheet-title">${t('entry.transferDetailsTitle')}</h2>
+        </div>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="amount-box">
+          <div class="amount-type"><span>${t('entry.transfer')}</span><span>${escapeHtml(fmtDate(transfer.transfer_at))}</span></div>
+          <div class="amount-value transfer">${fmtMoney(transfer.amount_minor, { currency })}</div>
+          ${fee > 0 ? `<p class="field-hint">${t('entry.fee')}: ${fmtMoney(fee, { currency })}</p>` : ''}
+        </div>
+        <div class="field">
+          <span class="label">${t('entry.fromTo')}</span>
+          <p>${escapeHtml(fromName)} ${icon('arrowRight', 16)} ${escapeHtml(toName)}</p>
+        </div>
+        ${transfer.note ? `<div class="field"><span class="label">${t('entry.note')}</span><p>${escapeHtml(transfer.note)}</p></div>` : ''}
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${t('common.close')}</button>
+          <button class="btn primary" type="button" data-act="edit">${t('common.edit')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      sheet.querySelector('[data-act="edit"]').addEventListener('click', () => {
+        close();
+        openEntrySheet({ transfer });
+      });
+    },
   });
 }
 

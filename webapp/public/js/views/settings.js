@@ -8,8 +8,8 @@ import {
   loadAll, walletBalances, defaultWallet, transactionCurrency, isCardWallet, isCardTransaction, totals, walletMap,
 } from '../store.js';
 import {
-  escapeHtml, fmtMoney, fmtWalletMoney, icon, openSheet, closeSheet, toast, setBusy,
-  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue,
+  escapeHtml, fmtMoney, fmtWalletMoney, fmtDate, icon, openSheet, closeSheet, toast, setBusy,
+  parseAmountToMinor, currencyInfo, currencyName, CURRENCIES, todayInputValue, inputValueToMs,
   WALLET_TYPES, walletBadge, walletTypeLabel, walletTypeMeta, walletCurrency, isAccountActive, presenceDot,
 } from '../ui.js';
 import {
@@ -23,6 +23,7 @@ import {
 import { APP_VERSION } from '../version.js';
 import { isNativeApp, runUpdateCheck } from '../updates.js';
 import { request, isOnline } from '../api.js';
+import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import {
   isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
@@ -320,17 +321,27 @@ export async function render(root) {
 
     <p class="settings-section-title">${t('settings.sectionRecurring')}</p>
     <div class="list-card">
-      ${recurring.length ? recurring.map((row) => `
+      ${recurring.length ? recurring.map((row) => {
+        const wallet = data.wallets.find((item) => item.id === row.wallet_id);
+        const currency = wallet ? walletCurrency(wallet) : undefined;
+        const paused = Number(row.is_paused) === 1;
+        const next = paused ? null : nextRecurringOccurrence(row);
+        const parts = [repeatLabel(row)];
+        if (wallet) parts.push(translateWalletName(wallet));
+        if (paused) parts.push(t('settings.recurringPaused'));
+        else if (next) parts.push(t('settings.recurringNextDue', { date: fmtDate(next) }));
+        return `
         <button class="setting-row" type="button" data-recurring="${escapeHtml(row.id)}">
           <span class="setting-icon setting-icon-soft">${icon(row.icon_key || 'repeat', 20)}</span>
           <span class="setting-main">
             <span class="setting-title">${escapeHtml(row.note || t('settings.recurringFallback'))}</span>
-            <span class="setting-sub">${escapeHtml(repeatLabel(row))}</span>
+            <span class="setting-sub">${escapeHtml(parts.filter((part, index) => part && parts.indexOf(part) === index).join(' · '))}</span>
           </span>
-          <span class="setting-value ${row.type === 'income' ? 'text-income' : 'text-expense'}">${row.type === 'income' ? '+' : '−'}${fmtMoney(row.amount_minor)}</span>
-        </button>`).join('') : `
+          <span class="setting-value ${row.type === 'income' ? 'text-income' : 'text-expense'}">${row.type === 'income' ? '+' : '−'}${fmtMoney(row.amount_minor, { currency })}</span>
+        </button>`;
+      }).join('') : `
         <div class="setting-row"><span class="setting-main"><span class="setting-sub">${t('settings.recurringEmpty')}</span></span></div>`}
-      <button class="setting-row" type="button" data-add-recurring>
+      <button class="setting-row" type="button" data-add-recurring data-tour="setting-recurring">
         <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.addRecurring')}</span><span class="setting-sub">${t('settings.addRecurringSub')}</span></span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
@@ -1077,7 +1088,7 @@ function openAdjustWalletSheet(data, root) {
         }
         // Keep income and expense fixed; the opening balance absorbs the
         // difference so the wallet balance matches the amount the user typed.
-        const nextOpening = target - (row.income - row.expense);
+        const nextOpening = target - (row.income - row.expense + (row.adjustment || 0));
         if (nextOpening === (Number(row.wallet.opening_balance_minor) || 0)) {
           closeSheet();
           toast(t('settings.adjustSame'));
@@ -1213,6 +1224,19 @@ function repeatLabel(row) {
 const REPEAT_TYPES = ['monthly', 'weekly', 'yearly', 'daily'];
 
 function openRecurringSheet(existing, data, root) {
+  const baseCurrency = getSettings().currency;
+  const preferredWalletId = existing?.wallet_id && data.wallets.some((wallet) => wallet.id === existing.wallet_id)
+    ? existing.wallet_id
+    : (data.wallets.find((wallet) => wallet.is_default)?.id || '');
+  const currencyFor = (walletId) => {
+    const wallet = data.wallets.find((row) => row.id === walletId);
+    return wallet ? walletCurrency(wallet) : baseCurrency;
+  };
+  const initialWalletId = preferredWalletId;
+  const initialCurrency = existing ? currencyFor(existing.wallet_id) : currencyFor(initialWalletId);
+  const initialDecimals = currencyInfo(initialCurrency).decimals;
+  const initialAmount = existing ? (Number(existing.amount_minor) / 10 ** initialDecimals).toFixed(initialDecimals) : '';
+  let paused = Number(existing?.is_paused) === 1;
   openSheet({
     title: existing ? t('settings.recurringTitle') : t('settings.addRecurring'),
     render: () => `
@@ -1224,8 +1248,8 @@ function openRecurringSheet(existing, data, root) {
           <input class="input" id="r-note" maxlength="60" placeholder="${t('settings.recurringNamePlaceholder')}" value="${escapeHtml(existing?.note || '')}" />
         </div>
         <div class="form-row">
-          <div class="field"><label class="label" for="r-amount">${t('common.amount')}</label>
-            <input class="input" id="r-amount" inputmode="decimal" value="${existing ? (existing.amount_minor / 10 ** currencyInfo(getSettings().currency).decimals).toFixed(2) : ''}" placeholder="0.00" />
+          <div class="field"><label class="label" for="r-amount">${t('common.amount')} <span class="field-hint" id="r-currency">${escapeHtml(initialCurrency)}</span></label>
+            <input class="input" id="r-amount" inputmode="decimal" value="${escapeHtml(localizeDigits(initialAmount))}" placeholder="0.00" />
           </div>
           <div class="field"><label class="label" for="r-type">${t('settings.walletTypeLabel')}</label>
             <select class="select" id="r-type">
@@ -1234,9 +1258,16 @@ function openRecurringSheet(existing, data, root) {
             </select>
           </div>
         </div>
+        <div class="field"><label class="label" for="r-wallet">${t('entry.wallet')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+          <select class="select" id="r-wallet">
+            <option value="">${t('entry.noWallet')}</option>
+            ${data.wallets.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === initialWalletId ? 'selected' : ''}>${escapeHtml(walletLabelFor(wallet))}</option>`).join('')}
+          </select>
+        </div>
         <div class="field"><label class="label" for="r-category">${t('settings.reportCategory')}</label>
           <select class="select" id="r-category">
-            ${data.categories.map((category) => `<option value="${escapeHtml(category.id)}" ${existing?.category_id === category.id ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('')}
+            ${data.categories.filter((category) => category.type === (existing?.type === 'income' ? 'income' : 'expense'))
+              .map((category) => `<option value="${escapeHtml(category.id)}" ${existing?.category_id === category.id ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('')}
           </select>
         </div>
         <div class="field"><span class="label">${t('settings.iconLabel')}</span>
@@ -1254,6 +1285,15 @@ function openRecurringSheet(existing, data, root) {
             <input class="input" id="r-day" type="number" min="1" max="31" value="${escapeHtml(existing?.repeat_month_days || '1')}" />
           </div>
         </div>
+        <div class="field"><label class="label" for="r-start">${t('settings.recurringStartDate')}</label>
+          <input class="input" id="r-start" type="date" max="2999-12-31"
+            value="${todayInputValue(existing?.repeat_start_date_millis || Date.now())}" />
+          <p class="field-hint">${t('settings.recurringStartHint')}</p>
+        </div>
+        <div class="setting-row">
+          <span class="setting-main"><span class="setting-title">${t('settings.pauseRecurring')}</span><span class="setting-sub">${t('settings.pauseRecurringHint')}</span></span>
+          <button class="switch" type="button" role="switch" id="r-pause" aria-checked="${paused}" aria-label="${t('settings.pauseRecurring')}"></button>
+        </div>
         <p class="field-error" id="r-error" hidden>${t('settings.amountError')}</p>
         <div class="sheet-actions">
           ${existing ? `<button class="btn danger" type="button" data-act="delete">${t('common.delete')}</button>` : ''}
@@ -1269,29 +1309,60 @@ function openRecurringSheet(existing, data, root) {
         iconKey = button.dataset.icon;
         sheet.querySelectorAll('#r-icons [data-icon]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
       });
+      const categorySelect = sheet.querySelector('#r-category');
+      const typeSelect = sheet.querySelector('#r-type');
+      const walletSelect = sheet.querySelector('#r-wallet');
+      const currencyHint = sheet.querySelector('#r-currency');
+      const paintCategories = (type, preferred) => {
+        const list = data.categories.filter((category) => category.type === type);
+        if (!list.some((category) => category.id === preferred)) preferred = list[0]?.id || '';
+        categorySelect.innerHTML = list.map((category) => `<option value="${escapeHtml(category.id)}" ${category.id === preferred ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('');
+      };
+      paintCategories(typeSelect.value, existing?.category_id || '');
+      typeSelect.addEventListener('change', () => paintCategories(typeSelect.value, ''));
+      const paintCurrency = () => {
+        currencyHint.textContent = currencyFor(walletSelect.value);
+      };
+      walletSelect.addEventListener('change', paintCurrency);
+      const pauseSwitch = sheet.querySelector('#r-pause');
+      pauseSwitch.addEventListener('click', () => {
+        paused = !paused;
+        pauseSwitch.setAttribute('aria-checked', String(paused));
+      });
       const save = sheet.querySelector('[data-act="save"]');
       save.addEventListener('click', async () => {
-        const minor = parseAmountToMinor(sheet.querySelector('#r-amount').value);
+        const walletId = walletSelect.value || null;
+        const currency = currencyFor(walletId);
+        const minor = parseAmountToMinor(sheet.querySelector('#r-amount').value, currency);
         if (!minor || minor <= 0) {
           sheet.querySelector('#r-error').hidden = false;
           return;
         }
+        const startValue = sheet.querySelector('#r-start').value;
+        const wasPaused = Number(existing?.is_paused) === 1;
+        const resuming = !paused && wasPaused;
         setBusy(save, true);
         try {
           await putRow('recurring_transactions', {
             ...(existing || {}),
             note: sheet.querySelector('#r-note').value.trim() || null,
+            wallet_id: walletId,
+            is_paused: paused ? 1 : 0,
             amount_minor: minor,
-            type: sheet.querySelector('#r-type').value,
-            category_id: sheet.querySelector('#r-category').value,
+            type: typeSelect.value,
+            category_id: categorySelect.value,
             icon_key: iconKey,
             repeat_type: sheet.querySelector('#r-repeat').value,
             repeat_month_days: sheet.querySelector('#r-day').value || '',
-            repeat_start_date_millis: existing?.repeat_start_date_millis || Date.now(),
+            repeat_start_date_millis: startValue
+              ? inputValueToMs(startValue, existing?.repeat_start_date_millis)
+              : (existing?.repeat_start_date_millis || Date.now()),
             repeat_end_type: existing?.repeat_end_type || 'never',
             repeat_interval: existing?.repeat_interval || 1,
             repeat_week_days: existing?.repeat_week_days || '',
+            last_processed_date_millis: resuming ? Date.now() : (existing?.last_processed_date_millis ?? null),
           });
+          await processAutomations();
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast(t('settings.recurringSaved'));
@@ -1310,6 +1381,12 @@ function openRecurringSheet(existing, data, root) {
       });
     },
   });
+}
+
+function walletLabelFor(wallet) {
+  const code = walletCurrency(wallet);
+  const suffix = wallet.type === 'bank' || wallet.type === 'card' ? ` (${code})` : '';
+  return `${translateWalletName(wallet)}${suffix}`;
 }
 
 /* ---------------------------------- Data --------------------------------- */
@@ -1430,6 +1507,7 @@ function exportSummaryRows(data, card) {
       opening: Number(wallet.opening_balance_minor) || 0,
       income: 0,
       expense: 0,
+      adjustment: 0,
     });
   }
   for (const tx of data.transactions) {
@@ -1451,6 +1529,7 @@ function exportSummaryRows(data, card) {
         opening: 0,
         income: 0,
         expense: 0,
+        adjustment: 0,
       });
     }
     const group = groups.get(key);
@@ -1458,11 +1537,35 @@ function exportSummaryRows(data, card) {
     if (tx.type === 'income') group.income += amount;
     else group.expense += amount;
   }
+  for (const transfer of data.transfers || []) {
+    const amount = Number(transfer.amount_minor) || 0;
+    const fee = Number(transfer.fee_minor) || 0;
+    const fromWallet = wallets.get(transfer.from_wallet_id);
+    const toWallet = wallets.get(transfer.to_wallet_id);
+    if (fromWallet && isCardWallet(fromWallet) === card) {
+      const group = groups.get(fromWallet.id);
+      if (group) group.adjustment -= amount + fee;
+    }
+    if (toWallet && isCardWallet(toWallet) === card) {
+      const group = groups.get(toWallet.id);
+      if (group) group.adjustment += amount;
+    }
+  }
+  for (const detail of data.goalDetails || []) {
+    if (!detail.wallet_id) continue;
+    const wallet = wallets.get(detail.wallet_id);
+    if (!wallet || isCardWallet(wallet) !== card) continue;
+    const group = groups.get(wallet.id);
+    if (!group) continue;
+    const amount = Number(detail.amount_minor) || 0;
+    if (detail.type === 'withdrawal') group.adjustment += amount;
+    else group.adjustment -= amount;
+  }
   return [...groups.values()].map((row) => ({
     ...row,
     symbol: currencyInfo(row.currency).symbol,
-    net: row.income - row.expense,
-    balance: row.opening + row.income - row.expense,
+    net: row.income - row.expense + row.adjustment,
+    balance: row.opening + row.income - row.expense + row.adjustment,
   }));
 }
 

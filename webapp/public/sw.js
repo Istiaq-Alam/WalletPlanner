@@ -35,6 +35,7 @@ const SHELL = [
   '/js/api.js',
   '/js/db-offline.js',
   '/js/store.js',
+  '/js/automation.js',
   '/js/mrt.js',
   '/js/mrt-fare.js',
   '/js/mrt-nfc-bridge.js',

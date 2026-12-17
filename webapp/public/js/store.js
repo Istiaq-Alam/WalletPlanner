@@ -16,10 +16,11 @@ export function live(rows) {
 export async function loadAll() {
   // Old builds kept Metro cards in a separate MRT currency; convert first.
   await migrateLegacyMrtWallets();
-  const [categories, wallets, transactions, budgets, budgetDetails, recurring, goals, goalDetails] = await Promise.all([
+  const [categories, wallets, transactions, transfers, budgets, budgetDetails, recurring, goals, goalDetails] = await Promise.all([
     getAll('categories'),
     getAll('wallets'),
     getAll('transactions'),
+    getAll('transfers'),
     getAll('budgets'),
     getAll('budget_details'),
     getAll('recurring_transactions'),
@@ -30,6 +31,7 @@ export async function loadAll() {
     categories: live(categories).sort((a, b) => a.name.localeCompare(b.name)),
     wallets: live(wallets).sort((a, b) => (b.is_default - a.is_default) || a.name.localeCompare(b.name)),
     transactions: live(transactions),
+    transfers: live(transfers),
     budgets: live(budgets),
     budgetDetails: live(budgetDetails),
     recurring: live(recurring),
@@ -122,7 +124,7 @@ export function totals(transactions, walletById = null, { scope = 'all' } = {}) 
   };
 }
 
-/** Balance = opening balances + income - expenses, per wallet, with the wallet currency. */
+/** Balance = opening + income - expense + transfer/goal adjustments, per wallet. */
 export function walletBalances(data) {
   const base = data.settings.currency;
   const byWallet = new Map(data.wallets.map((wallet) => [wallet.id, {
@@ -133,20 +135,51 @@ export function walletBalances(data) {
     opening: Number(wallet.opening_balance_minor) || 0,
     income: 0,
     expense: 0,
+    adjustment: 0,
   }]));
-  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, isMetro: false, isCard: false, opening: 0, income: 0, expense: 0 };
-  for (const tx of data.transactions) {
+  const unassigned = { wallet: { id: '', name: 'No wallet', color_hex: 'var(--text-tertiary)' }, currency: base, isMetro: false, isCard: false, opening: 0, income: 0, expense: 0, adjustment: 0 };
+  for (const tx of data.transactions || []) {
     const bucket = byWallet.get(tx.wallet_id) || unassigned;
     if (tx.type === 'income') bucket.income += Number(tx.amount_minor) || 0;
     else bucket.expense += Number(tx.amount_minor) || 0;
+  }
+  for (const transfer of data.transfers || []) {
+    const amount = Number(transfer.amount_minor) || 0;
+    const fee = Number(transfer.fee_minor) || 0;
+    const from = byWallet.get(transfer.from_wallet_id);
+    const to = byWallet.get(transfer.to_wallet_id);
+    if (from) from.adjustment -= amount + fee;
+    if (to) to.adjustment += amount;
+  }
+  for (const entry of data.goalDetails || []) {
+    if (!entry.wallet_id) continue;
+    const bucket = byWallet.get(entry.wallet_id);
+    if (!bucket) continue;
+    const amount = Number(entry.amount_minor) || 0;
+    if (entry.type === 'withdrawal') bucket.adjustment += amount;
+    else bucket.adjustment -= amount;
   }
   const rows = [...byWallet.values()];
   if (unassigned.income || unassigned.expense) rows.push(unassigned);
   return rows.map((row) => ({
     ...row,
-    balance: row.opening + row.income - row.expense,
+    net: row.income - row.expense + row.adjustment,
+    balance: row.opening + row.income - row.expense + row.adjustment,
     inBaseCurrency: row.currency === base,
   }));
+}
+
+/** Transactions and wallet transfers in one list, newest first. */
+export function activityRows(data) {
+  return [
+    ...(data.transactions || []).map((tx) => ({ ...tx, kind: 'transaction' })),
+    ...(data.transfers || []).map((tr) => ({
+      ...tr,
+      kind: 'transfer',
+      type: 'transfer',
+      transaction_at: Number(tr.transfer_at) || Number(tr.created_at) || 0,
+    })),
+  ].sort((a, b) => b.transaction_at - a.transaction_at);
 }
 
 /** Total sums base-currency wallets except the separate card wallets. */

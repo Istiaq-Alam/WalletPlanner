@@ -19,7 +19,7 @@ export const ORPHAN_RECEIPT_MS = 24 * 60 * 60 * 1000;
 const USER_TABLES = [
   'goal_details', 'goals',
   'budget_details', 'budgets',
-  'transactions', 'recurring_transactions',
+  'transactions', 'transfers', 'recurring_transactions',
   'wallets', 'categories', 'settings',
 ];
 
@@ -145,14 +145,82 @@ async function cleanupLegacySoftDeletes(env, now) {
   return { rows: total, receipts, by_table: counts };
 }
 
+/** Delete rows whose parent goal, category or wallet is gone, with tombstones. */
+async function removeOrphanRows(env, table, whereSql, now) {
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO deleted_rows (table_name, row_id, user_id, deleted_at)
+       SELECT ?, id, user_id, ? FROM ${table} WHERE user_id IS NOT NULL AND (${whereSql})`
+    ).bind(table, now),
+    env.DB.prepare(`DELETE FROM ${table} WHERE (${whereSql})`),
+  ]);
+  return Number(results?.[1]?.meta?.changes || 0);
+}
+
+/** Remove child rows left behind after a parent was deleted in an older build. */
+async function cleanupOrphanRows(env, now) {
+  return {
+    goal_details: await removeOrphanRows(
+      env, 'goal_details',
+      'NOT EXISTS (SELECT 1 FROM goals g WHERE g.id = goal_details.goal_id AND g.deleted_at IS NULL AND g.user_id = goal_details.user_id)',
+      now,
+    ),
+    budget_details: await removeOrphanRows(
+      env, 'budget_details',
+      'NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = budget_details.category_id AND c.deleted_at IS NULL AND (c.user_id IS NULL OR c.user_id = budget_details.user_id))',
+      now,
+    ),
+    recurring_transactions: await removeOrphanRows(
+      env, 'recurring_transactions',
+      'NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = recurring_transactions.category_id AND c.deleted_at IS NULL AND (c.user_id IS NULL OR c.user_id = recurring_transactions.user_id))',
+      now,
+    ),
+    transfers: await removeOrphanRows(
+      env, 'transfers',
+      'NOT EXISTS (SELECT 1 FROM wallets wf WHERE wf.id = transfers.from_wallet_id AND wf.deleted_at IS NULL AND wf.user_id = transfers.user_id) OR NOT EXISTS (SELECT 1 FROM wallets wt WHERE wt.id = transfers.to_wallet_id AND wt.deleted_at IS NULL AND wt.user_id = transfers.user_id)',
+      now,
+    ),
+  };
+}
+
+/** Clear wallet links that point at a wallet that no longer exists. */
+async function cleanupDanglingLinks(env, now) {
+  const links = {};
+  for (const table of ['transactions', 'recurring_transactions', 'goals', 'goal_details']) {
+    const result = await env.DB.prepare(
+      `UPDATE ${table} SET wallet_id = NULL, updated_at = ?
+       WHERE wallet_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM wallets w WHERE w.id = ${table}.wallet_id AND w.deleted_at IS NULL AND w.user_id = ${table}.user_id
+       )`
+    ).bind(now).run();
+    links[table] = Number(result?.meta?.changes || 0);
+  }
+  if (typeof now === 'number') {
+    try {
+      const result = await env.DB.prepare(
+        `UPDATE transactions SET recurrence_template_id = NULL, updated_at = ?
+         WHERE recurrence_template_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM recurring_transactions r WHERE r.id = transactions.recurrence_template_id AND r.deleted_at IS NULL AND r.user_id = transactions.user_id
+         )`
+      ).bind(now).run();
+      links.recurrence_templates = Number(result?.meta?.changes || 0);
+    } catch { /* older schemas may not have recurrence_template_id */ }
+  }
+  return links;
+}
+
 async function runCleanup(env, now) {
   const otp = await cleanupOtps(env, now);
   const legacy = await cleanupLegacySoftDeletes(env, now);
+  const orphanRows = await cleanupOrphanRows(env, now);
+  const dangling = await cleanupDanglingLinks(env, now);
   const expired = await cleanupExpiredRows(env, now);
   const orphans = await cleanupOrphanReceipts(env, now);
   return {
     otp,
     legacy,
+    orphan_rows: orphanRows,
+    dangling_links: dangling,
     expired,
     orphan_receipts: orphans,
     cleaned_at: now,

@@ -5,16 +5,17 @@
 
 import {
   loadAll, totalBalance, walletBalances, budgetProgress, transactionsBetween, totals, goalProgress, safeToSpend,
-  transactionCurrency, isCardTransaction, isCardWallet,
+  transactionCurrency, isCardTransaction, isCardWallet, activityRows,
 } from '../store.js';
 import {
   escapeHtml, fmtMoney, fmtMoneyShort, fmtWalletMoney, fmtMonth, fmtDate, icon, monthBounds, currencySymbol,
   currentMonth, shiftMonth, openSheet, closeSheet, toast, setBusy, parseAmountToMinor,
   currencyInfo, walletCurrency,
 } from '../ui.js';
-import { putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import { getAll, putRow, softDeleteRow, getSettings } from '../db-offline.js';
+import { processAutomations } from '../automation.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
-import { openEntrySheet, openTransactionDetail } from './entry-sheet.js';
+import { openEntrySheet, openTransactionDetail, openTransferDetail } from './entry-sheet.js';
 import { animateMoneyIn, animateBars, staggerIn } from '../animate.js';
 import { haptic } from '../motion.js';
 import {
@@ -186,12 +187,13 @@ export async function render(root, { keepMetro = false } = {}) {
   const topIncome = topCategoryName(mainTx.filter((tx) => tx.type === 'income'), categories);
   const topExpense = topCategoryName(mainTx.filter((tx) => tx.type === 'expense'), categories);
   const mainWalletCount = data.wallets.filter((wallet) => !isCardWallet(wallet)).length;
-  const recent = monthTx.slice(0, 6);
+  const monthActivity = activityRows(data).filter((row) => row.transaction_at >= start && row.transaction_at <= end);
+  const recent = monthActivity.slice(0, 6);
   const now = new Date();
   const isCurrent = now.getFullYear() === month.year && now.getMonth() + 1 === month.month;
   const hidden = localStorage.getItem(HIDE_KEY) === '1';
   const install = !localStorage.getItem('wp_install_dismissed') && window.__wpInstallPrompt;
-  const firstRun = data.transactions.length === 0;
+  const firstRun = data.transactions.length === 0 && data.transfers.length === 0;
   const total = totalBalance(data);
   const symbol = currencySymbol();
   const mrtWallet = mrtCardWallets(data)[0] || null;
@@ -284,7 +286,7 @@ export async function render(root, { keepMetro = false } = {}) {
         </div>
         ${goals.length ? `
           <div class="goal-list">
-            ${goals.map((item) => goalCard(item)).join('')}
+            ${goals.map((item) => goalCard(item, wallets)).join('')}
           </div>` : `
           <div class="card empty-goal">
             <span class="empty-goal-icon" role="img" aria-label="${t('dashboard.goal')}"></span>
@@ -463,6 +465,12 @@ function wire(root, data) {
       if (item) openFundSheet({ item, root });
     });
   });
+  root.querySelectorAll('[data-withdraw-goal]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const item = goalProgress(data).find((row) => row.goal.id === button.dataset.withdrawGoal);
+      if (item) openWithdrawSheet({ item, root });
+    });
+  });
 
   root.querySelectorAll('[data-route]').forEach((link) => {
     link.addEventListener('click', (event) => {
@@ -475,6 +483,12 @@ function wire(root, data) {
     button.addEventListener('click', async () => {
       const tx = data.transactions.find((row) => row.id === button.dataset.tx);
       if (tx) await openTransactionDetail(tx);
+    });
+  });
+  root.querySelectorAll('[data-transfer]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const transfer = data.transfers.find((row) => row.id === button.dataset.transfer);
+      if (transfer) await openTransferDetail(transfer);
     });
   });
   root.querySelector('[data-install]')?.addEventListener('click', async () => {
@@ -659,7 +673,15 @@ function wireCardDeck(root, onFlip = null, onDoubleTap = null) {
   return deck;
 }
 
-function goalCard({ goal, saved, target, ratio, done }) {
+function goalCard({ goal, saved, target, ratio, done }, wallets) {
+  const linkedWallet = goal.wallet_id ? wallets.get(goal.wallet_id) : null;
+  const auto = goal.funding_type === 'fixed' && Number(goal.funding_amount_minor) > 0;
+  const meta = [
+    linkedWallet ? t('dashboard.linkedWallet', { wallet: translateWalletName(linkedWallet) }) : '',
+    auto && linkedWallet
+      ? t('dashboard.autoSaveMonthly', { amount: fmtMoney(goal.funding_amount_minor) })
+      : (auto ? t('dashboard.autoSaveNeedsWallet') : ''),
+  ].filter(Boolean).join(' · ');
   return `
     <article class="card goal-card">
       <div class="goal-top">
@@ -667,20 +689,41 @@ function goalCard({ goal, saved, target, ratio, done }) {
         <div class="goal-main">
           <p class="card-title">${escapeHtml(goal.name)}</p>
           <p class="budget-values">${t('dashboard.goalOf', { saved: fmtMoney(saved), target: fmtMoney(target) })}${done ? ` · <span class="text-income">${t('dashboard.reached')}</span>` : ''}</p>
+          ${meta ? `<p class="field-hint goal-meta">${escapeHtml(meta)}</p>` : ''}
         </div>
         <button class="icon-btn" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="${escapeHtml(t('dashboard.editGoalAria', { name: goal.name }))}">${icon('edit', 16)}</button>
       </div>
       <div class="bar" role="img" aria-label="${t('dashboard.percentSaved', { percent: Math.round(ratio * 100) })}">
         <div class="bar-fill ${done ? 'good' : ''}" data-fill="${ratio}"></div>
       </div>
-      <button class="btn mint sm block" type="button" data-fund-goal="${escapeHtml(goal.id)}" ${done ? 'disabled' : ''}>${icon('plus', 14)} ${t('dashboard.addFunds')}</button>
+      <div class="goal-actions">
+        <button class="btn mint sm" type="button" data-fund-goal="${escapeHtml(goal.id)}" ${done || saved >= target ? 'disabled' : ''}>${icon('plus', 14)} ${t('dashboard.addFunds')}</button>
+        <button class="btn sm" type="button" data-withdraw-goal="${escapeHtml(goal.id)}" ${saved <= 0 ? 'disabled' : ''}>${icon('arrowUp', 14)} ${t('dashboard.withdraw')}</button>
+      </div>
     </article>`;
 }
 
-function openGoalSheet({ item, root }) {
+function goalWriteRow(goal, saved, target) {
+  const now = Date.now();
+  return {
+    ...(goal || {}),
+    saved_amount_minor: saved,
+    is_completed: saved >= target ? 1 : 0,
+    start_date_millis: goal?.start_date_millis || now,
+    target_date_millis: goal?.target_date_millis || (now + 365 * 24 * 60 * 60 * 1000),
+  };
+}
+
+async function openGoalSheet({ item, root }) {
   const goal = item?.goal || null;
-  const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
+  const factor = 10 ** currencyInfo(getSettings().currency).decimals;
   const title = goal ? t('dashboard.editGoal') : t('dashboard.addGoalTitle');
+  const baseCurrency = getSettings().currency;
+  const walletRows = (await getAll('wallets')).filter((wallet) => !wallet.deleted_at && walletCurrency(wallet) === baseCurrency);
+  const autoAmount = goal?.funding_type === 'fixed' && Number(goal.funding_amount_minor) > 0
+    ? (Number(goal.funding_amount_minor) / factor).toFixed(2)
+    : '';
+  const linkedId = walletRows.some((wallet) => wallet.id === goal?.wallet_id) ? goal.wallet_id : '';
   openSheet({
     title,
     render: () => `
@@ -696,8 +739,23 @@ function openGoalSheet({ item, root }) {
         <div class="field">
           <label class="label" for="g-target">${t('dashboard.targetAmount')}</label>
           <input class="input" id="g-target" inputmode="decimal" autocomplete="off" placeholder="0.00"
-            value="${goal ? localizeDigits((Number(goal.target_amount_minor) / decimals).toFixed(2)) : ''}" />
+            value="${goal ? localizeDigits((Number(goal.target_amount_minor) / factor).toFixed(2)) : ''}" />
           <p class="field-error" id="g-target-error" hidden>${t('dashboard.amountPositiveError')}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="g-wallet">${t('dashboard.fundingWallet')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+          <select class="select" id="g-wallet">
+            <option value="">${t('dashboard.noWalletLink')}</option>
+            ${walletRows.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === linkedId ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))}</option>`).join('')}
+          </select>
+          <p class="field-hint">${t('dashboard.goalWalletHint')}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="g-auto">${t('dashboard.monthlyAutoSave')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+          <input class="input" id="g-auto" inputmode="decimal" autocomplete="off" placeholder="0.00"
+            value="${escapeHtml(localizeDigits(autoAmount))}" />
+          <p class="field-hint">${t('dashboard.autoSaveHint')}</p>
+          <p class="field-error" id="g-auto-error" hidden></p>
         </div>
         <div class="sheet-actions">
           ${goal ? `<button class="btn danger" type="button" data-act="delete">${t('common.remove')}</button>` : ''}
@@ -709,22 +767,49 @@ function openGoalSheet({ item, root }) {
       sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
         const name = sheet.querySelector('#g-name').value.trim();
         const target = parseAmountToMinor(sheet.querySelector('#g-target').value);
-        sheet.querySelector('#g-name-error').hidden = Boolean(name);
-        sheet.querySelector('#g-target-error').hidden = Boolean(target && target > 0);
-        if (!name || !target || target <= 0) return;
+        const walletId = sheet.querySelector('#g-wallet').value || null;
+        const autoRaw = sheet.querySelector('#g-auto').value.trim();
+        const autoMinor = autoRaw ? parseAmountToMinor(autoRaw) : 0;
         const saved = item ? item.saved : 0;
+        const nameError = sheet.querySelector('#g-name-error');
+        const targetError = sheet.querySelector('#g-target-error');
+        const autoError = sheet.querySelector('#g-auto-error');
+        nameError.hidden = Boolean(name);
+        targetError.hidden = Boolean(target && target > 0);
+        autoError.hidden = true;
+        if (!name || !target || target <= 0) return;
+        if (target < saved) {
+          targetError.textContent = t('dashboard.targetBelowSaved');
+          targetError.hidden = false;
+          return;
+        }
+        if (autoMinor < 0) {
+          autoError.textContent = t('dashboard.amountPositiveError');
+          autoError.hidden = false;
+          return;
+        }
+        if (autoMinor > 0 && !walletId) {
+          autoError.textContent = t('dashboard.autoSaveNeedsWallet');
+          autoError.hidden = false;
+          return;
+        }
         const save = event.currentTarget;
         setBusy(save, true);
         try {
-          await putRow('goals', {
-            ...(goal || {}),
-            name,
-            target_amount_minor: target,
-            saved_amount_minor: saved,
-            icon_key: goal?.icon_key || 'target',
-            color_key: goal?.color_key || 'teal',
-            is_completed: saved >= target ? 1 : 0,
-          });
+          const wasAuto = goal?.funding_type === 'fixed' && Number(goal.funding_amount_minor) > 0;
+          const row = goalWriteRow(goal, saved, target);
+          row.name = name;
+          row.target_amount_minor = target;
+          row.wallet_id = walletId;
+          row.icon_key = goal?.icon_key || 'target';
+          row.color_key = goal?.color_key || 'teal';
+          row.funding_type = autoMinor > 0 ? 'fixed' : 'manual';
+          row.funding_amount_minor = autoMinor;
+          row.auto_contribution_last_processed_year_month_key = autoMinor > 0
+            ? (wasAuto ? (goal?.auto_contribution_last_processed_year_month_key ?? null) : null)
+            : null;
+          await putRow('goals', row);
+          await processAutomations();
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast(t('dashboard.goalSaved'));
@@ -745,10 +830,15 @@ function openGoalSheet({ item, root }) {
   });
 }
 
-function openFundSheet({ item, root }) {
+async function openFundSheet({ item, root }) {
   const { goal, saved, target } = item;
-  const decimals = 10 ** currencyInfo(getSettings().currency).decimals;
+  const factor = 10 ** currencyInfo(getSettings().currency).decimals;
   const remaining = Math.max(target - saved, 0);
+  const data = await loadAll();
+  const baseCurrency = getSettings().currency;
+  const walletRows = data.wallets.filter((wallet) => walletCurrency(wallet) === baseCurrency);
+  const balances = new Map(walletBalances(data).map((row) => [row.wallet.id, row.balance]));
+  const defaultWallet = walletRows.some((wallet) => wallet.id === goal.wallet_id) ? goal.wallet_id : '';
   openSheet({
     title: t('dashboard.addFundsTitle'),
     render: () => `
@@ -759,9 +849,17 @@ function openFundSheet({ item, root }) {
         <div class="field">
           <label class="label" for="f-amount">${t('common.amount')}</label>
           <input class="input" id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0.00"
-            value="${remaining ? localizeDigits((remaining / decimals).toFixed(2)) : ''}" />
+            value="${remaining ? localizeDigits((remaining / factor).toFixed(2)) : ''}" />
           <p class="field-hint">${escapeHtml(t('dashboard.leftToTarget', { amount: fmtMoney(remaining) }))}</p>
           <p class="field-error" id="f-error" hidden>${t('dashboard.amountPositiveError')}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="f-wallet">${t('dashboard.fundingWallet')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+          <select class="select" id="f-wallet">
+            <option value="">${t('dashboard.noWallet')}</option>
+            ${walletRows.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === defaultWallet ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))} · ${escapeHtml(fmtWalletMoney(balances.get(wallet.id) || 0, walletCurrency(wallet)))}</option>`).join('')}
+          </select>
+          <p class="field-hint">${t('dashboard.fundWalletHint')}</p>
         </div>
         <div class="sheet-actions">
           <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
@@ -769,12 +867,33 @@ function openFundSheet({ item, root }) {
         </div>
       </div>`,
     mount: (sheet, close) => {
+      const errorEl = sheet.querySelector('#f-error');
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
       sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
         const amount = parseAmountToMinor(sheet.querySelector('#f-amount').value);
+        const walletId = sheet.querySelector('#f-wallet').value || '';
+        errorEl.hidden = true;
         if (!amount || amount <= 0) {
-          sheet.querySelector('#f-error').hidden = false;
+          errorEl.textContent = t('dashboard.amountPositiveError');
+          errorEl.hidden = false;
           return;
+        }
+        if (amount > remaining) {
+          errorEl.textContent = t('dashboard.fundOverRemaining', { amount: fmtMoney(remaining) });
+          errorEl.hidden = false;
+          return;
+        }
+        if (walletId) {
+          const wallet = walletRows.find((row) => row.id === walletId);
+          const available = balances.get(walletId) || 0;
+          if (amount > available) {
+            errorEl.textContent = t('dashboard.notEnoughInWallet', {
+              wallet: wallet ? translateWalletName(wallet) : '',
+              balance: fmtWalletMoney(available, walletCurrency(wallet)),
+            });
+            errorEl.hidden = false;
+            return;
+          }
         }
         const save = event.currentTarget;
         setBusy(save, true);
@@ -782,18 +901,93 @@ function openFundSheet({ item, root }) {
           const nextSaved = saved + amount;
           await putRow('goal_details', {
             goal_id: goal.id,
+            wallet_id: walletId || null,
             amount_minor: amount,
             type: 'contribution',
             created_at: Date.now(),
           });
-          await putRow('goals', {
-            ...goal,
-            saved_amount_minor: nextSaved,
-            is_completed: nextSaved >= target ? 1 : 0,
-          });
+          await putRow('goals', goalWriteRow(goal, nextSaved, target));
           window.dispatchEvent(new Event('wp:changed'));
           closeSheet();
           toast(t('dashboard.fundsAdded'));
+          render(root);
+        } catch (error) {
+          setBusy(save, false);
+          toast(t('common.couldNotSave', { message: error.message }), 'error');
+        }
+      });
+    },
+  });
+}
+
+async function openWithdrawSheet({ item, root }) {
+  const { goal, saved } = item;
+  if (saved <= 0) return;
+  const factor = 10 ** currencyInfo(getSettings().currency).decimals;
+  const data = await loadAll();
+  const baseCurrency = getSettings().currency;
+  const walletRows = data.wallets.filter((wallet) => walletCurrency(wallet) === baseCurrency);
+  const defaultWallet = walletRows.some((wallet) => wallet.id === goal.wallet_id) ? goal.wallet_id : '';
+  openSheet({
+    title: t('dashboard.withdrawTitle'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${t('dashboard.withdrawFrom', { name: goal.name })}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label class="label" for="w-amount">${t('common.amount')}</label>
+          <input class="input" id="w-amount" inputmode="decimal" autocomplete="off" placeholder="0.00"
+            value="${localizeDigits((saved / factor).toFixed(2))}" />
+          <p class="field-hint">${escapeHtml(t('dashboard.savedSoFar', { amount: fmtMoney(saved) }))}</p>
+          <p class="field-error" id="w-error" hidden>${t('dashboard.amountPositiveError')}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="w-wallet">${t('dashboard.withdrawToWallet')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+          <select class="select" id="w-wallet">
+            <option value="">${t('dashboard.noWallet')}</option>
+            ${walletRows.map((wallet) => `<option value="${escapeHtml(wallet.id)}" ${wallet.id === defaultWallet ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))}</option>`).join('')}
+          </select>
+          <p class="field-hint">${t('dashboard.withdrawWalletHint')}</p>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+          <button class="btn primary" type="button" data-act="save">${t('dashboard.withdrawTitle')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      const errorEl = sheet.querySelector('#w-error');
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
+        const amount = parseAmountToMinor(sheet.querySelector('#w-amount').value);
+        const walletId = sheet.querySelector('#w-wallet').value || null;
+        errorEl.hidden = true;
+        if (!amount || amount <= 0) {
+          errorEl.textContent = t('dashboard.amountPositiveError');
+          errorEl.hidden = false;
+          return;
+        }
+        if (amount > saved) {
+          errorEl.textContent = t('dashboard.withdrawOverSaved', { amount: fmtMoney(saved) });
+          errorEl.hidden = false;
+          return;
+        }
+        const save = event.currentTarget;
+        setBusy(save, true);
+        try {
+          const nextSaved = saved - amount;
+          const target = Number(goal.target_amount_minor) || 0;
+          await putRow('goal_details', {
+            goal_id: goal.id,
+            wallet_id: walletId,
+            amount_minor: amount,
+            type: 'withdrawal',
+            created_at: Date.now(),
+          });
+          await putRow('goals', goalWriteRow(goal, nextSaved, target));
+          window.dispatchEvent(new Event('wp:changed'));
+          closeSheet();
+          toast(t('dashboard.withdrawDone'));
           render(root);
         } catch (error) {
           setBusy(save, false);
@@ -826,6 +1020,23 @@ function walletLines(data) {
 }
 
 function transactionRow(tx, categories, walletById) {
+  if (tx.kind === 'transfer') {
+    const from = walletById.get(tx.from_wallet_id);
+    const to = walletById.get(tx.to_wallet_id);
+    const fromName = from ? translateWalletName(from) : t('entry.unknownWallet');
+    const toName = to ? translateWalletName(to) : t('entry.unknownWallet');
+    const currency = from ? walletCurrency(from) : undefined;
+    const fee = Number(tx.fee_minor) || 0;
+    return `
+      <button class="tx-row pressable" type="button" data-transfer="${escapeHtml(tx.id)}">
+        <span class="tile tile-sm" style="background:${escapeHtml(from?.color_hex || '#64748b')}">${icon('walletArrow', 20)}</span>
+        <span class="tx-main">
+          <span class="tx-title">${escapeHtml(tx.note || `${fromName} → ${toName}`)}</span>
+          <span class="tx-meta">${escapeHtml(fmtDate(tx.transaction_at))}${fee > 0 ? ` · ${escapeHtml(t('entry.fee'))} ${escapeHtml(fmtMoney(fee, { currency }))}` : ''}</span>
+        </span>
+        <span class="tx-amount transfer">${escapeHtml(fmtMoney(tx.amount_minor, { currency }))}</span>
+      </button>`;
+  }
   const category = categories.get(tx.category_id);
   const wallet = walletById.get(tx.wallet_id);
   const color = category?.color_hex || '#7b857f';
