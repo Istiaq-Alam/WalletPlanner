@@ -152,7 +152,7 @@ export default {
     notifications: 'Insights notifications',
     notificationsSub: 'Send a “What stands out” message at set times',
     notificationTimes: 'Notification times',
-    notificationTimesSub: 'Local time. Default: 11:00, 12:00, 16:00, 19:00, 22:00',
+    notificationTimesSub: 'Local time. Default: 08:00, 11:00, 12:00, 16:00, 19:00, 22:00',
     notificationTimesTitle: 'Notification times',
     notificationTimeSlot: 'Time {number}',
     notificationTimesHint: 'Messages arrive at these times in your timezone.',

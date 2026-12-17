@@ -10,7 +10,8 @@ import { getSettings, saveSettings, getActiveUserId } from './db-offline.js';
 import { currentLanguage } from './i18n.js';
 import { request, isOnline } from './api.js';
 
-export const DEFAULT_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
+export const DEFAULT_NOTIFICATION_TIMES = ['08:00', '11:00', '12:00', '16:00', '19:00', '22:00'];
+const LEGACY_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
 
 export function parseNotificationTimes(value) {
   let list = value;
@@ -26,6 +27,9 @@ export function parseNotificationTimes(value) {
   for (const item of list) {
     const text = String(item ?? '').trim();
     if (/^([01]\d|2[0-3]):[0-5]\d$/.test(text) && !out.includes(text)) out.push(text);
+  }
+  if (out.length === LEGACY_NOTIFICATION_TIMES.length && out.every((value, index) => value === LEGACY_NOTIFICATION_TIMES[index])) {
+    return DEFAULT_NOTIFICATION_TIMES.slice();
   }
   return out.length ? out : DEFAULT_NOTIFICATION_TIMES.slice();
 }

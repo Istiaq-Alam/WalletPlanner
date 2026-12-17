@@ -431,7 +431,7 @@ export const DEFAULT_SETTINGS = {
   monthly_income_minor: 0,
   monthly_savings_target_minor: 0,
   notifications_enabled: 0,
-  notification_times: '["11:00","12:00","16:00","19:00","22:00"]',
+  notification_times: '["08:00","11:00","12:00","16:00","19:00","22:00"]',
   notification_timezone: '',
   api_token: '',
   api_base: '',

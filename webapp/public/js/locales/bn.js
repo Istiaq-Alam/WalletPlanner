@@ -152,7 +152,7 @@ export default {
     notifications: 'বিশ্লেষণ বিজ্ঞপ্তি',
     notificationsSub: 'নির্ধারিত সময়ে “যা চোখে পড়ে” বার্তা পাঠান',
     notificationTimes: 'বিজ্ঞপ্তির সময়',
-    notificationTimesSub: 'স্থানীয় সময়। ডিফল্ট: 11:00, 12:00, 16:00, 19:00, 22:00',
+    notificationTimesSub: 'স্থানীয় সময়। ডিফল্ট: 08:00, 11:00, 12:00, 16:00, 19:00, 22:00',
     notificationTimesTitle: 'বিজ্ঞপ্তির সময়',
     notificationTimeSlot: 'সময় {number}',
     notificationTimesHint: 'আপনার টাইমজোন অনুযায়ী এই সময়গুলোতে বার্তা আসবে।',

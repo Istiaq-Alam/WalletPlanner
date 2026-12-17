@@ -1074,7 +1074,7 @@ function openCategorySheet(category, root) {
           </div>
         </div>
         <div class="field"><span class="label">${t('settings.colour')}</span>
-          <div class="swatches" id="cat-colors">
+          <div class="swatches swatches-category" id="cat-colors">
             ${COLORS.map((color) => `<button class="swatch" type="button" data-color="${color}" style="background:${color}"
               aria-label="${t('settings.colourAria', { color })}" aria-pressed="${(category?.color_hex || COLORS[0]) === color}"></button>`).join('')}
           </div>

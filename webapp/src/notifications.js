@@ -8,7 +8,8 @@
 import { sendWebPush } from './webpush.js';
 import { sendFcm, fcmConfigured } from './fcm.js';
 
-export const DEFAULT_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
+export const DEFAULT_NOTIFICATION_TIMES = ['08:00', '11:00', '12:00', '16:00', '19:00', '22:00'];
+const LEGACY_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
 const GLOBAL_NOTIFICATION_TIMES_KEY = 'admin_notification_times';
 const MAX_NOTIFICATION_TIMES = 8;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -52,7 +53,11 @@ function parseNotificationTimes(value) {
 /** Turn a stored setting into a clean array. Invalid data gets the defaults. */
 export function normalizeNotificationTimes(value, fallback = DEFAULT_NOTIFICATION_TIMES) {
   const parsed = parseNotificationTimes(value);
-  return parsed === null ? fallback.slice() : parsed;
+  if (parsed === null) return fallback.slice();
+  if (parsed.length === LEGACY_NOTIFICATION_TIMES.length && parsed.every((time, index) => time === LEGACY_NOTIFICATION_TIMES[index])) {
+    return DEFAULT_NOTIFICATION_TIMES.slice();
+  }
+  return parsed;
 }
 
 /** True for a valid JSON list of HH:MM times. */
@@ -66,8 +71,8 @@ export async function getGlobalNotificationTimes(env) {
     const row = await env.DB.prepare('SELECT value FROM app_meta WHERE key = ?')
       .bind(GLOBAL_NOTIFICATION_TIMES_KEY).first();
     if (row?.value) {
-      const parsed = parseNotificationTimes(row.value);
-      if (parsed !== null && parsed.length) return parsed;
+      const parsed = normalizeNotificationTimes(row.value, []);
+      if (parsed.length) return parsed;
     }
   } catch {
     // A missing app_meta row or table falls back to the defaults.

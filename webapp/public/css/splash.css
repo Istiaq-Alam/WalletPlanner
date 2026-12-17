@@ -118,7 +118,7 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   animation: splash-tag 650ms var(--ease-out, ease-out) 620ms both;
 }
 

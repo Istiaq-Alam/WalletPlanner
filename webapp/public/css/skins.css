@@ -492,7 +492,11 @@
   letter-spacing: 0.14em;
   font-size: var(--fs-2xs);
   font-weight: 800;
-  color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+:root[data-skin='vertexone'] .settings-lede {
+  color: var(--text-primary);
 }
 
 :root[data-skin='vertexone'] .card,
