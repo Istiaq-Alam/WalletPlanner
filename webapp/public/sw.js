@@ -2,7 +2,7 @@
    Static shell: cache first, refresh in the background.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.2.0';
+const VERSION = 'wallet-planner-v1.3.0';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -36,6 +36,7 @@ const SHELL = [
   '/js/mrt.js',
   '/js/mrt-fare.js',
   '/js/mrt-nfc-bridge.js',
+  '/js/notifications.js',
   '/js/i18n.js',
   '/js/locales/en.js',
   '/js/locales/bn.js',
@@ -109,6 +110,44 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+// Web Push from the Cloudflare scheduler. The content is one
+// "What stands out" phrase and opens Insights when tapped.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data ? event.data.text() : '' };
+  }
+  const title = payload.title || 'What stands out';
+  const options = {
+    body: payload.body || '',
+    icon: payload.icon || '/icons/icon-192.png',
+    badge: payload.badge || '/icons/favicon-32.png',
+    tag: payload.tag || 'walletplanner-insight',
+    renotify: true,
+    data: { url: payload.url || '/analytics' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/analytics', self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      await client.focus();
+      if ('navigate' in client) {
+        try { await client.navigate(target); } catch { /* focus is enough */ }
+      }
+      return;
+    }
+    await self.clients.openWindow(target);
+  })());
 });
 
 function isPrivatePath(pathname) {

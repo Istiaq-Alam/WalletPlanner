@@ -363,6 +363,8 @@ const ICON_PATHS = {
   arrowUp: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9z"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M14.5 9.5c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 1.2 1.2 1.6 2.5 1.9 1.3.3 2.5.7 2.5 1.9 0 1.1-1.1 1.8-2.5 1.8-1 0-1.9-.4-2.5-1.2"/>',
   gift: '<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M3.5 12.5h17"/><path d="M12 8v12"/><path d="M12 8C10 4.5 6 4 6 6.5 6 8 9 8 12 8z"/><path d="M12 8c2-3.5 6-4 6-1.5 0 1.5-3 1.5-6 1.5z"/>',
   briefcase: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V5h6v2.5"/><path d="M3 12.5h18"/>',

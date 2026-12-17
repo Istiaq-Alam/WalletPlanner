@@ -15,6 +15,7 @@ import { openAccountSheet } from './views/auth.js';
 import { t, applyTranslations, localizeDigits } from './i18n.js';
 import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
 import { applyMrtScanResult } from './mrt.js';
+import { initNotifications } from './notifications.js';
 
 /**
  * Make the app feel like an installed mobile app: no pinch or double-tap zoom,
@@ -57,6 +58,17 @@ async function boot() {
   applyTranslations(document);
   startRouter();
 
+  // Notification taps from the Android app ask the router to open Insights.
+  window.addEventListener('wp:open-route', (event) => {
+    const path = event?.detail?.path;
+    if (typeof path === 'string' && path.startsWith('/')) navigate(path);
+  });
+  const pendingOpenPath = window.__wpPendingRoute;
+  if (typeof pendingOpenPath === 'string' && pendingOpenPath.startsWith('/')) {
+    window.__wpPendingRoute = null;
+    navigate(pendingOpenPath);
+  }
+
   const fab = document.getElementById('fab');
   fab?.addEventListener('click', () => openEntrySheet({ type: 'expense' }));
 
@@ -81,7 +93,10 @@ async function boot() {
     toast(t('auth.accountDeleted'), 'error');
     navigate('/auth');
   });
-  window.addEventListener('wp:auth-changed', () => reloadRoute());
+  window.addEventListener('wp:auth-changed', () => {
+    reloadRoute();
+    initNotifications();
+  });
 
   // Ask the browser to keep this database when the device is low on space.
   requestPersistentStorage();
@@ -139,6 +154,7 @@ async function boot() {
     paintAccount();
     paintSyncState();
     refresh();
+    initNotifications();
   });
 
   window.addEventListener('online', () => {
@@ -154,6 +170,8 @@ async function boot() {
   startSyncLoop();
   paintSyncState();
   window.addEventListener('load', paintSyncState);
+
+  initNotifications();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch((error) => {

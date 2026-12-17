@@ -101,6 +101,10 @@ export async function commitSession({ token, user }, password) {
 export async function signOut({ wipe = false } = {}) {
   const id = getActiveUserId();
   try {
+    const { removeDeviceFromNotifications } = await import('../notifications.js');
+    await removeDeviceFromNotifications();
+  } catch { /* offline is fine; the session still ends */ }
+  try {
     await fetch(`${apiBase()}/api/auth/logout`, { method: 'POST' });
   } catch { /* offline is fine: the token dies on its own */ }
   if (id) {

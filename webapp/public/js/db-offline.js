@@ -430,6 +430,9 @@ export const DEFAULT_SETTINGS = {
   lang: 'en',
   monthly_income_minor: 0,
   monthly_savings_target_minor: 0,
+  notifications_enabled: 0,
+  notification_times: '["11:00","12:00","16:00","19:00","22:00"]',
+  notification_timezone: '',
   api_token: '',
   api_base: '',
 };
@@ -464,7 +467,7 @@ export function saveSettings(patch, { sync = true } = {}) {
 }
 
 /** Preferences that follow the account. Theme stays a per-device choice. */
-export const SYNCED_SETTING_KEYS = ['currency', 'locale', 'accent', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor'];
+export const SYNCED_SETTING_KEYS = ['currency', 'locale', 'accent', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor', 'notifications_enabled', 'notification_times', 'notification_timezone'];
 
 export function settingsRowId(userId = activeUserId) {
   return userId ? `set_${userId}` : null;

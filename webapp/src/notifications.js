@@ -1,0 +1,652 @@
+/**
+ * Insight notifications.
+ *
+ * API routes, channel registration (browser Web Push + Android FCM), the
+ * "What stands out" phrase builder and the scheduled sender.
+ */
+
+import { sendWebPush } from './webpush.js';
+import { sendFcm, fcmConfigured } from './fcm.js';
+
+export const DEFAULT_NOTIFICATION_TIMES = ['11:00', '12:00', '16:00', '19:00', '22:00'];
+const MAX_NOTIFICATION_TIMES = 8;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const encoder = new TextEncoder();
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+function fail(status, message, code = 'bad_request') {
+  return json({ error: { code, message } }, status);
+}
+
+function parseNotificationTimes(value) {
+  let list = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const item of list) {
+    const text = String(item ?? '').trim();
+    if (!TIME_RE.test(text)) return null;
+    if (!out.includes(text)) out.push(text);
+    if (out.length > MAX_NOTIFICATION_TIMES) return null;
+  }
+  return out;
+}
+
+/** Turn a stored setting into a clean array. Invalid data gets the defaults. */
+export function normalizeNotificationTimes(value, fallback = DEFAULT_NOTIFICATION_TIMES) {
+  const parsed = parseNotificationTimes(value);
+  return parsed === null ? fallback.slice() : parsed;
+}
+
+/** True for a valid JSON list of HH:MM times. */
+export function notificationTimesAreValid(value) {
+  return parseNotificationTimes(value) !== null;
+}
+
+export function validTimeZone(value) {
+  const zone = String(value || '').trim();
+  if (!zone || zone.length > 80) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function notificationLang(value) {
+  return String(value || '').toLowerCase().startsWith('bn') ? 'bn' : 'en';
+}
+
+/* ------------------------------- endpoints -------------------------------- */
+
+async function sha256Hex(value) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(String(value))));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function readBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+/** Routes under /api/notifications/*. Caller already authenticated the user. */
+export async function handleNotificationRoutes(request, env, path, auth) {
+  const method = request.method;
+  const userId = auth.user.id;
+
+  if (path === '/api/notifications/config' && method === 'GET') {
+    return json({
+      data: {
+        web_push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+        vapid_public_key: String(env.VAPID_PUBLIC_KEY || ''),
+        android_push: fcmConfigured(env),
+        defaults: { times: DEFAULT_NOTIFICATION_TIMES },
+      },
+    });
+  }
+
+  if (path === '/api/notifications/subscribe' && method === 'POST') {
+    const body = await readBody(request);
+    const sub = body?.subscription;
+    const endpoint = String(sub?.endpoint || '').trim();
+    const p256dh = String(sub?.keys?.p256dh || '').trim();
+    const authSecret = String(sub?.keys?.auth || '').trim();
+    if (!/^https?:\/\//i.test(endpoint) || endpoint.length > 2048) {
+      return fail(422, 'Invalid push endpoint', 'bad_subscription');
+    }
+    if (!p256dh || !authSecret || p256dh.length > 512 || authSecret.length > 128) {
+      return fail(422, 'Invalid push keys', 'bad_subscription');
+    }
+    const now = Date.now();
+    const id = `sub_${(await sha256Hex(endpoint)).slice(0, 20)}`;
+    const lang = notificationLang(body?.lang);
+    const userAgent = String(body?.user_agent || request.headers.get('user-agent') || '').slice(0, 240);
+    await env.DB.prepare(
+      `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, lang, user_agent, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET
+         user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
+         lang = excluded.lang, user_agent = excluded.user_agent, updated_at = excluded.updated_at`
+    ).bind(id, userId, endpoint, p256dh, authSecret, lang, userAgent, now, now).run();
+    return json({ data: { subscribed: true } });
+  }
+
+  if (path === '/api/notifications/unsubscribe' && method === 'POST') {
+    const body = await readBody(request);
+    const endpoint = String(body?.endpoint || '').trim();
+    if (!endpoint) return fail(422, 'Missing push endpoint', 'bad_subscription');
+    await env.DB.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')
+      .bind(userId, endpoint).run();
+    return json({ data: { subscribed: false } });
+  }
+
+  if (path === '/api/notifications/device' && method === 'POST') {
+    const body = await readBody(request);
+    const token = String(body?.token || '').trim();
+    const platform = String(body?.platform || '').trim().toLowerCase();
+    if (!token || token.length > 4096) return fail(422, 'Missing device token', 'bad_device');
+    if (platform !== 'android') return fail(422, 'Unsupported push platform', 'bad_platform');
+    const now = Date.now();
+    const tokenHash = await sha256Hex(token);
+    const id = `dev_${tokenHash.slice(0, 20)}`;
+    const lang = notificationLang(body?.lang);
+    const deviceName = String(body?.device_name || '').slice(0, 120);
+    await env.DB.prepare(
+      `INSERT INTO push_devices (id, user_id, platform, token, token_hash, device_name, lang, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(token_hash) DO UPDATE SET
+         user_id = excluded.user_id, token = excluded.token, platform = excluded.platform,
+         device_name = excluded.device_name, lang = excluded.lang, updated_at = excluded.updated_at`
+    ).bind(id, userId, platform, token, tokenHash, deviceName, lang, now, now).run();
+    return json({ data: { registered: true } });
+  }
+
+  if (path === '/api/notifications/device/remove' && method === 'POST') {
+    const body = await readBody(request);
+    const token = String(body?.token || '').trim();
+    if (token) {
+      const tokenHash = await sha256Hex(token);
+      await env.DB.prepare('DELETE FROM push_devices WHERE user_id = ? AND token_hash = ?')
+        .bind(userId, tokenHash).run();
+    } else {
+      await env.DB.prepare('DELETE FROM push_devices WHERE user_id = ?').bind(userId).run();
+    }
+    return json({ data: { registered: false } });
+  }
+
+  if (path === '/api/notifications/channels' && method === 'GET') {
+    const subs = await env.DB.prepare('SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id = ?')
+      .bind(userId).first();
+    const devices = await env.DB.prepare('SELECT COUNT(*) AS count FROM push_devices WHERE user_id = ?')
+      .bind(userId).first();
+    return json({
+      data: {
+        web: Number(subs?.count || 0),
+        android: Number(devices?.count || 0),
+        web_push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+        android_push: fcmConfigured(env),
+      },
+    });
+  }
+
+  return null;
+}
+
+/* ------------------------------ phrase builder ---------------------------- */
+
+const DEFAULT_CATEGORY_LABELS = {
+  cat_salary: { en: 'Salary', bn: 'বেতন' },
+  cat_pocket: { en: 'Pocket Money', bn: 'হাত খরচ' },
+  cat_allowance: { en: 'Allowance', bn: 'ভাতা' },
+  cat_gift_in: { en: 'Gifts In', bn: 'উপহার (আয়)' },
+  cat_food: { en: 'Food & Drink', bn: 'খাবার ও পানীয়' },
+  cat_groceries: { en: 'Groceries', bn: 'মুদি সামগ্রী' },
+  cat_utilities: { en: 'Utility Bills', bn: 'ইউটিলিটি বিল' },
+  cat_transport: { en: 'Transport', bn: 'যাতায়াত' },
+  cat_school: { en: 'School', bn: 'স্কুল' },
+  cat_fun: { en: 'Fun & Games', bn: 'মজা ও খেলাধুলা' },
+  cat_health: { en: 'Health', bn: 'স্বাস্থ্য' },
+  cat_shopping: { en: 'Shopping', bn: 'কেনাকাটা' },
+  cat_savings: { en: 'Savings', bn: 'সঞ্চয়' },
+  cat_mrt_recharge: { en: 'MRT Recharge', bn: 'এমআরটি রিচার্জ' },
+};
+
+const CURRENCY_SYMBOLS = {
+  BDT: '৳', INR: '₹', PKR: 'Rs', LKR: 'Rs', NPR: 'रू', BTN: 'Nu.', MVR: 'Rf', AFN: '؋',
+  CNY: '¥', JPY: '¥', KRW: '₩', KPW: '₩', HKD: 'HK$', TWD: 'NT$', MNT: '₮',
+  IDR: 'Rp', PHP: '₱', SGD: 'S$', MYR: 'RM', THB: '฿', VND: '₫', KHR: '៛', LAK: '₭',
+  MMK: 'K', BND: 'B$', KZT: '₸', KGS: 'сом', TJS: 'SM', TMT: 'm', UZS: "so'm",
+  AED: 'د.إ', SAR: 'SR', QAR: 'QR', KWD: 'KD', BHD: 'BD', OMR: 'RO', JOD: 'JD',
+  ILS: '₪', LBP: 'ل.ل', SYP: '£S', IQD: 'ع.د', IRR: '﷼', YER: '﷼', TRY: '₺',
+  AZN: '₼', AMD: '֏', GEL: '₾', RUB: '₽', USD: '$', EUR: '€', GBP: '£', NGN: '₦',
+  BRL: 'R$', AUD: 'A$', CAD: 'C$',
+};
+const ZERO_DECIMAL = new Set(['JPY', 'KRW', 'KPW', 'IDR', 'VND', 'KHR', 'LAK', 'MMK']);
+const THREE_DECIMAL = new Set(['KWD', 'BHD', 'OMR', 'JOD', 'IQD']);
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+
+function localizeDigits(text, lang) {
+  if (lang !== 'bn') return text;
+  return String(text).replace(/[0-9]/g, (digit) => BN_DIGITS[Number(digit)]);
+}
+
+function formatMoney(minor, settings, lang) {
+  const currency = String(settings?.currency || 'BDT').toUpperCase();
+  const decimals = ZERO_DECIMAL.has(currency) ? 0 : THREE_DECIMAL.has(currency) ? 3 : 2;
+  const value = (Number(minor) || 0) / 10 ** decimals;
+  const symbol = CURRENCY_SYMBOLS[currency] || `${currency} `;
+  const sign = value < 0 ? '-' : '';
+  const locale = lang === 'bn' ? 'bn-BD' : (String(settings?.locale || '').startsWith('en') ? settings.locale : 'en-US');
+  let body;
+  try {
+    body = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(Math.abs(value));
+  } catch {
+    body = Math.abs(value).toFixed(decimals);
+  }
+  return `${sign}${localizeDigits(symbol, lang)}${localizeDigits(body, lang)}`;
+}
+
+function formatShortDate(ts, timeZone, lang) {
+  try {
+    return new Intl.DateTimeFormat(lang === 'bn' ? 'bn-BD' : 'en-US', {
+      timeZone, month: 'short', day: 'numeric',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
+
+const TIME_ZONE_FORMATTERS = new Map();
+
+function zonedFormatter(timeZone) {
+  let formatter = TIME_ZONE_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    TIME_ZONE_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function zonedParts(timeZone, ts) {
+  const values = {};
+  for (const part of zonedFormatter(timeZone).formatToParts(new Date(ts))) {
+    if (part.type !== 'literal') values[part.type] = Number(part.value);
+  }
+  return {
+    year: values.year,
+    month: values.month,
+    day: values.day,
+    hour: values.hour,
+    minute: values.minute,
+    dateKey: `${values.year}-${pad2(values.month)}-${pad2(values.day)}`,
+    timeKey: `${pad2(values.hour)}:${pad2(values.minute)}`,
+    monthKey: `${values.year}-${pad2(values.month)}`,
+  };
+}
+
+function defaultCategoryLabel(id, row, lang) {
+  const seeded = DEFAULT_CATEGORY_LABELS[id];
+  if (seeded && (!row || row.name === seeded.en)) return seeded[lang] || seeded.en;
+  return row?.name || (lang === 'bn' ? 'অন্যান্য' : 'Other');
+}
+
+const PHRASES = {
+  en: {
+    title: 'What stands out',
+    topShare: ({ name, amount, percent }) => `${name} takes the largest share: ${amount}, or ${percent}% of spending.`,
+    spendingUp: ({ percent }) => `Spending is up ${percent}% from last month.`,
+    spendingDown: ({ percent }) => `Spending is down ${percent}% from last month.`,
+    spendingLevel: () => 'Spending is about the same as last month.',
+    spendingNew: () => 'This month has spending, but last month had none to compare.',
+    covered: ({ amount }) => `Income covered spending with ${amount} left over.`,
+    passed: ({ amount }) => `Spending passed income by ${amount}. Check the caps in Budgets.`,
+    savingsRate: ({ percent }) => `You kept ${percent}% of your income as savings.`,
+    overspentRate: ({ percent }) => `Your spending was ${percent}% more than your income.`,
+    topIncome: ({ name, amount, percent }) => `${name} is your main income: ${amount}, or ${percent}% of income.`,
+    dailyAvg: ({ amount }) => `You spend about ${amount} a day this month.`,
+    biggestExpense: ({ name, amount }) => `Your largest single expense was ${name} at ${amount}.`,
+    topDay: ({ date, amount }) => `Your highest spending day was ${date}: ${amount}.`,
+    noSpendDays: ({ count, days }) => `You had ${count} of ${days} days without spending.`,
+    targetReached: ({ amount }) => `You reached your monthly savings target by ${amount}.`,
+    targetProgress: ({ saved, target }) => `You saved ${saved} of your ${target} monthly savings target.`,
+    budgetOver: ({ amount, cap }) => `You are over your ${cap} month budget by ${amount}.`,
+    budgetNear: ({ percent, amount }) => `You used ${percent}% of your month budget. ${amount} is left.`,
+    empty: () => 'Add a transaction to see what stands out.',
+  },
+  bn: {
+    title: 'যা চোখে পড়ে',
+    topShare: ({ name, amount, percent }) => `${name}-এর অংশ সবচেয়ে বেশি: ${amount}, অর্থাৎ খরচের ${percent}%।`,
+    spendingUp: ({ percent }) => `গত মাসের চেয়ে খরচ ${percent}% বেড়েছে।`,
+    spendingDown: ({ percent }) => `গত মাসের চেয়ে খরচ ${percent}% কমেছে।`,
+    spendingLevel: () => 'গত মাসের মতোই খরচ চলছে।',
+    spendingNew: () => 'এই মাসে খরচ আছে, কিন্তু তুলনার জন্য গত মাসে কোনো খরচ ছিল না।',
+    covered: ({ amount }) => `খরচ আয়ের মধ্যে ছিল, ${amount} উদ্বৃত্ত রয়েছে।`,
+    passed: ({ amount }) => `খরচ আয়কে ${amount} ছাড়িয়ে গেছে। বাজেটে সীমা দেখুন।`,
+    savingsRate: ({ percent }) => `আপনি আয়ের ${percent}% সঞ্চয় করেছেন।`,
+    overspentRate: ({ percent }) => `আপনার খরচ আয়ের চেয়ে ${percent}% বেশি ছিল।`,
+    topIncome: ({ name, amount, percent }) => `${name} আপনার প্রধান আয়: ${amount}, অর্থাৎ আয়ের ${percent}%।`,
+    dailyAvg: ({ amount }) => `এই মাসে আপনি দিনে গড়ে প্রায় ${amount} খরচ করেন।`,
+    biggestExpense: ({ name, amount }) => `আপনার সবচেয়ে বড় একটি খরচ ছিল ${name}, ${amount}।`,
+    topDay: ({ date, amount }) => `সবচেয়ে বেশি খরচের দিন ছিল ${date}: ${amount}।`,
+    noSpendDays: ({ count, days }) => `${days} দিনের মধ্যে ${count} দিনে আপনার কোনো খরচ হয়নি।`,
+    targetReached: ({ amount }) => `আপনি মাসিক সঞ্চয় লক্ষ্য ${amount} ছাড়িয়ে গেছেন।`,
+    targetProgress: ({ saved, target }) => `মাসিক সঞ্চয় লক্ষ্য ${target}-এর মধ্যে আপনি ${saved} সঞ্চয় করেছেন।`,
+    budgetOver: ({ amount, cap }) => `${cap} মাসের বাজেটের চেয়ে আপনি ${amount} বেশি খরচ করেছেন।`,
+    budgetNear: ({ percent, amount }) => `আপনি মাসের বাজেটের ${percent}% ব্যবহার করেছেন। বাকি ${amount}।`,
+    empty: () => 'কী আলাদা তা দেখতে একটি লেনদেন যোগ করুন।',
+  },
+};
+
+function totalsFor(rows) {
+  let income = 0;
+  let expense = 0;
+  for (const row of rows) {
+    const amount = Number(row.amount_minor) || 0;
+    if (row.type === 'income') income += amount;
+    else if (row.type === 'expense') expense += amount;
+  }
+  return { income, expense, saved: income - expense };
+}
+
+function renderInsights(data, lang) {
+  const p = PHRASES[lang] || PHRASES.en;
+  const money = (minor) => formatMoney(minor, data.settings, lang);
+  const num = (value) => localizeDigits(value, lang);
+  const out = [];
+  const cur = totalsFor(data.currentRows);
+  const prev = totalsFor(data.previousRows);
+  const expenses = data.currentRows.filter((row) => row.type === 'expense');
+  const incomes = data.currentRows.filter((row) => row.type === 'income');
+
+  if (cur.expense > 0) {
+    const byCategory = new Map();
+    for (const row of expenses) {
+      byCategory.set(row.category_id, (byCategory.get(row.category_id) || 0) + (Number(row.amount_minor) || 0));
+    }
+    const top = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (top) {
+      const name = defaultCategoryLabel(top[0], data.categories.get(top[0]), lang);
+      out.push(p.topShare({
+        name, amount: money(top[1]), percent: num(Math.round((top[1] / cur.expense) * 100)),
+      }));
+    }
+  }
+
+  if (prev.expense > 0) {
+    const change = ((cur.expense - prev.expense) / prev.expense) * 100;
+    if (Math.abs(change) < 3) out.push(p.spendingLevel());
+    else if (change > 0) out.push(p.spendingUp({ percent: num(Math.round(change)) }));
+    else out.push(p.spendingDown({ percent: num(Math.round(Math.abs(change))) }));
+  } else if (cur.expense > 0) {
+    out.push(p.spendingNew());
+  }
+
+  if (cur.saved >= 0 && cur.income > 0) out.push(p.covered({ amount: money(cur.saved) }));
+  else if (cur.saved < 0) out.push(p.passed({ amount: money(-cur.saved) }));
+
+  if (cur.income > 0) {
+    const percent = Math.round((Math.abs(cur.saved) / cur.income) * 100);
+    out.push(cur.saved >= 0
+      ? p.savingsRate({ percent: num(percent) })
+      : p.overspentRate({ percent: num(percent) }));
+    const byIncome = new Map();
+    for (const row of incomes) {
+      byIncome.set(row.category_id, (byIncome.get(row.category_id) || 0) + (Number(row.amount_minor) || 0));
+    }
+    const topIncome = [...byIncome.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topIncome) {
+      const name = defaultCategoryLabel(topIncome[0], data.categories.get(topIncome[0]), lang);
+      out.push(p.topIncome({
+        name, amount: money(topIncome[1]), percent: num(Math.round((topIncome[1] / cur.income) * 100)),
+      }));
+    }
+  }
+
+  if (cur.expense > 0) {
+    const days = Math.max(Number(data.local.day) || 1, 1);
+    out.push(p.dailyAvg({ amount: money(Math.round(cur.expense / days)) }));
+    const biggest = expenses.reduce((best, row) => (
+      (Number(row.amount_minor) || 0) > (Number(best.amount_minor) || 0) ? row : best
+    ), expenses[0]);
+    if (biggest) {
+      const note = String(biggest.note || '').trim();
+      const name = note || defaultCategoryLabel(biggest.category_id, data.categories.get(biggest.category_id), lang);
+      out.push(p.biggestExpense({ name, amount: money(biggest.amount_minor) }));
+    }
+    const byDay = new Map();
+    for (const row of expenses) {
+      const parts = zonedParts(data.timeZone, Number(row.transaction_at));
+      const dayKey = parts.dateKey;
+      const entry = byDay.get(dayKey) || { at: Number(row.transaction_at), total: 0 };
+      entry.total += Number(row.amount_minor) || 0;
+      byDay.set(dayKey, entry);
+    }
+    const topDay = [...byDay.values()].sort((a, b) => b.total - a.total)[0];
+    if (topDay) {
+      const date = formatShortDate(topDay.at, data.timeZone, lang);
+      if (date) out.push(p.topDay({ date, amount: money(topDay.total) }));
+    }
+    out.push(p.noSpendDays({ count: num(Math.max(days - byDay.size, 0)), days: num(days) }));
+  }
+
+  if (data.savingsTarget > 0) {
+    if (cur.saved >= data.savingsTarget) {
+      out.push(p.targetReached({ amount: money(cur.saved - data.savingsTarget) }));
+    } else if (cur.saved > 0) {
+      out.push(p.targetProgress({ saved: money(cur.saved), target: money(data.savingsTarget) }));
+    }
+  }
+
+  if (data.budgetCap > 0) {
+    if (cur.expense > data.budgetCap) {
+      out.push(p.budgetOver({ amount: money(cur.expense - data.budgetCap), cap: money(data.budgetCap) }));
+    } else if (cur.expense / data.budgetCap >= 0.85) {
+      out.push(p.budgetNear({
+        percent: num(Math.round((cur.expense / data.budgetCap) * 100)),
+        amount: money(data.budgetCap - cur.expense),
+      }));
+    }
+  }
+
+  if (!out.length) out.push(p.empty());
+  return { title: p.title, phrases: out };
+}
+
+async function loadInsightData(env, userId, settings, local, now) {
+  const timeZone = settings.notification_timezone;
+  const curMonth = local.monthKey;
+  const prevDate = new Date(Date.UTC(local.year, local.month - 2, 1));
+  const prevMonth = `${prevDate.getUTCFullYear()}-${pad2(prevDate.getUTCMonth() + 1)}`;
+
+  const since = now - 65 * 24 * 60 * 60 * 1000;
+  const txResult = await env.DB.prepare(
+    `SELECT type, category_id, amount_minor, note, transaction_at
+       FROM transactions
+      WHERE user_id = ? AND deleted_at IS NULL AND transaction_at >= ? AND transaction_at <= ?`
+  ).bind(userId, since, now + 24 * 60 * 60 * 1000).all();
+  const rows = txResult.results || [];
+
+  const categories = new Map();
+  const catResult = await env.DB.prepare(
+    `SELECT id, name, type FROM categories
+      WHERE deleted_at IS NULL AND (user_id = ? OR (user_id IS NULL AND is_default = 1))`
+  ).bind(userId).all();
+  for (const row of catResult.results || []) categories.set(row.id, { ...row });
+  const overrideResult = await env.DB.prepare(
+    'SELECT category_id, name, type FROM category_overrides WHERE user_id = ?'
+  ).bind(userId).all();
+  for (const row of overrideResult.results || []) {
+    const base = categories.get(row.category_id) || { id: row.category_id };
+    categories.set(row.category_id, { ...base, name: row.name, type: row.type });
+  }
+
+  const currentRows = [];
+  const previousRows = [];
+  for (const row of rows) {
+    const month = zonedParts(timeZone, Number(row.transaction_at)).monthKey;
+    if (month === curMonth) currentRows.push(row);
+    else if (month === prevMonth) previousRows.push(row);
+  }
+
+  let budget = await env.DB.prepare(
+    `SELECT amount_minor FROM budgets
+      WHERE user_id = ? AND deleted_at IS NULL AND year = ? AND month = ?
+      ORDER BY updated_at DESC LIMIT 1`
+  ).bind(userId, local.year, local.month).first();
+  if (!budget) {
+    budget = await env.DB.prepare(
+      `SELECT amount_minor FROM budgets
+        WHERE user_id = ? AND deleted_at IS NULL AND is_every_month = 1
+        ORDER BY updated_at DESC LIMIT 1`
+    ).bind(userId).first();
+  }
+
+  return {
+    settings,
+    local,
+    timeZone,
+    currentRows,
+    previousRows,
+    categories,
+    budgetCap: Number(budget?.amount_minor || 0),
+    savingsTarget: Number(settings.monthly_savings_target_minor || 0),
+  };
+}
+
+/* ------------------------------ scheduled send ---------------------------- */
+
+function notificationPayload(phrase, insightTitle, slotKey) {
+  return {
+    title: insightTitle,
+    body: phrase,
+    tag: `wp-insight-${slotKey}`,
+    url: '/analytics',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/favicon-32.png',
+  };
+}
+
+/**
+ * Run by the cron Worker every minute. Each user has local times and one
+ * timezone; a slot is logged once so retries never duplicate a message.
+ */
+export async function runScheduledPush(env, now = Date.now()) {
+  const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  const androidReady = fcmConfigured(env);
+  if (!webReady && !androidReady) return { skipped: true, reason: 'not_configured', sent: 0 };
+
+  const result = await env.DB.prepare(
+    `SELECT s.user_id, s.notification_times, s.notification_timezone, s.currency, s.locale,
+            s.monthly_savings_target_minor
+       FROM settings s
+       JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.is_active = 1
+      WHERE s.deleted_at IS NULL AND s.notifications_enabled = 1
+        AND s.notification_timezone IS NOT NULL AND s.notification_timezone != ''`
+  ).all();
+  const settingsRows = result.results || [];
+  let sent = 0;
+  const errors = [];
+
+  for (const settings of settingsRows) {
+    const userId = settings.user_id;
+    const timeZone = String(settings.notification_timezone || '').trim();
+    if (!validTimeZone(timeZone)) continue;
+
+    const local = zonedParts(timeZone, now);
+    const times = normalizeNotificationTimes(settings.notification_times);
+    const slotIndex = times.indexOf(local.timeKey);
+    if (slotIndex === -1) continue;
+
+    const slotKey = `${local.dateKey}|${local.timeKey}`;
+    const logged = await env.DB.prepare(
+      'SELECT 1 AS found FROM notification_log WHERE user_id = ? AND slot_key = ?'
+    ).bind(userId, slotKey).first();
+    if (logged) continue;
+
+    const [subResult, deviceResult] = await Promise.all([
+      webReady
+        ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
+        : Promise.resolve({ results: [] }),
+      androidReady
+        ? env.DB.prepare("SELECT * FROM push_devices WHERE user_id = ? AND platform = 'android'").bind(userId).all()
+        : Promise.resolve({ results: [] }),
+    ]);
+    const subscriptions = subResult.results || [];
+    const devices = deviceResult.results || [];
+    if (!subscriptions.length && !devices.length) continue;
+
+    const insightData = await loadInsightData(env, userId, settings, local, now);
+    const cache = new Map();
+    const phraseFor = (lang) => {
+      const code = notificationLang(lang);
+      if (!cache.has(code)) cache.set(code, renderInsights(insightData, code));
+      const rendered = cache.get(code);
+      const index = (slotIndex + local.day) % rendered.phrases.length;
+      return { title: rendered.title, body: rendered.phrases[index] };
+    };
+
+    let delivered = 0;
+
+    for (const subscription of subscriptions) {
+      const phrase = phraseFor(subscription.lang);
+      const payload = notificationPayload(phrase.body, phrase.title, slotKey);
+      try {
+        const res = await sendWebPush(env, subscription, payload);
+        if (res.ok) {
+          delivered += 1;
+          await env.DB.prepare('UPDATE push_subscriptions SET last_success_at = ? WHERE id = ?')
+            .bind(now, subscription.id).run();
+        } else if (res.gone) {
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(subscription.id).run();
+        } else {
+          errors.push({ channel: 'web', user: userId, status: res.status });
+        }
+      } catch (error) {
+        errors.push({ channel: 'web', user: userId, error: error?.message || String(error) });
+      }
+    }
+
+    for (const device of devices) {
+      const phrase = phraseFor(device.lang);
+      try {
+        const res = await sendFcm(env, device.token, {
+          title: phrase.title,
+          body: phrase.body,
+          data: { url: '/analytics', slot: slotKey },
+          tag: `wp-insight-${slotKey}`,
+        });
+        if (res.ok) {
+          delivered += 1;
+          await env.DB.prepare('UPDATE push_devices SET last_success_at = ? WHERE id = ?')
+            .bind(now, device.id).run();
+        } else if (res.gone) {
+          await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
+        } else if (!res.skipped) {
+          errors.push({ channel: 'android', user: userId, status: res.status, error: res.error });
+        }
+      } catch (error) {
+        errors.push({ channel: 'android', user: userId, error: error?.message || String(error) });
+      }
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, slot_key) DO NOTHING`
+    ).bind(userId, slotKey, now, delivered).run();
+    sent += delivered;
+  }
+
+  if (errors.length) console.warn('Notification send errors:', JSON.stringify(errors.slice(0, 10)));
+  // Keep the log small; old slots are only needed to avoid same-day duplicates.
+  await env.DB.prepare('DELETE FROM notification_log WHERE sent_at < ?')
+    .bind(now - 14 * 24 * 60 * 60 * 1000).run().catch(() => {});
+
+  return { skipped: false, users: settingsRows.length, sent, errors: errors.length };
+}

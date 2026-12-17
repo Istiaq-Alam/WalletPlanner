@@ -24,6 +24,10 @@ import { APP_VERSION } from '../version.js';
 import { request, isOnline } from '../api.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { isMetroWallet, mrtCardType, categoryIconKey } from '../mrt.js';
+import {
+  parseNotificationTimes, currentTimeZone, enableNotifications, disableNotifications,
+  notificationErrorKey,
+} from '../notifications.js';
 
 const ACCENTS = [
   { id: 'teal', color: '#0f6f5c' },
@@ -147,6 +151,8 @@ export async function render(root) {
   const skin = normalizeSkin(settings.skin);
   const isGlass = skin === 'liquidglass';
   const glassBg = getGlassBackground();
+  const notificationTimes = parseNotificationTimes(settings.notification_times);
+  const notificationTimesLabel = localizeDigits(notificationTimes.join(', '));
 
   root.className = 'view view-settings';
   root.innerHTML = `
@@ -318,6 +324,29 @@ export async function render(root) {
       </button>
     </div>
 
+    <p class="settings-section-title">${t('settings.sectionNotifications')}</p>
+    <div class="list-card">
+      <div class="setting-row">
+        <span class="setting-icon setting-icon-blue">${icon('bell', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.notifications')}</span>
+          <span class="setting-sub">${t('settings.notificationsSub')}</span>
+        </span>
+        <button class="switch" type="button" role="switch"
+          aria-checked="${Number(settings.notifications_enabled) === 1 ? 'true' : 'false'}"
+          aria-label="${t('settings.notifications')}" data-notifications-toggle></button>
+      </div>
+      <button class="setting-row" type="button" data-notification-times>
+        <span class="setting-icon setting-icon-soft">${icon('clock', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.notificationTimes')}</span>
+          <span class="setting-sub">${t('settings.notificationTimesSub')}</span>
+        </span>
+        <span class="setting-value">${escapeHtml(notificationTimesLabel)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+    </div>
+
     <p class="settings-section-title">${t('settings.sectionAccount')}</p>
     <div class="list-card">
       <div class="setting-row">
@@ -437,6 +466,31 @@ export async function render(root) {
   /* Money */
   /* Language */
   root.querySelector('[data-language]').addEventListener('click', () => openLanguageSheet(root));
+
+  /* Notifications */
+  const notificationToggle = root.querySelector('[data-notifications-toggle]');
+  notificationToggle?.addEventListener('click', async () => {
+    if (notificationToggle.disabled) return;
+    const enabled = notificationToggle.getAttribute('aria-checked') === 'true';
+    notificationToggle.disabled = true;
+    try {
+      if (enabled) {
+        await disableNotifications();
+        toast(t('settings.notificationsOff'));
+      } else {
+        await enableNotifications();
+        toast(t('settings.notificationsOn'));
+      }
+    } catch (error) {
+      toast(t(notificationErrorKey(error)), 'error');
+    } finally {
+      notificationToggle.disabled = false;
+    }
+    render(root);
+  });
+  root.querySelector('[data-notification-times]')?.addEventListener('click', () => {
+    openNotificationTimesSheet(settings, root);
+  });
 
   /* Money */
   root.querySelector('[data-income]').addEventListener('click', () => openIncomeSheet(settings.monthly_income_minor, root));
@@ -608,6 +662,48 @@ function openIncomeSheet(currentMinor, root) {
         saveSettings({ monthly_income_minor: minor });
         closeSheet();
         toast(minor ? t('settings.incomeSaved') : t('settings.incomeCleared'));
+        render(root);
+      });
+    },
+  });
+}
+
+function openNotificationTimesSheet(settings, root) {
+  const times = parseNotificationTimes(settings.notification_times);
+  openSheet({
+    title: t('settings.notificationTimesTitle'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${t('settings.notificationTimesTitle')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        ${times.map((value, index) => `
+          <div class="field">
+            <label class="label" for="nt-${index}">${escapeHtml(t('settings.notificationTimeSlot', { number: localizeDigits(index + 1) }))}</label>
+            <input class="input" type="time" id="nt-${index}" value="${escapeHtml(value)}" />
+          </div>`).join('')}
+        <p class="field-hint">${t('settings.notificationTimesHint')}</p>
+        <p class="field-error" id="nt-error" role="alert" hidden>${t('settings.notificationTimesError')}</p>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+          <button class="btn primary" type="button" data-act="save">${t('common.save')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelector('[data-act="save"]').addEventListener('click', () => {
+        const values = times.map((_, index) => sheet.querySelector(`#nt-${index}`).value.trim());
+        if (values.some((value) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))) {
+          sheet.querySelector('#nt-error').hidden = false;
+          return;
+        }
+        const unique = [...new Set(values)];
+        saveSettings({
+          notification_times: JSON.stringify(unique),
+          notification_timezone: currentTimeZone(),
+        });
+        closeSheet();
+        toast(t('settings.notificationTimesSaved'));
         render(root);
       });
     },

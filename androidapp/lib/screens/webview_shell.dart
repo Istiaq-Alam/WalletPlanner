@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/mrt_nfc_service.dart';
+import '../services/push_service.dart';
 import '../theme/native_palette.dart';
 import '../widgets/animated_splash.dart';
 import '../widgets/app_dialog.dart';
@@ -56,6 +57,7 @@ class _WebViewShellState extends State<WebViewShell>
   Map<String, dynamic>? _offlineScan;
   Timer? _offlineFallbackTimer;
   String? _googleClientIdCache;
+  String? _pendingOpenPath;
 
   static const String _mobileChromeUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
@@ -66,9 +68,80 @@ class _WebViewShellState extends State<WebViewShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initConnectivity();
+    _initPush();
     _passiveSub = MrtNfcService.onPassiveCardScanned.listen(
       _dispatchPassiveCard,
     );
+  }
+
+  Future<void> _initPush() async {
+    await PushService.init(
+      onTokenRefresh: _dispatchNativePushToken,
+      onNotificationTap: _openNotificationRoute,
+      onForeground: _showForegroundNotification,
+    );
+    if (!mounted || !_pageLoaded) return;
+    final status = await PushService.status();
+    final token = status['token'];
+    if (token is String && token.isNotEmpty) {
+      await _dispatchNativePushToken(token);
+    }
+  }
+
+  Future<void> _dispatchNativePushToken(String token) async {
+    if (token.isEmpty) return;
+    final controller = _controller;
+    if (controller == null || !_pageLoaded) return;
+    final detail = jsonEncode(<String, String>{'token': token});
+    try {
+      await controller.evaluateJavascript(
+        source:
+            "window.dispatchEvent(new CustomEvent('wp:native-push-token', { detail: $detail }));",
+      );
+    } catch (_) {
+      // Page is navigating; initNotifications() will ask again on next load.
+    }
+  }
+
+  void _showForegroundNotification(String title, String body) {
+    if (!mounted) return;
+    final lines = <String>[title, body].where((line) => line.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(lines.join('\n')),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _openNotificationRoute(String path) async {
+    final target = path.startsWith('/') ? path : '/analytics';
+    if (_controller == null || !_pageLoaded) {
+      _pendingOpenPath = target;
+      return;
+    }
+    await _evaluateOpenRoute(target);
+  }
+
+  Future<void> _evaluateOpenRoute(String path) async {
+    final controller = _controller;
+    if (controller == null) return;
+    final arg = jsonEncode(path);
+    try {
+      await controller.evaluateJavascript(
+        source: "if (window.wpOpenRoute) { window.wpOpenRoute($arg); } else { window.__wpPendingRoute = $arg; }",
+      );
+    } catch (_) {
+      // Page is not ready; onLoadStop retries the pending path.
+    }
+  }
+
+  Future<void> _flushPendingOpenPath() async {
+    final path = _pendingOpenPath;
+    if (path == null) return;
+    _pendingOpenPath = null;
+    await _evaluateOpenRoute(path);
   }
 
   Future<void> _initConnectivity() async {
@@ -152,6 +225,12 @@ class _WebViewShellState extends State<WebViewShell>
   try {
     if (document.documentElement) document.documentElement.setAttribute('data-native-app', 'true');
   } catch (e) {}
+  // Notification taps ask the page router to open a route. If the app is
+  // still booting, the path stays in __wpPendingRoute for app.js to pick up.
+  window.wpOpenRoute = function (path) {
+    try { window.__wpPendingRoute = path; } catch (e) {}
+    window.dispatchEvent(new CustomEvent('wp:open-route', { detail: { path: path } }));
+  };
   // The app WebView cannot run Google's web sign-in popup. The native app
   // exposes a Google Sign-In bridge for Android and iOS, and the auth page
   // uses this button instead.
@@ -176,6 +255,40 @@ class _WebViewShellState extends State<WebViewShell>
           })();
         });
       }
+    };
+  }
+
+  // Native Android push bridge. The page asks for permission and the FCM
+  // token, then registers that token with the Cloudflare API itself.
+  if (${android ? 'true' : 'false'}) {
+    var pushCall = function (method) {
+      return new Promise(function (resolve) {
+        var tries = 0;
+        (function attempt() {
+          if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+            window.flutter_inappwebview.callHandler('walletPlannerPush', method, {}).then(function (value) {
+              if (typeof value === 'string') {
+                try { value = JSON.parse(value); } catch (e) { value = null; }
+              }
+              resolve(value || { supported: false, permission: 'default', token: '' });
+            }).catch(function () {
+              resolve({ supported: false, permission: 'default', token: '' });
+            });
+            return;
+          }
+          if (tries++ > 150) {
+            resolve({ supported: false, permission: 'default', token: '' });
+            return;
+          }
+          setTimeout(attempt, 20);
+        })();
+      });
+    };
+    window.WalletPlannerPush = {
+      available: true,
+      getStatus: function () { return pushCall('getStatus'); },
+      requestPermission: function () { return pushCall('requestPermission'); },
+      getToken: function () { return pushCall('getToken'); }
     };
   }
 
@@ -356,6 +469,29 @@ class _WebViewShellState extends State<WebViewShell>
     );
   }
 
+  void _registerPushHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerPush',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'supported': false, 'permission': 'denied', 'token': ''};
+        }
+        final method = args.isNotEmpty ? args[0]?.toString() ?? '' : '';
+        switch (method) {
+          case 'getStatus':
+            return PushService.status();
+          case 'requestPermission':
+            return PushService.requestPermission();
+          case 'getToken':
+            return PushService.getToken();
+          default:
+            return <String, dynamic>{'error': 'unsupported'};
+        }
+      },
+    );
+  }
+
   void _registerOpenHandler(InAppWebViewController controller) {
     controller.addJavaScriptHandler(
       handlerName: 'walletPlannerOpen',
@@ -494,6 +630,7 @@ class _WebViewShellState extends State<WebViewShell>
     if (Platform.isAndroid && _isAllowedHost(url)) {
       await MrtNfcService.setPassiveScan(true);
     }
+    await _flushPendingOpenPath();
   }
 
   void _onSplashFinished() {
@@ -829,6 +966,7 @@ class _WebViewShellState extends State<WebViewShell>
                   _controller = controller;
                   _registerNfcHandler(controller);
                   _registerAuthHandler(controller);
+                  _registerPushHandler(controller);
                   _registerOpenHandler(controller);
                 },
                 onLoadStop: _onLoadStop,

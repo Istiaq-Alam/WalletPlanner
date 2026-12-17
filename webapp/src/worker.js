@@ -56,6 +56,12 @@ import {
   redirectUriFor,
   markMailBroken,
 } from './mail.js';
+import {
+  handleNotificationRoutes,
+  notificationTimesAreValid,
+  normalizeNotificationTimes,
+  validTimeZone,
+} from './notifications.js';
 
 /** Copy a response and attach the session cookie (clears it when token is ''). */
 function withSessionCookie(request, response, token, maxAgeSeconds) {
@@ -109,6 +115,7 @@ const TABLES = {
   },
   settings: {
     columns: ['id', 'user_id', 'currency', 'locale', 'accent', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor',
+      'notifications_enabled', 'notification_times', 'notification_timezone',
       'created_at', 'updated_at', 'deleted_at'],
     required: ['id'],
   },
@@ -249,6 +256,7 @@ function coerce(column, value) {
     case 'saved_amount_minor':
     case 'monthly_income_minor':
     case 'monthly_savings_target_minor':
+    case 'notifications_enabled':
     case 'target_amount_minor':
     case 'funding_amount_minor':
     case 'transaction_at':
@@ -415,6 +423,26 @@ async function checkRules(env, table, row, previous, userId) {
   }
   if (table === 'settings' && Number(row.monthly_savings_target_minor || 0) < 0) {
     throw Object.assign(new Error('Monthly savings target cannot be negative'), { status: 422 });
+  }
+  if (table === 'settings') {
+    const enabled = Number(row.notifications_enabled || 0);
+    if (enabled !== 0 && enabled !== 1) {
+      throw Object.assign(new Error('notifications_enabled must be 0 or 1'), { status: 422 });
+    }
+    if (row.notification_times !== undefined && !notificationTimesAreValid(row.notification_times)) {
+      throw Object.assign(new Error('Notification times must be a list of HH:MM values'), { status: 422 });
+    }
+    const times = normalizeNotificationTimes(row.notification_times, []);
+    if (enabled === 1 && !times.length) {
+      throw Object.assign(new Error('Add at least one notification time'), { status: 422 });
+    }
+    const timeZone = String(row.notification_timezone || '').trim();
+    if (timeZone && !validTimeZone(timeZone)) {
+      throw Object.assign(new Error('Unknown notification timezone'), { status: 422 });
+    }
+    if (enabled === 1 && !validTimeZone(timeZone)) {
+      throw Object.assign(new Error('Notification timezone is required'), { status: 422 });
+    }
   }
 }
 
@@ -1491,7 +1519,7 @@ const USER_ROW_TABLES = [
   'goal_details', 'goals',
   'budget_details', 'budgets',
   'transactions', 'recurring_transactions',
-  'wallets', 'categories', 'settings',
+  'wallets', 'categories', 'settings', 'push_subscriptions', 'push_devices', 'notification_log',
 ];
 
 async function activeAdminCount(env, exceptId) {
@@ -1880,6 +1908,12 @@ async function handle(request, env, ctx) {
     const month = Number(url.searchParams.get('month')) || new Date().getUTCMonth() + 1;
     const income = Number(url.searchParams.get('income')) || 0;
     return json({ data: await monthlySummary(env, year, month, income, userId) });
+  }
+
+  if (path.startsWith('/api/notifications')) {
+    const handled = await handleNotificationRoutes(request, env, path, auth);
+    if (handled) return handled;
+    return fail(404, 'Not found', 'not_found');
   }
 
   if (path === '/api/sync') return handleSync(request, env, url, auth);

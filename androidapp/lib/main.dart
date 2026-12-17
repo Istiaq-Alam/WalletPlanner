@@ -1,7 +1,11 @@
+import 'dart:io' show Platform;
+
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'screens/webview_shell.dart';
+import 'services/push_service.dart';
 
 const Color kMintCanvas = Color(0xFFF6F8F7);
 const Color kMintEmerald = Color(0xFF078A6E);
@@ -9,6 +13,9 @@ const Color kForestCanvas = Color(0xFF0F1412);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final isDark =
       WidgetsBinding.instance.platformDispatcher.platformBrightness ==
