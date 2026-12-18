@@ -423,8 +423,8 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
-  // Tour income = per-head registration fee for the head and every member
-  // who confirmed payment (status "Payment claimed" or "Paid").
+  // Tour balance = per-head fees collected from the head and members who
+  // confirmed payment, minus expenses paid from the tour (no member selected).
   const confirmedFeeMinor = Number(summary.tourBalanceMinor || 0);
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';

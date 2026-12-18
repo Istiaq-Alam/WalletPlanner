@@ -92,6 +92,7 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
   let totalIncomeMinor = 0;
   let recordedIncomeMinor = 0;
   let totalExpenseMinor = 0;
+  let tourPaidExpenseMinor = 0;
   const pools = {
     cash: { in: 0, out: 0, remaining: 0 },
     card: { in: 0, out: 0, remaining: 0 },
@@ -114,7 +115,12 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
       pools[mode].in += amount;
     } else {
       totalExpenseMinor += amount;
-      pools[mode].out += amount;
+      // Expense paid by the tour (no member selected) comes out of the
+      // tour balance. An expense with a member selected is paid by that member.
+      if (!tx.member_id) {
+        tourPaidExpenseMinor += amount;
+        pools[mode].out += amount;
+      }
       const key = tx.category_key || 'misc';
       if (!categoryMap.has(key)) {
         categoryMap.set(key, {
@@ -149,8 +155,10 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
     || member.payment_status === 'done'
     || member.payment_status === 'claimed';
   const confirmedMembersCount = tripMembersList.filter(hasPaidFee).length;
-  const tourBalanceMinor = confirmedMembersCount * standardFeeMinor;
-  totalIncomeMinor = Math.max(tourBalanceMinor, recordedIncomeMinor);
+  const tourCollectedMinor = confirmedMembersCount * standardFeeMinor;
+  totalIncomeMinor = Math.max(tourCollectedMinor, recordedIncomeMinor);
+  // Tour balance = fees collected minus expenses paid from the tour balance.
+  const tourBalanceMinor = totalIncomeMinor - tourPaidExpenseMinor;
   // Ledger income already went into the cash/card pools; add the part of the
   // tour balance that comes from confirmed fees so expenses use it as a source.
   pools.cash.in += totalIncomeMinor - recordedIncomeMinor;
@@ -218,7 +226,9 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
     totalBudgetMinor,
     perHeadBudgetMinor,
     standardFeeMinor,
+    tourCollectedMinor,
     tourBalanceMinor,
+    tourPaidExpenseMinor,
     plannedMembers: Number(trip?.planned_members || headcount),
     actualMembers: tripMembersList.length,
     activeHeadcount,
