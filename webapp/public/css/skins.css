@@ -569,13 +569,31 @@
 
 /* Paid areas use a warm gold wash instead of the blue glass. */
 :root[data-skin='liquidglass'] .sheet.premium-full-sheet {
-  background-color: color-mix(in srgb, #e8b23a 18%, var(--surface-elevated));
-  background-image: linear-gradient(180deg, rgba(232, 178, 58, 0.22), rgba(255, 255, 255, 0) 62%), var(--glass-sheen);
+  background-color: var(--surface-elevated);
+  background-image: linear-gradient(180deg, rgba(232, 178, 58, 0.10), rgba(255, 255, 255, 0) 48%), var(--glass-sheen);
+  color: var(--text-primary);
+}
+
+:root[data-skin='liquidglass'] .sheet.premium-full-sheet .sheet-head {
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
 }
 
 :root[data-skin='liquidglass'] .card.family-upgrade-card,
 :root[data-skin='liquidglass'] .premium-plan-card {
-  background-color: color-mix(in srgb, #e8b23a 18%, var(--surface-card));
-  background-image: linear-gradient(160deg, rgba(232, 178, 58, 0.26), rgba(255, 255, 255, 0.04));
+  background-color: color-mix(in srgb, #e8b23a 10%, var(--surface-card));
+  background-image: linear-gradient(160deg, rgba(232, 178, 58, 0.12), rgba(255, 255, 255, 0.04));
   border-color: color-mix(in srgb, #d99b1f 36%, var(--border-subtle));
+  color: var(--text-primary);
+}
+
+:root[data-skin='liquidglass'] .premium-plan-option {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+}
+
+:root[data-skin='liquidglass'] .premium-plan-option[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--accent-primary) 22%, var(--surface-card));
+  background-image: none;
+  color: var(--text-primary);
 }

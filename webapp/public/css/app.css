@@ -4884,8 +4884,9 @@ a,
 }
 
 .family-upgrade-card {
-  background: linear-gradient(155deg, color-mix(in srgb, #e8b23a 22%, var(--surface-card)), var(--surface-card) 72%);
+  background: linear-gradient(155deg, color-mix(in srgb, #e8b23a 10%, var(--surface-card)), var(--surface-card) 78%);
   border-color: color-mix(in srgb, #d99b1f 38%, var(--border-subtle));
+  color: var(--text-primary);
 }
 
 .family-budget-card,
@@ -5342,7 +5343,8 @@ a,
   overflow: hidden;
   padding-bottom: 0;
   box-shadow: none;
-  background: linear-gradient(180deg, color-mix(in srgb, #e8b23a 20%, var(--surface-elevated)) 0%, var(--surface-elevated) 380px);
+  background: linear-gradient(180deg, color-mix(in srgb, #e8b23a 10%, var(--surface-elevated)) 0%, var(--surface-elevated) 300px);
+  color: var(--text-primary);
 }
 
 .premium-full-sheet .sheet-head {
@@ -5353,7 +5355,8 @@ a,
   padding-top: calc(12px + var(--safe-top));
   padding-bottom: 10px;
   border-bottom: 1px solid color-mix(in srgb, #d99b1f 30%, var(--border-subtle));
-  background: color-mix(in srgb, #e8b23a 16%, var(--surface-elevated));
+  background: var(--surface-elevated);
+  color: var(--text-primary);
 }
 
 .premium-full-sheet .sheet-title { font-size: 20px; }
@@ -5395,8 +5398,11 @@ a,
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, #d99b1f 35%, var(--border-subtle));
   border-radius: 16px;
-  background: linear-gradient(155deg, color-mix(in srgb, #e8b23a 24%, var(--surface-muted)), var(--surface-muted) 75%);
+  background: linear-gradient(155deg, color-mix(in srgb, #e8b23a 10%, var(--surface-card)), var(--surface-card) 78%);
+  color: var(--text-primary);
 }
+.premium-plan-card .field-hint { color: var(--text-secondary); }
+.premium-plan-head h3 { color: var(--text-primary); }
 
 .premium-plan-card .field-hint { line-height: 1.35; }
 
@@ -5442,7 +5448,7 @@ a,
   font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.35;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .premium-features li {
@@ -5453,8 +5459,9 @@ a,
 
 .premium-features li svg {
   flex: 0 0 auto;
-  color: #c98a12;
+  color: #a86e08;
 }
+:root[data-theme='dark'] .premium-features li svg { color: #f3c969; }
 
 .premium-price-grid {
   display: grid;
@@ -5582,14 +5589,17 @@ a,
 }
 
 .premium-status.status-pending {
-  background: #fff4d6;
-  color: #8a6100;
+  background: color-mix(in srgb, #f59e0b 18%, var(--surface-card));
+  color: #8a5a00;
 }
 
 .premium-status.status-rejected {
-  background: #fdecec;
-  color: #c62828;
+  background: color-mix(in srgb, #ef4444 14%, var(--surface-card));
+  color: #b91c1c;
 }
+
+:root[data-theme='dark'] .premium-status.status-pending { color: #fbbf24; }
+:root[data-theme='dark'] .premium-status.status-rejected { color: #fca5a5; }
 
 .premium-voucher-input {
   text-transform: uppercase;
@@ -5816,9 +5826,10 @@ a,
   white-space: nowrap;
 }
 
-.trip-status.is-active { background: var(--accent-soft, #e8f6f2); color: var(--accent-primary); }
+.trip-status.is-active { background: color-mix(in srgb, var(--accent-primary) 16%, var(--surface-card)); color: var(--accent-primary); }
 .trip-status.is-expired { background: var(--surface-muted); color: var(--text-secondary); }
-.trip-status.is-warn { background: #fff7ed; color: #b45309; }
+.trip-status.is-warn { background: color-mix(in srgb, #f59e0b 18%, var(--surface-card)); color: #92400e; }
+:root[data-theme='dark'] .trip-status.is-warn { color: #fbbf24; }
 
 .trip-card-stats,
 .trip-summary-strip,
@@ -5886,10 +5897,12 @@ a,
   gap: 10px;
   padding: 12px 14px;
   font-size: var(--fs-sm);
-  background: #fff7ed;
-  border-color: #fed7aa;
+  background: color-mix(in srgb, #f59e0b 14%, var(--surface-card));
+  border-color: color-mix(in srgb, #f59e0b 38%, var(--border-subtle));
   color: #92400e;
 }
+:root[data-theme='dark'] .trip-expired-banner,
+:root[data-theme='dark'] .trip-chat-expired { color: #fbbf24; }
 
 .trip-ledger-head {
   display: flex;
@@ -5947,13 +5960,14 @@ a,
   display: inline-block;
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--accent-soft, #e8f6f2);
+  background: color-mix(in srgb, var(--accent-primary) 16%, var(--surface-card));
   color: var(--accent-primary);
   font-size: var(--fs-xs);
   font-weight: 700;
 }
 
-.trip-mode-badge.is-card { background: #e0f2fe; color: #0369a1; }
+.trip-mode-badge.is-card { background: color-mix(in srgb, #3b82f6 16%, var(--surface-card)); color: #075985; }
+:root[data-theme='dark'] .trip-mode-badge.is-card { color: #93c5fd; }
 
 .trip-tx-receipt,
 .trip-receipt-preview,
@@ -6124,8 +6138,9 @@ a,
   white-space: pre-wrap;
 }
 .trip-msg.is-own .trip-msg-bubble {
-  background: var(--accent-primary);
-  color: var(--accent-contrast, #fff);
+  background-image: var(--accent-gradient);
+  background-color: var(--accent-strong);
+  color: var(--accent-contrast);
   border-radius: 14px 14px 4px 14px;
 }
 
@@ -6252,11 +6267,14 @@ a,
   padding: 12px;
   border-radius: 14px;
   border: 1px solid var(--border-subtle);
-  background: var(--surface);
-  color: inherit;
+  background: var(--surface-card);
+  color: var(--text-primary);
   text-align: left;
   cursor: pointer;
 }
+.premium-plan-option .field-hint { color: var(--text-secondary); }
+.premium-plan-option strong { color: var(--text-primary); }
+.premium-plan-option-price { color: var(--text-primary); }
 
 .premium-plan-option-head {
   display: flex;
@@ -6290,9 +6308,12 @@ a,
 
 .premium-plan-option[aria-pressed='true'] {
   border-color: var(--accent-primary);
-  background: var(--accent-soft, #e8f6f2);
+  background: color-mix(in srgb, var(--accent-primary) 14%, var(--surface-card));
+  color: var(--text-primary);
   box-shadow: 0 0 0 1px var(--accent-primary);
 }
+.premium-plan-option[aria-pressed='true'] .field-hint { color: var(--text-secondary); }
+.premium-plan-option[aria-pressed='true'] strong { color: var(--text-primary); }
 
 @media (min-width: 620px) {
   .premium-plan-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
