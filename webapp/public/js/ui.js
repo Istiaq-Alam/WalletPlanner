@@ -399,6 +399,7 @@ const ICON_PATHS = {
   alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
   cloud: '<path d="M7 18h9.5a3.5 3.5 0 0 0 .3-7A5.5 5.5 0 0 0 6.4 9.6 4.2 4.2 0 0 0 7 18z"/>',
   cloudOff: '<path d="M3 3l18 18"/><path d="M8.2 5.6A5.5 5.5 0 0 1 17 10.9a3.5 3.5 0 0 1 1.6 6.1"/><path d="M6.4 9.6A4.2 4.2 0 0 0 7 18h9"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   chevronRight: '<path d="m9 5 7 7-7 7"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   walletArrow: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M15 15h3"/>',
