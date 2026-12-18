@@ -427,7 +427,7 @@ function paintView(root, ctx) {
   // Chat is a focused full-screen Messenger-style screen.
   if (activeTab === 'chat') {
     root.classList.add('trip-chat-opened');
-    markChatSeen(trip.id);
+    markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
     root.querySelector('[data-chat-back]')?.addEventListener('click', () => {
       activeTab = lastTripTab || 'ledger';
@@ -531,6 +531,32 @@ function paintView(root, ctx) {
   if (activeTab === 'ledger') wireLedger(root, ctx);
   else if (activeTab === 'insights') wireInsights(root, ctx);
   else if (activeTab === 'members') wireMembers(root, ctx);
+}
+
+/* --------------------------------- budget --------------------------------- */
+
+function budgetHtml({ summary, currency }) {
+  const cats = summary.categoryBreakdown || [];
+  return `
+    <section class="card trip-budget-card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.tabBudget'))}</h2></div>
+      <div class="trip-kpi-grid">
+        <div><small>${escapeHtml(t('trip.totalBudget'))}</small><strong>${escapeHtml(money(summary.totalBudgetMinor, currency))}</strong></div>
+        <div><small>${escapeHtml(t('trip.spentLabel'))}</small><strong>${escapeHtml(money(summary.totalExpenseMinor, currency))}</strong></div>
+        <div><small>${escapeHtml(t('trip.remainingLabel'))}</small><strong>${escapeHtml(money(summary.budgetVarianceMinor, currency))}</strong></div>
+        <div><small>${escapeHtml(t('trip.perHeadBudget'))}</small><strong>${escapeHtml(money(summary.perHeadBudgetMinor, currency))}</strong></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.reportCategory'))}</h2></div>
+      ${cats.length ? `<div class="trip-cat-list">${cats.map((cat) => {
+        const ratio = cat.budgetMinor > 0 ? Math.min(cat.actualMinor / cat.budgetMinor, 1) : 0;
+        return `<div class="trip-cat-row">
+          <div class="trip-cat-head"><strong>${escapeHtml(t(`trip.cat.${cat.key}`) || cat.label)}</strong><span>${escapeHtml(money(cat.actualMinor, currency))}${cat.budgetMinor > 0 ? ` / ${escapeHtml(money(cat.budgetMinor, currency))}` : ''}</span></div>
+          ${cat.budgetMinor > 0 ? `<div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%"></span></div>` : ''}
+        </div>`;
+      }).join('')}</div>` : `<p class="field-hint">${escapeHtml(t('trip.noCategorySpend'))}</p>`}
+    </section>`;
 }
 
 /* --------------------------------- ledger --------------------------------- */

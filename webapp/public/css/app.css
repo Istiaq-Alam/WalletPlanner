@@ -7123,3 +7123,68 @@ a,
   opacity: .9;
 }
 .trip-ledger-head .trip-ledger-switch { flex: 1 1 100%; }
+
+/* Trip page uses its own bottom navigation instead of the global tabbar */
+.is-trip-detail .tabbar:not(.trip-tabbar) { display: none; }
+.trip-tabbar .tab {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  min-width: 0;
+  padding: 6px 2px;
+}
+.trip-tabbar .tab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trip-tabbar .fab { border: 0; cursor: pointer; }
+
+/* Messenger-style floating chat head for the trip page */
+.trip-chat-head {
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 14px);
+  z-index: 50;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .32), 0 0 0 3px color-mix(in srgb, var(--accent-primary) 22%, transparent);
+}
+.trip-chat-head:active { transform: scale(.94); }
+.trip-chat-head-icon { display: grid; place-items: center; }
+.trip-chat-head-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid var(--tabbar-solid);
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
+}
+.trip-chat-head-badge:empty {
+  top: 0;
+  right: 0;
+  width: 14px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0;
+}
