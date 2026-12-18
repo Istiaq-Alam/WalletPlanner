@@ -9,6 +9,7 @@
 (function () {
   var splash = document.getElementById('splash');
   if (!splash) return;
+  if (document.documentElement.dataset.splash === 'skip') { splash.remove(); return; }
 
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Long enough for the name to finish building before the splash leaves.

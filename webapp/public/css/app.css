@@ -5158,36 +5158,57 @@ a,
   margin-bottom: 2px;
 }
 
+/* Home plan strips stay on one compact row, like the budget strip. */
 .family-strip {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 13px 14px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 12px 14px;
 }
 
 .family-strip-main {
-  flex: 1 1 190px;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   color: inherit;
   text-decoration: none;
 }
 
+.family-strip .tile {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.family-strip .strip-main { overflow: hidden; }
+.family-strip .strip-title,
+.family-strip .strip-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .family-strip-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   gap: 6px;
+  width: auto;
 }
 
 .family-strip-actions .btn {
-  width: auto;
-  min-height: 38px;
-  padding: 0 12px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
   font-size: var(--fs-xs);
 }
+
+.family-strip-actions .btn svg { margin: 0; }
 
 .family-scope-chips {
   margin-top: -4px;
@@ -5220,10 +5241,10 @@ a,
     grid-template-columns: minmax(0, 1fr);
   }
   .family-strip-actions {
-    width: 100%;
+    width: auto;
   }
   .family-strip-actions .btn {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
   }
 }
 
@@ -6495,3 +6516,115 @@ a,
   gap: 12px;
 }
 .family-strip-empty .strip-main { flex: 1 1 auto; min-width: 0; }
+
+/* Compact create-trip sheet: full screen, scroll body, compact header and actions. */
+.sheet.trip-create-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+  box-shadow: none;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.trip-create-sheet .sheet-head {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 540px;
+  margin-inline: auto;
+  align-items: center;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top)) 16px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trip-create-sheet .sheet-head > div { min-width: 0; }
+.trip-create-sheet .sheet-title { font-size: 20px; line-height: 1.2; }
+.trip-create-sheet .sheet-head .field-hint { margin-top: 2px; font-size: var(--fs-2xs); }
+.trip-create-sheet .sheet-head .icon-btn { flex: 0 0 auto; width: 44px; height: 44px; }
+
+.trip-create-sheet .sheet-body {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 540px;
+  margin-inline: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  align-content: start;
+  gap: 10px;
+  padding: 10px 14px calc(var(--safe-bottom) + 14px);
+}
+
+.trip-create-sheet .sheet-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.trip-create-form { gap: 10px; }
+.trip-create-form .field { gap: 5px; min-width: 0; }
+.trip-create-form .label { font-size: var(--fs-2xs); }
+.trip-create-form .form-row { gap: 10px; min-width: 0; }
+.trip-create-form .form-row > .field { min-width: 0; }
+.trip-create-form .input,
+.trip-create-form .select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 12px;
+  font-size: var(--fs-sm);
+}
+.trip-create-form .select {
+  padding-right: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.trip-create-form .field-hint { font-size: var(--fs-2xs); line-height: 1.35; }
+
+.trip-create-sheet .trip-category-details {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 0 10px;
+  background: var(--surface-muted);
+}
+.trip-create-sheet .trip-category-details summary {
+  min-height: 44px;
+  font-size: var(--fs-xs);
+}
+.trip-create-sheet .trip-category-grid { margin-top: 0; padding-bottom: 10px; gap: 8px; }
+
+.trip-create-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+  padding-top: 2px;
+}
+.trip-create-actions .btn {
+  min-height: 46px;
+  margin: 0;
+  padding-inline: 10px;
+  font-size: var(--fs-sm);
+}
+.trip-create-actions .btn svg { flex: 0 0 auto; }
+
+@media (max-width: 359px) {
+  .trip-create-sheet .form-row { grid-template-columns: minmax(0, 1fr); }
+  .trip-create-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 620px) {
+  .trip-create-sheet .sheet-body { padding-top: 14px; }
+}

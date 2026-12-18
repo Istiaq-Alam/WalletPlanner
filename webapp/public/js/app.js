@@ -11,14 +11,10 @@ import { toast, isAccountActive, presenceDot, fmtWalletMoney, walletCurrency } f
 import { startMotion } from './motion.js';
 import { startGestures } from './gestures.js';
 import { applyTheme } from './views/settings.js';
-import { openEntrySheet } from './views/entry-sheet.js';
-import { openAccountSheet } from './views/auth.js';
 import { t, applyTranslations, localizeDigits } from './i18n.js';
 import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
 import { applyMrtScanResult } from './mrt.js';
-import { initNotifications } from './notifications.js';
-import { initAutoUpdateCheck } from './updates.js';
-import { startTour, stopTour, hasCompletedTour, isTourActive } from './tour.js';
+import { applyPerformanceMode, isLowEnd } from './perf.js';
 
 /**
  * Make the app feel like an installed mobile app, but keep pinch zoom and
@@ -66,14 +62,38 @@ async function runAutomations({ notify = true } = {}) {
   }
 }
 
+let tourMod = null;
+let tourLoading = null;
+function loadTour() {
+  if (!tourLoading) tourLoading = import('./tour.js').then((mod) => { tourMod = mod; return mod; });
+  return tourLoading;
+}
+function tourDone(userId) {
+  try { return localStorage.getItem(`wp_tour_done_${userId || 'local'}`) === '1'; } catch { return false; }
+}
+function stopActiveTour() {
+  if (tourMod?.isTourActive()) tourMod.stopTour({ markComplete: false });
+}
+function openEntryLazy(options) {
+  import('./views/entry-sheet.js').then(({ openEntrySheet }) => openEntrySheet(options));
+}
+function openAccountLazy() {
+  import('./views/auth.js').then(({ openAccountSheet }) => openAccountSheet());
+}
+function initNotificationsLazy() {
+  if (!getSettings().notifications_enabled) return;
+  import('./notifications.js').then(({ initNotifications }) => initNotifications()).catch(() => {});
+}
+
 async function boot() {
+  applyPerformanceMode();
   lockBrowserGestures();
   await seedDefaults();
   await runAutomations({ notify: false });
   applyTheme();
   applyTranslations(document);
   startRouter();
-  initAutoUpdateCheck();
+  if (!isLowEnd()) import('./updates.js').then(({ initAutoUpdateCheck }) => initAutoUpdateCheck()).catch(() => {});
 
   // First visit to Home starts the guided tour once per account. The tour
   // also stops cleanly if the session ends or the account changes.
@@ -82,28 +102,31 @@ async function boot() {
     window.clearTimeout(tourAutoTimer);
     tourAutoTimer = 0;
   };
-  const stopActiveTour = () => {
+  const stopTourNow = () => {
     cancelAutoTour();
-    if (isTourActive()) stopTour({ markComplete: false });
+    stopActiveTour();
   };
   const maybeAutoStartTour = () => {
     cancelAutoTour();
-    if (isTourActive()) return;
+    if (isLowEnd() || tourMod?.isTourActive()) return;
     const path = window.location.pathname.replace(/\/+$/, '') || '/';
     if (path !== '/') return;
     if (document.body.classList.contains('is-onboarding')) return;
     if (document.querySelector('.view-onboarding, .view-auth')) return;
     const userId = getActiveUserId();
-    if (!userId || hasCompletedTour(userId)) return;
-    tourAutoTimer = window.setTimeout(() => {
+    if (!userId || tourDone(userId)) return;
+    tourAutoTimer = window.setTimeout(async () => {
       tourAutoTimer = 0;
-      if (!getActiveUserId() || hasCompletedTour(getActiveUserId()) || isTourActive()) return;
+      if (!getActiveUserId() || tourDone(getActiveUserId()) || isLowEnd()) return;
+      if (tourMod?.isTourActive()) return;
       if (document.body.classList.contains('is-onboarding')) return;
       if (document.querySelector('.view-onboarding, .view-auth')) return;
       const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
       if (currentPath !== '/') return;
-      startTour();
-    }, 460);
+      const tour = await loadTour();
+      if (!getActiveUserId() || tourDone(getActiveUserId()) || isLowEnd()) return;
+      tour.startTour();
+    }, 800);
   };
   window.addEventListener('wp:route-rendered', maybeAutoStartTour);
   window.addEventListener('wp:ready', maybeAutoStartTour);
@@ -120,18 +143,18 @@ async function boot() {
   }
 
   const fab = document.getElementById('fab');
-  fab?.addEventListener('click', () => openEntrySheet({ type: 'expense' }));
+  fab?.addEventListener('click', () => openEntryLazy({ type: 'expense' }));
 
   paintAccount();
   // Pick up a new name or Google photo saved on another device.
   refreshProfile().then(() => paintAccount());
   startHeartbeat();
   window.addEventListener('wp:profile-changed', () => paintAccount());
-  document.getElementById('account-btn')?.addEventListener('click', () => openAccountSheet());
+  document.getElementById('account-btn')?.addEventListener('click', () => openAccountLazy());
 
   // The Worker rejected the token: keep local rows, ask for the password.
   window.addEventListener('wp:auth-expired', () => {
-    stopActiveTour();
+    stopTourNow();
     const account = getActiveAccount();
     if (account) updateDeviceAccount(account.id, { token: '' });
     toast(t('app.sessionExpired'), 'error');
@@ -139,17 +162,17 @@ async function boot() {
   });
   // The account was deleted on the server: remove its local copy and saved entry.
   window.addEventListener('wp:account-deleted', async () => {
-    stopActiveTour();
+    stopTourNow();
     const id = getActiveUserId();
     if (id) await removeDeviceAccount(id, { wipe: true });
     toast(t('auth.accountDeleted'), 'error');
     navigate('/auth');
   });
   window.addEventListener('wp:auth-changed', () => {
-    stopActiveTour();
+    stopTourNow();
     reloadRoute();
     runAutomations();
-    initNotifications();
+    initNotificationsLazy();
   });
 
   // Ask the browser to keep this database when the device is low on space.
@@ -187,7 +210,7 @@ async function boot() {
   }
 
   window.addEventListener('wp:changed', () => {
-    if (!getActiveUserId()) stopActiveTour();
+    if (!getActiveUserId()) stopTourNow();
     refresh();
   });
   // A card tapped while the app is open (ambient Flutter NFC listener) syncs
@@ -232,7 +255,7 @@ async function boot() {
     paintAccount();
     paintSyncState();
     refresh();
-    initNotifications();
+    initNotificationsLazy();
   });
 
   window.addEventListener('online', () => {
@@ -256,7 +279,7 @@ async function boot() {
     if (document.visibilityState === 'visible') runAutomations();
   }, 5 * 60_000);
 
-  initNotifications();
+  initNotificationsLazy();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch((error) => {

@@ -1,0 +1,87 @@
+/* Low-end performance mode.
+   Enabled automatically on weak devices (and by Settings > Performance).
+   Removes GPU-expensive blur, background photos, shadows and motion.
+   Fast devices are unchanged: none of these rules match without data-perf=low. */
+
+:root[data-perf='low'] {
+  --skin-photo: none;
+  --glass-sheen: none;
+  --shadow-card: 0 1px 2px rgba(8, 24, 20, 0.08);
+  --shadow-hero: none;
+  --shadow-fab: 0 2px 6px rgba(8, 24, 20, 0.20);
+  --shadow-tabbar: 0 -1px 0 var(--border-subtle);
+  --shadow-sheet: 0 -4px 12px rgba(8, 24, 20, 0.14);
+  --shadow-raised: 0 2px 8px rgba(8, 24, 20, 0.12);
+}
+
+:root[data-perf='low'] *,
+:root[data-perf='low'] *::before,
+:root[data-perf='low'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-perf='low'] *,
+:root[data-perf='low'] *::before,
+:root[data-perf='low'] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* No fixed photo field: use the plain theme colour instead. */
+:root[data-perf='low'] body::before {
+  display: none !important;
+}
+
+:root[data-perf='low'] .hero-glow,
+:root[data-perf='low'] .hero::after {
+  display: none !important;
+}
+
+/* Glass skin: flat solid surfaces keep text readable without blur. */
+:root[data-perf='low'][data-skin='liquidglass'] {
+  --bg-primary: #eaf1fb;
+  --bg-sunken: #dde8f8;
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #e6eef9;
+  --glass-hero: linear-gradient(135deg, #2f7fe6 0%, #4b55c9 55%, #245fc4 100%);
+  --topbar-bg: #f4f8ff;
+  --tabbar-bg: #f4f8ff;
+  --tabbar-solid: #f4f8ff;
+  --border-subtle: #d3e0f2;
+  --glass-rim: #c6d8ef;
+}
+
+:root[data-perf='low'][data-skin='liquidglass'][data-theme='dark'] {
+  --bg-primary: #081428;
+  --bg-sunken: #0a1a34;
+  --surface-card: #141f3a;
+  --surface-elevated: #182645;
+  --surface-muted: #1c2c4e;
+  --glass-hero: linear-gradient(135deg, #1e4fb5 0%, #3a2d8f 55%, #16458f 100%);
+  --topbar-bg: #0c1a33;
+  --tabbar-bg: #0c1a33;
+  --tabbar-solid: #0c1a33;
+  --border-subtle: #2b3c60;
+  --glass-rim: #33476f;
+}
+
+/* Vertex skin: drop the photo field and use a flat page colour. */
+:root[data-perf='low'][data-skin='vertexone'] {
+  --bg-primary: #f3f5f9;
+}
+
+:root[data-perf='low'][data-skin='vertexone'][data-theme='dark'] {
+  --bg-primary: #0a1224;
+}
+
+/* Off-screen cards can skip paint work until scrolled into view. */
+:root[data-perf='low'] .tx-list > *,
+:root[data-perf='low'] .goal-list > *,
+:root[data-perf='low'] .trip-tx-list > *,
+:root[data-perf='low'] .trip-msg {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}

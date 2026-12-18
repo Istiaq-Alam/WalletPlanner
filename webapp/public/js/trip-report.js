@@ -120,7 +120,7 @@ export function exportTripPdf(trip, members, categoryBudgets, transactions) {
     return `<li>${escapeHtml(row.displayName)}: ${escapeHtml(diff > 0 ? `${t('trip.paid')} ${money(row.paidMinor, currency)} (+${money(diff, currency)}) → ${t('trip.reportRefund')} ${money(row.refundDueMinor, currency)}` : `${t('trip.paid')} ${money(row.paidMinor, currency)} (${money(diff, currency)})`)}</li>`;
   }).join('');
 
-  const footer = trip.report_footer_note || '* অবশিষ্ট টাকা ফেরত চাহিয়া';
+  const footer = trip.report_footer_note || 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না';
 
   report.document.write(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
@@ -391,7 +391,7 @@ export function exportTripExcel(trip, members, categoryBudgets, transactions) {
     cell(t('trip.reportPerPersonRemaining'), 'head'), cell(units(summary.perPersonRemainingStandardMinor, currency), 'num', 'Number'),
   ]));
   rows.push(row([cell(t('trip.reportStandardFee'), 'head'), cell(units(summary.standardFeeMinor, currency), 'num', 'Number')]));
-  rows.push(row([cell(trip.report_footer_note || '* অবশিষ্ট টাকা ফেরত চাহিয়া', 'footer')]));
+  rows.push(row([cell(trip.report_footer_note || 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না', 'footer')]));
 
   const reportSheet = sheetXml('Tour Report', rows.join('\n'));
 
@@ -434,7 +434,7 @@ export function exportTripExcel(trip, members, categoryBudgets, transactions) {
     ]));
   }
   rows2.push(row([]));
-  rows2.push(row([cell(trip.report_footer_note || '* অবশিষ্ট টাকা ফেরত চাহিয়া', 'footer')]));
+  rows2.push(row([cell(trip.report_footer_note || 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না', 'footer')]));
   const settleSheet = sheetXml('Settlement & Modes', rows2.join('\n'));
 
   const xml = `<?xml version="1.0"?>

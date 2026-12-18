@@ -19,9 +19,38 @@
     } catch (e) { /* storage blocked */ }
     // Set the language before first paint so Bangla text never flashes in English.
     document.documentElement.lang = raw.lang === 'bn' ? 'bn' : 'en';
+    // Bangla needs the web font. English uses the small local font only.
+    if (raw.lang === 'bn') {
+      var font = document.createElement('link');
+      font.rel = 'stylesheet';
+      font.href = 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap';
+      document.head.appendChild(font);
+    }
   } catch (e) { /* defaults are already in the markup */ }
-  // The launch screen plays once per session; reloads skip it before paint.
+  // Pick the performance tier before first paint: weak devices start without blur.
   try {
-    if (sessionStorage.getItem('wp_splash') === '1') document.documentElement.dataset.splash = 'skip';
+    var tier = 'high';
+    var savedMode = localStorage.getItem('wp_perf_mode');
+    if (savedMode === 'low' || savedMode === 'high') {
+      tier = savedMode;
+    } else {
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      var memory = Number(navigator.deviceMemory || 0);
+      var cores = Number(navigator.hardwareConcurrency || 0);
+      var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if ((conn && conn.saveData) || /^(slow-2g|2g)$/.test(String(conn && conn.effectiveType || ''))
+        || (memory && memory <= 2) || (cores && cores <= 2)
+        || (coarse && memory && cores && memory <= 4 && cores <= 4)) {
+        tier = 'low';
+      }
+    }
+    document.documentElement.dataset.perf = tier;
+    if (tier === 'low') document.documentElement.classList.add('perf-lite');
+  } catch (e) { /* unknown device: keep the full experience */ }
+  // The launch screen plays once per session; reloads and lite mode skip it.
+  try {
+    if (document.documentElement.dataset.perf === 'low' || sessionStorage.getItem('wp_splash') === '1') {
+      document.documentElement.dataset.splash = 'skip';
+    }
   } catch (e) { /* private mode: show the splash */ }
 })();

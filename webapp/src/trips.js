@@ -13,7 +13,7 @@ const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TRIP_WALLET_ONLY = new Set(['MRT']);
 const TRIP_CURRENCIES = new Set(['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD', 'PKR', 'LKR', 'NPR']);
 const TRIP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const DEFAULT_FOOTER = '* অবশিষ্ট টাকা ফেরত চাহিয়া';
+const DEFAULT_FOOTER = 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না';
 const R2_DELETE_BATCH = 1000;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -147,12 +147,14 @@ async function tripPayload(env, trip, viewerId, viewerMember) {
       ).bind(trip.id, nowMs()).all()
       : Promise.resolve({ results: [] }),
   ]);
+  const invites = invitesRes.results || [];
   return {
-    trip: { ...trip, can_manage: isManager(viewerMember) ? 1 : 0, my_role: viewerMember?.role || 'member' },
+    // The app reads invites from the trip row, so keep them there as well.
+    trip: { ...trip, can_manage: isManager(viewerMember) ? 1 : 0, my_role: viewerMember?.role || 'member', invites },
     members: (membersRes.results || []).map((row) => sanitizeMember(row, viewerId)),
     category_budgets: budgetsRes.results || [],
     transactions: (txRes.results || []).filter((row) => !row.deleted_at).map(sanitizeTx),
-    invites: invitesRes.results || [],
+    invites,
   };
 }
 

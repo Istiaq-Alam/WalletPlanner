@@ -325,8 +325,7 @@ export async function render(root, { keepMetro = false } = {}) {
             </span>
           </a>
           <div class="family-strip-actions">
-            ${familyWritable ? `<button class="btn sm primary" type="button" data-family-quick-transfer>${icon('walletArrow', 15)} ${t('family.transfer')}</button>` : ''}
-            <a class="btn sm" href="/family" data-route="/family">${t('family.open')}</a>
+            ${familyWritable ? `<button class="btn sm primary family-strip-icon-btn" type="button" data-family-quick-transfer aria-label="${escapeHtml(t('family.transfer'))}" title="${escapeHtml(t('family.transfer'))}">${icon('walletArrow', 18)}</button>` : `<span class="strip-end" aria-hidden="true">${icon('chevronRight', 18)}</span>`}
           </div>
         </section>` : `
         <a class="budget-strip card pressable family-strip-empty" href="/family" data-route="/family" aria-label="${escapeHtml(t('family.title'))}">
@@ -351,7 +350,7 @@ export async function render(root, { keepMetro = false } = {}) {
             </span>
           </a>
           <div class="family-strip-actions">
-            <a class="btn sm" href="/trips" data-route="/trips">${escapeHtml(t('trip.allTrips'))}</a>
+            <a class="btn sm trip-strip-icon-btn" href="/trips" data-route="/trips" aria-label="${escapeHtml(t('trip.allTrips'))}" title="${escapeHtml(t('trip.allTrips'))}">${icon('plane', 16)}</a>
           </div>
         </section>` : `
         <a class="budget-strip card pressable trip-strip-empty" href="/trips" data-route="/trips" aria-label="${escapeHtml(t('trip.title'))}">

@@ -229,7 +229,7 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
       </div>
       <div class="sheet-body">
         <p class="sheet-hint">${escapeHtml(t('trip.createHint', { remaining: localizeDigits(String(remaining)) }))}</p>
-        <form class="family-form" id="trip-create-form" novalidate>
+        <form class="family-form trip-create-form" id="trip-create-form" novalidate>
           <div class="field">
             <label class="label" for="trip-name">${escapeHtml(t('trip.nameLabel'))}</label>
             <input class="input" id="trip-name" maxlength="80" autocomplete="off" placeholder="${escapeHtml(t('trip.namePlaceholder'))}" />
@@ -284,14 +284,14 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
           </details>
           <div class="field">
             <label class="label" for="trip-footer">${escapeHtml(t('trip.footerNote'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
-            <input class="input" id="trip-footer" maxlength="200" value="* অবশিষ্ট টাকা ফেরত চাহিয়া" />
+            <input class="input" id="trip-footer" maxlength="200" value="অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না" />
           </div>
           <p class="field-error" id="trip-create-error" role="alert" hidden></p>
-          <button class="btn primary block" id="trip-create-submit" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.createButton'))}</button>
+          <div class="trip-create-actions">
+            <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+            <button class="btn primary" id="trip-create-submit" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.createButton'))}</button>
+          </div>
         </form>
-        <div class="sheet-actions">
-          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
-        </div>
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));

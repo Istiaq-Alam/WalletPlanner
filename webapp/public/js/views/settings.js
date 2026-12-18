@@ -14,7 +14,7 @@ import {
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
-  getAll, getActiveAccount, getFamilyState, getTripState, putTripLocalRow,
+  getAll, getActiveAccount, getActiveUserId, getFamilyState, getTripState, putTripLocalRow,
 } from '../db-offline.js';
 import {
   t, currentLanguage, languageMeta, setLanguage, SUPPORTED_LANGUAGES, localizeDigits,
@@ -26,6 +26,7 @@ import { request, isOnline, markTripNotificationsRead } from '../api.js';
 import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { openPremiumSheet } from './family.js';
+import { PERF_OPTIONS, getPerformanceMode, setPerformanceMode } from '../perf.js';
 import {
   isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
 } from '../mrt.js';
@@ -149,14 +150,18 @@ export async function render(root) {
   const famState = await getFamilyState();
   const tripState = await getTripState();
   const entitlements = famState.entitlements;
-  const planKey = entitlements?.plan_code === 'family' ? 'plans.familyName'
-    : entitlements?.plan_code === 'trip' ? 'plans.tripName'
-      : entitlements?.plan_code === 'bundle' ? 'plans.bundleName' : '';
-  const planText = !entitlements || entitlements.plan_code === 'free'
-    ? t('plans.status.free')
-    : entitlements.status === 'grace' ? t('plans.status.grace')
-      : entitlements.status === 'expired' ? t('plans.status.expired')
-        : (planKey ? t(planKey) : t('plans.plan2Name'));
+  const currentUserId = getActiveUserId();
+  const familyUsed = famState.families.filter((family) => (
+    family.status !== 'archived'
+    && famState.members.some((member) => (
+      member.family_id === family.id && member.user_id === currentUserId && member.status === 'active'
+    ))
+  )).length;
+  const familyMax = Math.max(1, Number(entitlements?.max_families ?? 1));
+  const familyQuotaText = t('family.usageShort', {
+    used: localizeDigits(String(familyUsed)),
+    max: localizeDigits(String(familyMax)),
+  });
   const tripQuota = tripState.quota || {
     used: Number(entitlements?.trips_used_this_month || 0),
     max: Number(entitlements?.max_trips_per_month || 2),
@@ -174,6 +179,7 @@ export async function render(root) {
   const account = getActiveAccount();
   const accountPhoto = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
   const skin = normalizeSkin(settings.skin);
+  const perfMode = getPerformanceMode();
   const isGlass = skin === 'liquidglass';
   const glassBg = getGlassBackground();
   const notificationTimes = parseNotificationTimes(settings.notification_times);
@@ -233,7 +239,7 @@ export async function render(root) {
           <span class="setting-sub">${t('settings.walletFamilySub')}</span>
         </span>
         <span class="settings-premium-side">
-          <span class="setting-value">${escapeHtml(planText)}</span>
+          <span class="setting-value">${escapeHtml(familyQuotaText)}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </span>
       </a>
@@ -352,6 +358,13 @@ export async function render(root) {
           ${glassBg ? `<button class="btn danger" type="button" data-clear-glass-bg>${t('settings.glassBackgroundRemove')}</button>` : ''}
         </div>
       </div>` : ''}
+      <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-soft">${icon('bolt', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.performance')}</span><span class="setting-sub">${t('settings.performanceSub')}</span></span>
+        <div class="segmented" role="group" aria-label="${t('settings.performance')}">
+          ${PERF_OPTIONS.map((value) => `<button type="button" data-perf-mode="${value}" aria-pressed="${perfMode === value}">${t(`settings.perf${value[0].toUpperCase()}${value.slice(1)}`)}</button>`).join('')}
+        </div>
+      </div>
       ${skin === 'classic' ? `
       <div class="setting-row setting-row-block">
         <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
@@ -620,6 +633,13 @@ export async function render(root) {
   });
 
   /* Appearance */
+  root.querySelectorAll('[data-perf-mode]').forEach((button) => {
+    button.addEventListener('click', () => {
+      setPerformanceMode(button.dataset.perfMode);
+      toast(t('settings.performanceSaved'));
+      render(root);
+    });
+  });
   root.querySelectorAll('[data-theme]').forEach((button) => {
     button.addEventListener('click', () => {
       saveSettings({ theme: button.dataset.theme });
