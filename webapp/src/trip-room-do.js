@@ -6,6 +6,8 @@
  * the source of truth for messages, members and transactions.
  */
 
+import { sendUserPush } from './notifications.js';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -214,6 +216,15 @@ export class TripRoomDO {
           `INSERT INTO trip_notifications (id, user_id, trip_id, kind, title, body, read_at, created_at)
            VALUES (?, ?, ?, 'chat_message', ?, ?, NULL, ?)`
         ).bind(`${idPrefix}_${index}`, member.user_id, tripId, title, bodyText, now)));
+        // Immediate push to every joined group member (sender excluded above).
+        await Promise.all(results.map((member) => sendUserPush(this.env, member.user_id, {
+          title: `${trip.name} · ${row.sender_name_snapshot}`,
+          body: preview,
+          url: `/trip/${tripId}`,
+          tag: `wp-trip-chat-${tripId}`,
+        }).catch((error) => {
+          console.warn('Trip chat push failed:', error?.message || error);
+        })));
       }
     } catch (error) {
       console.warn('Trip chat notification failed:', error?.message || error);

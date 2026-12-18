@@ -203,8 +203,10 @@ export async function render(root, { keepMetro = false } = {}) {
   const planActive = Boolean(entitlements && (entitlements.status === 'active' || entitlements.status === 'grace'));
   const planFeatures = planActive && entitlements?.features && typeof entitlements.features === 'object'
     ? entitlements.features : {};
-  const showFamilyCard = planActive && Boolean(planFeatures.wallet_family);
-  const showTripCard = planActive && Boolean(planFeatures.wallet_trip);
+  // Added members see their active family/trip card even when their own plan
+  // does not include the feature; the card is gated only when it is empty.
+  const showFamilyCard = Boolean(activeFamily) || (planActive && Boolean(planFeatures.wallet_family));
+  const showTripCard = Boolean(activeTrip) || (planActive && Boolean(planFeatures.wallet_trip));
   const { start, end } = monthBounds(month.year, month.month);
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)

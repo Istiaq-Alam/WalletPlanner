@@ -112,6 +112,64 @@ export function notificationLang(value) {
   return String(value || '').toLowerCase().startsWith('bn') ? 'bn' : 'en';
 }
 
+/**
+ * Send one immediate push to every browser subscription and Android device
+ * of one user. Used for live trip chat messages.
+ */
+export async function sendUserPush(env, userId, { title, body, url = '/', tag = '' }) {
+  if (!userId) return { sent: 0, web: 0, android: 0 };
+  const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  const androidReady = fcmConfigured(env);
+  if (!webReady && !androidReady) return { sent: 0, web: 0, android: 0 };
+  const [subResult, deviceResult] = await Promise.all([
+    webReady
+      ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
+      : Promise.resolve({ results: [] }),
+    androidReady
+      ? env.DB.prepare("SELECT * FROM push_devices WHERE user_id = ? AND platform = 'android'").bind(userId).all()
+      : Promise.resolve({ results: [] }),
+  ]);
+  let web = 0;
+  let android = 0;
+  const pushTag = tag || `wp-push-${Date.now()}`;
+  for (const subscription of subResult.results || []) {
+    const payload = {
+      title, body, tag: pushTag, url,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/favicon-32.png',
+    };
+    try {
+      const res = await sendWebPush(env, subscription, payload);
+      if (res.ok) {
+        web += 1;
+        await env.DB.prepare('UPDATE push_subscriptions SET last_success_at = ? WHERE id = ?')
+          .bind(Date.now(), subscription.id).run().catch(() => {});
+      } else if (res.gone) {
+        await env.DB.prepare('DELETE FROM push_subscriptions WHERE id = ?').bind(subscription.id).run();
+      }
+    } catch (error) {
+      console.warn('Trip chat web push failed:', error?.message || error);
+    }
+  }
+  for (const device of deviceResult.results || []) {
+    try {
+      const res = await sendFcm(env, device.token, {
+        title, body, data: { url, tag: pushTag }, tag: pushTag,
+      });
+      if (res.ok) {
+        android += 1;
+        await env.DB.prepare('UPDATE push_devices SET last_success_at = ? WHERE id = ?')
+          .bind(Date.now(), device.id).run().catch(() => {});
+      } else if (res.gone) {
+        await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
+      }
+    } catch (error) {
+      console.warn('Trip chat android push failed:', error?.message || error);
+    }
+  }
+  return { sent: web + android, web, android };
+}
+
 /* ------------------------------- endpoints -------------------------------- */
 
 async function sha256Hex(value) {

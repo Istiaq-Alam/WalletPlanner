@@ -7,6 +7,7 @@
 
 import { signJwt, verifyJwt } from './auth.js';
 import { sendMail } from './otp.js';
+import { sendUserPush } from './notifications.js';
 
 const TRIP_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -959,6 +960,15 @@ async function notifyChatMembers(env, trip, { senderUserId, senderName, body, re
        VALUES (?, ?, ?, 'chat_message', ?, ?, NULL, ?)`
     ).bind(newId('tnotif'), row.user_id, trip.id, title, bodyText, now));
     await env.DB.batch(statements);
+    // Immediate push to every joined group member (sender excluded above).
+    await Promise.all(results.map((row) => sendUserPush(env, row.user_id, {
+      title: `${trip.name} · ${senderName}`,
+      body: preview,
+      url: `/trip/${trip.id}`,
+      tag: `wp-trip-chat-${trip.id}`,
+    }).catch((error) => {
+      console.warn('Trip chat push failed:', error?.message || error);
+    })));
   } catch (error) {
     console.warn('Trip chat notification failed:', error?.message || error);
   }
