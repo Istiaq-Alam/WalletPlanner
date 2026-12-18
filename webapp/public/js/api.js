@@ -322,6 +322,12 @@ async function drainTripChatQueue({ tripId = null } = {}) {
   let needRefresh = false;
   for (const item of scoped) {
     try {
+      if (item.action === 'chat_delete') {
+        await request(`/api/trips/${encodeURIComponent(item.trip_id || '')}/messages/${encodeURIComponent(item.message_id || '')}`, { method: 'DELETE', timeout: 25_000 });
+        done.push(item.seq);
+        needRefresh = true;
+        continue;
+      }
       const response = await postTripMessage(item);
       const saved = response?.data?.message;
       if (saved?.id) {

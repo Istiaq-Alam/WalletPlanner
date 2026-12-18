@@ -23,6 +23,8 @@ export default {
     save: 'Save',
     cancel: 'Cancel',
     delete: 'Delete',
+    deleteConfirmTitle: 'Delete this item?',
+    deleteConfirmMessage: 'This removes it permanently and cannot be undone.',
     edit: 'Edit',
     add: 'Add',
     close: 'Close',

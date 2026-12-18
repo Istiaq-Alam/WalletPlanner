@@ -5,7 +5,7 @@
  */
 
 import {
-  escapeHtml, icon, toast, openSheet, closeSheet, setBusy, fmtMoney, fmtDate,
+  escapeHtml, icon, toast, openSheet, closeSheet, confirmSheet, setBusy, fmtMoney, fmtDate,
   parseAmountToMinor, currencyName, todayInputValue, inputValueToMs,
 } from '../ui.js';
 import { t, localizeDigits } from '../i18n.js';
@@ -600,6 +600,8 @@ function wireLedger(root, ctx) {
       const txId = button.dataset.tripDeleteTx;
       const tx = ctx.transactions.find((row) => row.id === txId);
       if (!tx) return;
+      const ok = await confirmSheet({ title: t('common.deleteConfirmTitle'), message: t('common.deleteConfirmMessage'), confirmLabel: t('common.delete'), danger: true });
+      if (!ok) return;
       await removeTripLocalRow('trip_transactions', txId);
       await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
       toast(t('trip.entryDeleted'));
@@ -1071,6 +1073,8 @@ function openDeleteMessageSheet({ ctx, msgId }) {
         ctx.messages = (ctx.messages || []).filter((row) => row.id !== msgId);
         if (isOnline()) {
           request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
+        } else {
+          await queueTripChat({ trip_id: ctx.trip.id, action: 'chat_delete', message_id: msgId });
         }
         close();
         toast(t('trip.messageDeleted'));
@@ -1396,6 +1400,8 @@ function wireMembers(root, ctx) {
   root.querySelectorAll('[data-trip-member-remove]').forEach((button) => {
     button.addEventListener('click', async () => {
       if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+      const ok = await confirmSheet({ title: t('common.deleteConfirmTitle'), message: t('common.deleteConfirmMessage'), confirmLabel: t('common.remove'), danger: true });
+      if (!ok) return;
       try {
         await request(`/api/trips/${encodeURIComponent(trip.id)}/members/${encodeURIComponent(button.dataset.tripMemberRemove)}`, { method: 'DELETE' });
         toast(t('trip.memberRemoved'));

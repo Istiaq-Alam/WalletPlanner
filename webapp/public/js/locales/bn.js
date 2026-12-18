@@ -23,6 +23,8 @@ export default {
     save: 'সংরক্ষণ করুন',
     cancel: 'বাতিল',
     delete: 'মুছুন',
+    deleteConfirmTitle: 'এটি মুছে ফেলবেন?',
+    deleteConfirmMessage: 'এটি স্থায়ীভাবে মুছে যাবে এবং ফেরানো যাবে না।',
     edit: 'সম্পাদনা',
     add: 'যোগ করুন',
     close: 'বন্ধ করুন',

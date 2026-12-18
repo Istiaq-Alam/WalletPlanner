@@ -7252,3 +7252,120 @@ a,
   background: var(--surface-muted);
 }
 .trip-msg-tool.danger-text { color: var(--danger-color, #ef4444); }
+
+/* Income / Expense switch stays horizontal on every screen width */
+.trip-ledger-head .trip-ledger-switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.trip-ledger-switch .seg {
+  min-width: 0;
+  padding-inline: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Global floating trip chat head, shown on every app page when needed */
+.global-chat-head {
+  position: fixed;
+  right: 14px;
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 14px);
+  z-index: 50;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .32), 0 0 0 3px color-mix(in srgb, var(--accent-primary) 22%, transparent);
+}
+.global-chat-head:active { transform: scale(.94); }
+.global-chat-head-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid var(--tabbar-solid);
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
+}
+.global-chat-head-badge:empty {
+  top: 0;
+  right: 0;
+  width: 14px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0;
+}
+.is-chat-open .global-chat-head,
+.is-auth .global-chat-head,
+body.is-onboarding .global-chat-head { display: none !important; }
+
+/* Full-screen chat image viewer with save */
+.trip-chat-screen .trip-msg-photo img { cursor: zoom-in; }
+.chat-image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  flex-direction: column;
+  background: #050708;
+  color: #fff;
+}
+.chat-image-viewer-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(var(--safe-top, 0px) + 10px) 12px 10px;
+}
+.chat-image-viewer-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+.chat-image-viewer-btn:active { background: rgba(255, 255, 255, .28); }
+.chat-image-viewer-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 12px calc(var(--safe-bottom, 0px) + 16px);
+  overflow: hidden;
+}
+.chat-image-viewer-body img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+}

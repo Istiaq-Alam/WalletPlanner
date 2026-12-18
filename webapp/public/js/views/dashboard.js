@@ -908,6 +908,9 @@ async function openGoalSheet({ item, root }) {
         }
       });
       sheet.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
+        const { confirmSheet } = await import('../ui.js');
+        const ok = await confirmSheet({ title: t('common.deleteConfirmTitle'), message: t('common.deleteConfirmMessage'), confirmLabel: t('common.remove'), danger: true });
+        if (!ok) return;
         await softDeleteRow('goals', goal.id);
         window.dispatchEvent(new Event('wp:changed'));
         closeSheet();
