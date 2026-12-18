@@ -6,7 +6,7 @@
 
 import {
   escapeHtml, icon, toast, openSheet, closeSheet, confirmSheet, setBusy, fmtMoney, fmtDate,
-  parseAmountToMinor, currencyName, todayInputValue, inputValueToMs,
+  parseAmountToMinor, currencyName, todayInputValue, inputValueToMs, progressRing,
 } from '../ui.js';
 import { t, localizeDigits } from '../i18n.js';
 import {
@@ -625,7 +625,52 @@ function paintView(root, ctx) {
 
 function budgetHtml({ summary, currency }) {
   const cats = summary.categoryBreakdown || [];
+  const spent = Number(summary.totalExpenseMinor || 0);
+  const budget = Number(summary.totalBudgetMinor || 0);
+  const plan = budget > 0 ? budget : (Number(summary.totalIncomeMinor || 0) || 0);
+  const remaining = budget > 0 ? Math.max(budget - spent, 0) : Math.max(plan - spent, 0);
+  const ratio = plan > 0 ? Math.min(spent / plan, 1) : 0;
+  const isOver = plan > 0 && spent > plan;
+  const ringColor = isOver ? '#E53935' : 'url(#trip-ring-gradient)';
+  const ringAmount = budget > 0 ? remaining : spent;
+  const ringSub = budget > 0
+    ? (isOver ? t('budgets.overBudget') : t('budgets.leftToSpend'))
+    : t('budgets.spentNoCap');
   return `
+    <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="trip-ring-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="var(--accent-bright)" />
+          <stop offset="100%" stop-color="var(--accent-primary)" />
+        </linearGradient>
+      </defs>
+    </svg>
+    <section class="card ring-card trip-budget-ring" aria-label="${escapeHtml(t('trip.tabBudget'))}">
+      <div class="ring-wrap">
+        ${progressRing(ratio, {
+          size: 200,
+          stroke: 20,
+          color: ringColor,
+          track: 'var(--ring-track)',
+          label: `
+            <span class="ring-icon">${icon('budget', 24)}</span>
+            <span class="ring-amount tnum">${escapeHtml(money(ringAmount, currency))}</span>
+            <span class="ring-sub">${escapeHtml(ringSub)}</span>`,
+        })}
+      </div>
+      <div class="ring-footer">
+        <div>
+          <p class="ring-foot-label">${escapeHtml(t('budgets.spent'))}</p>
+          <p class="ring-foot-value text-expense tnum">${escapeHtml(money(spent, currency))}</p>
+        </div>
+        <div class="ring-foot-right">
+          <p class="ring-foot-label">${escapeHtml(t('dashboard.monthlyBudget'))}</p>
+          <p class="ring-foot-value tnum">${escapeHtml(money(budget, currency))}</p>
+        </div>
+      </div>
+      ${plan > 0 ? `<p class="ring-meta">${escapeHtml(t('budgets.usedPercent', { percent: Math.round(isOver ? (spent / plan) * 100 : ratio * 100) }))}${isOver ? escapeHtml(t('budgets.overBySpan', { amount: money(spent - plan, currency) })) : ''}</p>` : ''}
+    </section>
+
     <section class="card trip-budget-card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.tabBudget'))}</h2></div>
       <div class="trip-kpi-grid">
