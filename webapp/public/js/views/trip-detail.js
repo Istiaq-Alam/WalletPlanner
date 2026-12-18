@@ -572,7 +572,7 @@ function paintView(root, ctx) {
         <div class="hero-half hero-half-income">
           <span class="glass-circle hero-arrow-income">${icon('arrowDown', 16)}</span>
           <div>
-            <p class="hero-sub">${escapeHtml(t('trip.income'))}</p>
+            <p class="hero-sub">${escapeHtml(t('trip.tabBudget'))}</p>
             <p class="hero-sub-amount">${escapeHtml(money(summary.totalIncomeMinor, currency))}</p>
           </div>
         </div>
