@@ -141,17 +141,24 @@ function hydratePhotos(root) {
   nodes.forEach((node) => observer.observe(node));
 }
 
+function isPresenceOnline(userId) {
+  if (!userId) return false;
+  if (presence.online.has(userId)) return true;
+  // The signed-in user is active while this app is open and online.
+  return userId === getActiveUserId() && (typeof navigator === 'undefined' || navigator.onLine !== false);
+}
+
 function updatePresenceUi(root, ctx) {
   const memberList = tripMembers(ctx.trip.id, ctx.members);
   root.querySelectorAll('[data-presence-user]').forEach((node) => {
     const userId = node.dataset.presenceUser || '';
     const member = memberList.find((row) => row.user_id === userId);
-    const online = presence.online.has(userId);
+    const online = isPresenceOnline(userId);
     const seen = presence.lastSeen[userId] || member?.last_seen_at;
     node.title = online ? t('trip.online') : lastSeenLabel(seen);
     node.querySelector('.presence-dot')?.classList.toggle('is-online', online);
   });
-  const onlineCount = memberList.filter((member) => member.user_id && presence.online.has(member.user_id)).length;
+  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id)).length;
   root.querySelectorAll('[data-chat-online-count]').forEach((node) => {
     node.textContent = t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) });
   });
@@ -983,7 +990,7 @@ function wireInsights(root, ctx) {
 
 function chatHtml({ trip, members, myMember, userId, expired }) {
   const memberList = tripMembers(trip.id, members);
-  const onlineCount = memberList.filter((member) => member.user_id && presence.online.has(member.user_id)).length;
+  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id)).length;
   const wsStatus = tripSocketStatus();
   const statusLabel = wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
   return `
@@ -1003,7 +1010,7 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
       </header>
       <div class="trip-chat-members">
         ${memberList.map((member) => {
-          const isOnline = member.user_id && presence.online.has(member.user_id);
+          const isOnline = isPresenceOnline(member.user_id);
           const seen = presence.lastSeen[member.user_id] || member.last_seen_at;
           const avatarUrl = memberAvatarUrl(member, userId);
           return `<span class="trip-presence-chip" data-presence-user="${escapeHtml(member.user_id || '')}" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
