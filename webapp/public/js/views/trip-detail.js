@@ -1233,8 +1233,8 @@ function membersHtml({ trip, members, myMember, manager, summary, currency, vali
       <form class="trip-email-invite-form" id="trip-email-invite-form" novalidate>
         <label class="label" for="trip-invite-email">${escapeHtml(t('trip.inviteEmailLabel'))}</label>
         <div class="trip-email-invite-row">
-          <input class="input" id="trip-invite-email" type="email" inputmode="email" autocomplete="off"
-            maxlength="200" placeholder="${escapeHtml(t('trip.inviteEmailPlaceholder'))}" />
+          <textarea class="input trip-invite-emails" id="trip-invite-email" inputmode="email" autocomplete="off"
+            rows="2" maxlength="1200" placeholder="${escapeHtml(t('trip.inviteEmailPlaceholder'))}"></textarea>
           <button class="btn sm primary" type="submit">${icon('send', 15)} ${escapeHtml(t('trip.sendInvite'))}</button>
         </div>
         <p class="field-hint">${escapeHtml(t('trip.inviteEmailHint'))}</p>
@@ -1319,14 +1319,31 @@ function wireMembers(root, ctx) {
     } catch (error) { toast(error.message, 'error'); }
   });
   const emailInviteForm = root.querySelector('#trip-email-invite-form');
+  const emailInput = root.querySelector('#trip-invite-email');
+  const resizeEmailInput = () => {
+    if (!emailInput) return;
+    emailInput.style.height = 'auto';
+    emailInput.style.height = `${Math.min(emailInput.scrollHeight, 132)}px`;
+  };
+  emailInput?.addEventListener('input', resizeEmailInput);
+  resizeEmailInput();
   emailInviteForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const emailInput = root.querySelector('#trip-invite-email');
     const errorBox = root.querySelector('#trip-email-invite-error');
     const button = emailInviteForm.querySelector('button[type="submit"]');
-    const email = emailInput.value.trim().toLowerCase();
+    const emails = [];
+    for (const raw of emailInput.value.split(/[\s,;]+/)) {
+      const value = raw.trim().toLowerCase();
+      if (!value) continue;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        errorBox.textContent = t('trip.inviteEmailInvalid');
+        errorBox.hidden = false;
+        return;
+      }
+      if (!emails.includes(value)) emails.push(value);
+    }
     errorBox.hidden = true;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!emails.length) {
       errorBox.textContent = t('trip.inviteEmailInvalid');
       errorBox.hidden = false;
       return;
@@ -1335,15 +1352,26 @@ function wireMembers(root, ctx) {
     setBusy(button, true, t('trip.sendingInvite'));
     try {
       const response = await request(`/api/trips/${encodeURIComponent(trip.id)}/invites`, {
-        method: 'POST', body: { email }, timeout: 25_000,
+        method: 'POST', body: { emails }, timeout: 25_000,
       });
       const result = response?.data || {};
+      const results = Array.isArray(result.results) ? result.results : [];
+      const sent = Number(result.sent_count || (result.email_sent ? 1 : 0));
+      const skipped = Number(result.skipped_count || results.filter((row) => row.status === 'already_member').length);
+      const failed = Number(result.failed_count || results.filter((row) => row.status === 'failed').length);
       emailInput.value = '';
+      resizeEmailInput();
       setBusy(button, false);
-      if (result.email_sent) {
-        toast(t('trip.inviteEmailSent', { email }));
+      if (emails.length === 1) {
+        if (sent) toast(t('trip.inviteEmailSent', { email: emails[0] }));
+        else toast(t('trip.inviteEmailFailed'), 'error');
+      } else if (sent && !skipped && !failed) {
+        toast(t('trip.inviteEmailsSent', { count: sent }));
+      } else if (sent) {
+        toast(t('trip.inviteEmailsPartial', { sent, skipped, failed }));
       } else {
-        toast(t('trip.inviteEmailFailed'), 'error');
+        errorBox.textContent = t('trip.inviteEmailsNone', { skipped, failed });
+        errorBox.hidden = false;
       }
       await refreshTripDetail(trip.id);
       scheduleRepaint();

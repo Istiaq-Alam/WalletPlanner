@@ -6501,6 +6501,13 @@ a,
   min-width: 0;
   min-height: 44px;
 }
+.trip-email-invite-row textarea.trip-invite-emails {
+  min-height: 72px;
+  padding-block: 10px;
+  line-height: 1.45;
+  resize: none;
+  overflow-y: auto;
+}
 
 .trip-email-invite-row .btn {
   flex: 0 0 auto;

@@ -589,86 +589,125 @@ async function sendTripInviteEmail(env, { toEmail, recipientName, inviterName, t
   return sendMail(env, { to: toEmail, subject, html, text: lines.join('\r\n') });
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 async function handleTripInviteCreate(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   if (!isManager(member)) return fail(403, 'Only the trip head can create invites', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
   const body = await readJson(request);
-  const rawEmail = String(body.email || body.target_email || '').trim().toLowerCase();
-  if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
-    return fail(422, 'Enter a valid email address', 'invalid_email');
-  }
-  const targetEmail = rawEmail ? rawEmail.slice(0, 200) : null;
-  let targetUser = null;
-  if (targetEmail) {
-    targetUser = await env.DB.prepare(
-      'SELECT id, email, name FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL LIMIT 1'
-    ).bind(targetEmail).first();
-    if (targetUser?.id) {
-      const existingMember = await getTripMember(env, tripId, targetUser.id);
-      if (existingMember) {
-        return fail(409, 'This email is already a member of this trip', 'already_member');
-      }
+
+  // Accept one or many emails: an array in `emails`, or comma/semicolon/newline
+  // separated text in `email` / `target_email`.
+  const rawList = Array.isArray(body.emails)
+    ? body.emails.map((value) => String(value || ''))
+    : String(body.email || body.target_email || '').split(/[\s,;]+/);
+  const emails = [];
+  for (const raw of rawList) {
+    const value = String(raw || '').trim().toLowerCase();
+    if (!value) continue;
+    if (!EMAIL_PATTERN.test(value) || value.length > 200) {
+      return fail(422, 'Enter a valid email address', 'invalid_email');
     }
+    if (!emails.includes(value)) emails.push(value);
   }
+
   const now = nowMs();
-  const code = newInviteCode();
-  const inviteId = newId('tinv');
   const expiresAt = now + TRIP_INVITE_TTL_MS;
-  await env.DB.prepare(
-    `INSERT INTO trip_invites (id, trip_id, created_by_user_id, invite_code, target_email, status, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
-  ).bind(inviteId, tripId, auth.user.id, code, targetEmail, expiresAt, now).run();
-  const invite = await env.DB.prepare('SELECT * FROM trip_invites WHERE id = ?').bind(inviteId).first();
-  let emailSent = false;
-  let emailError = '';
-  if (targetEmail) {
-    const origin = new URL(request.url).origin;
-    const joinPath = `/trip/join/${code}`;
-    const joinUrl = `${origin}${joinPath}`;
-    const authUrl = `${origin}/auth?next=${encodeURIComponent(joinPath)}`;
-    try {
-      await sendTripInviteEmail(env, {
-        toEmail: targetEmail,
-        recipientName: targetUser?.name || '',
-        inviterName: member.display_name || '',
-        trip,
-        code,
-        joinUrl,
-        authUrl,
-        expiresAt,
-        accountExists: Boolean(targetUser),
-      });
-      emailSent = true;
-    } catch (error) {
-      emailError = error?.message || 'Email send failed';
-      console.warn('Trip invite email failed:', emailError);
-    }
-    if (targetUser?.id) {
-      try {
-        await insertNotification(env, {
-          userId: targetUser.id,
-          tripId,
-          kind: 'trip_invite',
-          title: `Trip invite: ${trip.name}`,
-          body: `${member.display_name || 'Trip head'} invited you to join. Open WalletTrip and use invite code ${code}.`,
-          now,
-        });
-      } catch (error) {
-        console.warn('Trip invite notification failed:', error?.message || error);
+  const origin = new URL(request.url).origin;
+  const created = [];
+  const results = [];
+
+  const createRow = async (targetEmail) => {
+    const code = newInviteCode();
+    const inviteId = newId('tinv');
+    await env.DB.prepare(
+      `INSERT INTO trip_invites (id, trip_id, created_by_user_id, invite_code, target_email, status, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
+    ).bind(inviteId, tripId, auth.user.id, code, targetEmail, expiresAt, now).run();
+    const invite = await env.DB.prepare('SELECT * FROM trip_invites WHERE id = ?').bind(inviteId).first();
+    created.push(invite);
+    return invite;
+  };
+
+  if (!emails.length) {
+    await createRow(null);
+  } else {
+    for (const targetEmail of emails) {
+      const targetUser = await env.DB.prepare(
+        'SELECT id, email, name FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL LIMIT 1'
+      ).bind(targetEmail).first();
+      if (targetUser?.id) {
+        const existingMember = await getTripMember(env, tripId, targetUser.id);
+        if (existingMember) {
+          results.push({ email: targetEmail, status: 'already_member', email_sent: false });
+          continue;
+        }
       }
+      const invite = await createRow(targetEmail);
+      const code = invite.invite_code;
+      let emailSent = false;
+      let emailError = '';
+      const joinPath = `/trip/join/${code}`;
+      const joinUrl = `${origin}${joinPath}`;
+      const authUrl = `${origin}/auth?next=${encodeURIComponent(joinPath)}`;
+      try {
+        await sendTripInviteEmail(env, {
+          toEmail: targetEmail,
+          recipientName: targetUser?.name || '',
+          inviterName: member.display_name || '',
+          trip,
+          code,
+          joinUrl,
+          authUrl,
+          expiresAt,
+          accountExists: Boolean(targetUser),
+        });
+        emailSent = true;
+      } catch (error) {
+        emailError = error?.message || 'Email send failed';
+        console.warn('Trip invite email failed:', emailError);
+      }
+      if (targetUser?.id) {
+        try {
+          await insertNotification(env, {
+            userId: targetUser.id,
+            tripId,
+            kind: 'trip_invite',
+            title: `Trip invite: ${trip.name}`,
+            body: `${member.display_name || 'Trip head'} invited you to join. Open WalletTrip and use invite code ${code}.`,
+            now,
+          });
+        } catch (error) {
+          console.warn('Trip invite notification failed:', error?.message || error);
+        }
+      }
+      results.push({ email: targetEmail, status: emailSent ? 'sent' : 'failed', email_sent: emailSent, email_error: emailError });
     }
+  }
+
+  const invite = created[0] || null;
+  const sentCount = results.filter((row) => row.email_sent).length;
+  const failedResults = results.filter((row) => row.status === 'failed');
+  // A single email that is already a member keeps the old 409 response.
+  if (emails.length === 1 && results[0]?.status === 'already_member') {
+    return fail(409, 'This email is already a member of this trip', 'already_member');
   }
   return json({
     data: {
       invite,
-      join_path: `/trip/join/${code}`,
+      invites: created,
+      results,
+      join_path: invite ? `/trip/join/${invite.invite_code}` : '',
       trip_name: trip.name,
-      target_email: targetEmail,
-      account_exists: Boolean(targetUser),
-      email_sent: emailSent,
-      email_error: emailSent ? '' : emailError,
+      target_email: emails[0] || null,
+      account_exists: false,
+      email_sent: emails.length ? sentCount > 0 : false,
+      email_error: failedResults.length ? (failedResults[0].email_error || 'Email send failed') : '',
+      sent_count: sentCount,
+      failed_count: failedResults.length,
+      skipped_count: results.filter((row) => row.status === 'already_member').length,
     },
   }, 201);
 }
