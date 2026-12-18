@@ -7399,6 +7399,11 @@ body.is-onboarding .global-chat-head { display: none !important; }
   object-fit: contain;
 }
 
+/* Chat member strip: online members stand out */
+.trip-chat-members .trip-presence-chip.is-online {
+  background: color-mix(in srgb, var(--accent-bright, #00C698) 18%, var(--surface-muted));
+}
+
 /* Invite code box: code and copy buttons centered */
 .trip-invite-box {
   justify-items: center;

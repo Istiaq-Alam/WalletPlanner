@@ -143,11 +143,14 @@ function hydratePhotos(root) {
   nodes.forEach((node) => observer.observe(node));
 }
 
-function isPresenceOnline(userId) {
+function isPresenceOnline(userId, member = null) {
   if (!userId) return false;
   if (presence.online.has(userId)) return true;
   // The signed-in user is active while this app is open and online.
-  return userId === getActiveUserId() && (typeof navigator === 'undefined' || navigator.onLine !== false);
+  if (userId === getActiveUserId() && (typeof navigator === 'undefined' || navigator.onLine !== false)) return true;
+  // App heartbeat: active in the app within the last 2 minutes.
+  const lastSeen = Number(member?.user_last_seen_at || 0);
+  return lastSeen > 0 && Date.now() - lastSeen < 2 * 60_000;
 }
 
 function updatePresenceUi(root, ctx) {
@@ -155,12 +158,13 @@ function updatePresenceUi(root, ctx) {
   root.querySelectorAll('[data-presence-user]').forEach((node) => {
     const userId = node.dataset.presenceUser || '';
     const member = memberList.find((row) => row.user_id === userId);
-    const online = isPresenceOnline(userId);
+    const online = isPresenceOnline(userId, member);
     const seen = presence.lastSeen[userId] || member?.last_seen_at;
     node.title = online ? t('trip.online') : lastSeenLabel(seen);
+    node.classList.toggle('is-online', online);
     node.querySelector('.presence-dot')?.classList.toggle('is-online', online);
   });
-  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id)).length;
+  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id, member)).length;
   root.querySelectorAll('[data-chat-online-count]').forEach((node) => {
     node.textContent = t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) });
   });
@@ -195,6 +199,13 @@ function chatMessageHtml(msg, memberList, userId) {
 }
 
 /** Add one live chat message without rebuilding the whole trip screen. */
+function scrollChatToBottom(scroll) {
+  if (!scroll) return;
+  scroll.scrollTop = scroll.scrollHeight;
+  // Run once more after layout so the newest message is fully visible.
+  requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
+}
+
 function appendChatMessage(root, ctx, message) {
   if (activeTab !== 'chat' || !message?.id) return false;
   const scroll = root.querySelector('#trip-chat-scroll');
@@ -205,7 +216,7 @@ function appendChatMessage(root, ctx, message) {
   scroll.insertAdjacentHTML('beforeend', chatMessageHtml(message, memberList, getActiveUserId()));
   const node = scroll.lastElementChild;
   if (node) hydratePhotos(node);
-  scroll.scrollTop = scroll.scrollHeight;
+  scrollChatToBottom(scroll);
   return true;
 }
 
@@ -1101,7 +1112,11 @@ function wireInsights(root, ctx) {
 
 function chatHtml({ trip, members, myMember, userId, expired }) {
   const memberList = tripMembers(trip.id, members);
-  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id)).length;
+  // Online members appear first in the strip at the top of the chat.
+  const onlineList = memberList.slice().sort((a, b) => (
+    Number(isPresenceOnline(b.user_id, b)) - Number(isPresenceOnline(a.user_id, a))
+  ));
+  const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id, member)).length;
   const wsStatus = tripSocketStatus();
   const statusLabel = wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
   return `
@@ -1120,11 +1135,11 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
         <button class="icon-btn trip-chat-close" type="button" data-chat-back aria-label="${escapeHtml(t('common.close'))}">${icon('close', 20)}</button>
       </header>
       <div class="trip-chat-members">
-        ${memberList.map((member) => {
-          const isOnline = isPresenceOnline(member.user_id);
+        ${onlineList.map((member) => {
+          const isOnline = isPresenceOnline(member.user_id, member);
           const seen = presence.lastSeen[member.user_id] || member.last_seen_at;
           const avatarUrl = memberAvatarUrl(member, userId);
-          return `<span class="trip-presence-chip" data-presence-user="${escapeHtml(member.user_id || '')}" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
+          return `<span class="trip-presence-chip${isOnline ? ' is-online' : ''}" data-presence-user="${escapeHtml(member.user_id || '')}" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
             ${memberAvatarHtml(member.display_name, avatarUrl, 'is-xs')}
             <span class="presence-dot ${isOnline ? 'is-online' : ''}" aria-hidden="true"></span>
             <span>${escapeHtml(member.display_name)}</span>
@@ -1232,7 +1247,7 @@ function wireChat(root, ctx) {
     scroll.innerHTML = visible.length ? visible.map((msg) => chatMessageHtml(msg, memberList, userId)).join('')
       : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
     hydratePhotos(scroll);
-    scroll.scrollTop = scroll.scrollHeight;
+    scrollChatToBottom(scroll);
   }
 
   const input = root.querySelector('#trip-chat-input');

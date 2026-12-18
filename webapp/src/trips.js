@@ -140,7 +140,7 @@ function sanitizeTx(row) {
 async function tripPayload(env, trip, viewerId, viewerMember) {
   const [membersRes, budgetsRes, txRes, invitesRes] = await Promise.all([
     env.DB.prepare(
-      'SELECT tm.*, u.avatar_url AS avatar_url FROM trip_members tm LEFT JOIN users u ON u.id = tm.user_id WHERE tm.trip_id = ? ORDER BY tm.joined_at ASC'
+      'SELECT tm.*, u.avatar_url AS avatar_url, u.last_seen_at AS user_last_seen_at FROM trip_members tm LEFT JOIN users u ON u.id = tm.user_id WHERE tm.trip_id = ? ORDER BY tm.joined_at ASC'
     ).bind(trip.id).all(),
     env.DB.prepare('SELECT * FROM trip_category_budgets WHERE trip_id = ? ORDER BY label ASC').bind(trip.id).all(),
     env.DB.prepare('SELECT * FROM trip_transactions WHERE trip_id = ? ORDER BY tx_at DESC, created_at DESC LIMIT 2000').bind(trip.id).all(),
@@ -1043,16 +1043,28 @@ async function handleMessageDelete(env, auth, tripId, msgId) {
 
 async function handleTripPresence(env, auth, tripId) {
   await requireTripMember(env, tripId, auth.user.id);
-  if (!env.TRIP_ROOMS) return json({ data: { online: [] } });
-  try {
-    const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
-    const response = await stub.fetch('https://trip-room/presence', { method: 'GET' });
-    if (!response.ok) return json({ data: { online: [] } });
-    const payload = await response.json();
-    return json({ data: { online: Array.isArray(payload.online) ? payload.online : [] } });
-  } catch {
-    return json({ data: { online: [] } });
+  const online = new Set();
+  if (env.TRIP_ROOMS) {
+    try {
+      const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
+      const response = await stub.fetch('https://trip-room/presence', { method: 'GET' });
+      if (response.ok) {
+        const payload = await response.json();
+        for (const id of payload.online || []) online.add(id);
+      }
+    } catch { /* fall back to heartbeat data */ }
   }
+  // App heartbeat: any member active in the app within the last 2 minutes.
+  try {
+    const { results = [] } = await env.DB.prepare(
+      `SELECT tm.user_id FROM trip_members tm
+         JOIN users u ON u.id = tm.user_id
+        WHERE tm.trip_id = ? AND tm.user_id IS NOT NULL AND tm.is_guest = 0
+          AND u.deleted_at IS NULL AND u.is_active = 1 AND u.last_seen_at >= ?`
+    ).bind(tripId, nowMs() - 2 * 60 * 1000).all();
+    for (const row of results) if (row.user_id) online.add(row.user_id);
+  } catch { /* ignore */ }
+  return json({ data: { online: [...online] } });
 }
 
 async function handleWsTicket(request, env, auth, tripId) {
