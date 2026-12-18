@@ -5306,8 +5306,16 @@ a,
   overflow-y: auto;
   overscroll-behavior: contain;
   align-content: start;
-  gap: 12px;
-  padding: 12px 16px calc(var(--safe-bottom) + 16px);
+  align-content: safe center;
+  gap: 14px;
+  padding: 16px 16px calc(var(--safe-bottom) + 20px);
+}
+
+@media (min-height: 860px) {
+  .premium-full-sheet .sheet-body.premium-sheet { gap: 16px; }
+  .premium-sheet .family-form { gap: 12px; }
+  .premium-plan-card { gap: 9px; padding: 14px 16px; }
+  .premium-features { gap: 6px; }
 }
 
 .premium-mini-card .chart-head {
