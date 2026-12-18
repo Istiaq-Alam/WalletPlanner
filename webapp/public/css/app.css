@@ -6637,3 +6637,250 @@ a,
 @media (min-width: 620px) {
   .trip-create-sheet .sheet-body { padding-top: 14px; }
 }
+
+/* Compact add/edit trip entry sheet */
+.sheet.trip-tx-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 480px;
+  max-height: min(90dvh, 720px);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.trip-tx-sheet .sheet-head {
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 12px 16px 8px;
+}
+
+.trip-tx-sheet .sheet-title { font-size: 20px; line-height: 1.2; }
+.trip-tx-sheet .sheet-head .icon-btn { flex: 0 0 auto; width: 44px; height: 44px; }
+
+.trip-tx-sheet .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  align-content: start;
+  gap: 10px;
+  padding: 4px 16px calc(var(--safe-bottom) + 12px);
+}
+
+.trip-tx-form { gap: 10px; }
+.trip-tx-form .field { gap: 4px; min-width: 0; }
+.trip-tx-form .label { font-size: var(--fs-2xs); }
+.trip-tx-form .form-row { gap: 8px; min-width: 0; }
+.trip-tx-form .form-row > .field { min-width: 0; }
+
+.trip-tx-form .input,
+.trip-tx-form .select,
+.trip-tx-form .cselect-trigger {
+  min-width: 0;
+  min-height: 44px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 12px;
+  font-size: var(--fs-sm);
+}
+
+.trip-tx-form .select {
+  padding-right: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.trip-tx-form .chips { gap: 8px; }
+.trip-tx-form .chip {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: var(--fs-xs);
+}
+
+.trip-tx-total {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-tx-more {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  padding: 0 10px;
+}
+
+.trip-tx-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.trip-tx-more summary::-webkit-details-marker { display: none; }
+.trip-tx-more summary::after {
+  content: '+';
+  flex: 0 0 auto;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--accent-primary);
+}
+.trip-tx-more[open] summary::after { content: '−'; }
+
+.trip-tx-more-body {
+  display: grid;
+  gap: 10px;
+  padding: 2px 0 10px;
+}
+
+.trip-tx-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.trip-tx-footer .btn {
+  min-height: 46px;
+  margin: 0;
+  padding-inline: 10px;
+  font-size: var(--fs-sm);
+}
+.trip-tx-footer .btn svg { flex: 0 0 auto; }
+
+/* Custom receipt photo picker, not a native file input */
+.trip-receipt-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.trip-receipt-pick {
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1.5px dashed var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.trip-receipt-pick:active { transform: scale(.995); }
+
+.trip-receipt-pick-icon {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-primary) 15%, transparent);
+  color: var(--accent-primary);
+}
+
+.trip-receipt-pick-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.trip-receipt-pick-text strong {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.trip-receipt-pick-text small {
+  font-size: var(--fs-2xs);
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.trip-receipt-pick-add {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-card);
+  color: var(--accent-primary);
+}
+
+.trip-tx-sheet .trip-receipt-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 140px;
+  min-height: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+.trip-tx-sheet .trip-receipt-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+
+.trip-receipt-preview-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trip-receipt-change,
+.trip-receipt-remove {
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, #000 68%, transparent);
+  color: #fff;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.trip-receipt-change { padding: 0 12px; }
+.trip-receipt-remove { width: 44px; padding: 0; }
+
+@media (max-width: 359px) {
+  .trip-tx-form .form-row { grid-template-columns: minmax(0, 1fr); }
+  .trip-tx-footer { grid-template-columns: minmax(0, 1fr); }
+}

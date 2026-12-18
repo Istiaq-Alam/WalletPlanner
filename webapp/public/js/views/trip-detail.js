@@ -463,14 +463,14 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
 
   openSheet({
     title: editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')),
+    className: 'trip-tx-sheet',
     render: () => `
       <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')))}</h2>
         <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
-        <form class="family-form" id="trip-tx-form" novalidate>
+        <form class="family-form trip-tx-form" id="trip-tx-form" novalidate>
           <div class="field">
-            <span class="label">${escapeHtml(t('trip.entryType'))}</span>
             <div class="chips" id="tx-type-chips">
               <button class="chip" type="button" data-tx-type="expense" aria-pressed="${initialType === 'expense'}">${escapeHtml(t('trip.expense'))}</button>
               <button class="chip" type="button" data-tx-type="income" aria-pressed="${initialType === 'income'}">${escapeHtml(t('trip.income'))}</button>
@@ -490,44 +490,60 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
               <input class="input" id="tt-qty" inputmode="decimal" autocomplete="off" value="${escapeHtml(String(tx?.quantity ?? 1))}" />
             </div>
           </div>
-          <p class="field-hint" id="tt-total-hint">${escapeHtml(t('trip.total'))}: ${escapeHtml(money(tx?.total_amount_minor || 0, currency))}</p>
-          <div class="form-row">
-            <div class="field">
-              <label class="label" for="tt-category">${escapeHtml(t('trip.reportCategory'))}</label>
-              <select class="select" id="tt-category">
-                ${categories.map((cat) => `<option value="${cat.key}" ${cat.key === defaultKey ? 'selected' : ''}>${escapeHtml(t(`trip.cat.${cat.key}`))}</option>`).join('')}
-              </select>
+          <p class="trip-tx-total" id="tt-total-hint">${escapeHtml(t('trip.total'))}: ${escapeHtml(money(tx?.total_amount_minor || 0, currency))}</p>
+          <details class="trip-tx-more" ${editing || receiptKey ? 'open' : ''}>
+            <summary>${escapeHtml(t('trip.moreOptions'))}</summary>
+            <div class="trip-tx-more-body">
+              <div class="form-row">
+                <div class="field">
+                  <label class="label" for="tt-category">${escapeHtml(t('trip.reportCategory'))}</label>
+                  <select class="select" id="tt-category">
+                    ${categories.map((cat) => `<option value="${cat.key}" ${cat.key === defaultKey ? 'selected' : ''}>${escapeHtml(t(`trip.cat.${cat.key}`))}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label" for="tt-mode">${escapeHtml(t('trip.paymentMode'))}</label>
+                  <select class="select" id="tt-mode">
+                    <option value="cash" ${(tx?.payment_mode || 'cash') === 'cash' ? 'selected' : ''}>${escapeHtml(t('trip.cash'))}</option>
+                    <option value="card" ${tx?.payment_mode === 'card' ? 'selected' : ''}>${escapeHtml(t('trip.card'))}</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="tt-member">${escapeHtml(initialType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional'))}</label>
+                <select class="select" id="tt-member">
+                  <option value="">${escapeHtml(t('trip.noMember'))}</option>
+                  ${memberList.map((member) => `<option value="${escapeHtml(member.id)}" ${tx?.member_id === member.id ? 'selected' : ''}>${escapeHtml(member.display_name)}${Number(member.is_guest) ? ` (${escapeHtml(t('trip.guest'))})` : ''}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="tt-note">${escapeHtml(t('trip.note'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
+                <input class="input" id="tt-note" maxlength="300" autocomplete="off" value="${escapeHtml(tx?.note || '')}" />
+              </div>
+              <div class="field">
+                <span class="label">${escapeHtml(t('trip.receiptPhoto'))}</span>
+                <input class="trip-receipt-input" id="tt-receipt" type="file" accept="image/png,image/jpeg,image/webp" tabindex="-1" aria-hidden="true" />
+                <button class="trip-receipt-pick" id="tt-receipt-pick" type="button" ${receiptKey ? 'hidden' : ''}>
+                  <span class="trip-receipt-pick-icon">${icon('image', 20)}</span>
+                  <span class="trip-receipt-pick-text"><strong>${escapeHtml(t('trip.receiptPick'))}</strong><small>${escapeHtml(t('trip.receiptHint'))}</small></span>
+                  <span class="trip-receipt-pick-add">${icon('plus', 16)}</span>
+                </button>
+                <div class="trip-receipt-preview" id="tt-receipt-preview" ${receiptKey ? '' : 'hidden'} data-photo-key="${escapeHtml(receiptKey || '')}">
+                  <img id="tt-receipt-img" alt="${escapeHtml(t('trip.receiptPhoto'))}" />
+                  <div class="trip-receipt-preview-actions">
+                    <button class="trip-receipt-change" id="tt-receipt-change" type="button">${escapeHtml(t('trip.receiptChange'))}</button>
+                    <button class="trip-receipt-remove" id="tt-receipt-remove" type="button" aria-label="${escapeHtml(t('trip.receiptRemove'))}">${icon('close', 16)}</button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <label class="label" for="tt-mode">${escapeHtml(t('trip.paymentMode'))}</label>
-              <select class="select" id="tt-mode">
-                <option value="cash" ${(tx?.payment_mode || 'cash') === 'cash' ? 'selected' : ''}>${escapeHtml(t('trip.cash'))}</option>
-                <option value="card" ${tx?.payment_mode === 'card' ? 'selected' : ''}>${escapeHtml(t('trip.card'))}</option>
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label class="label" for="tt-member">${escapeHtml(initialType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional'))}</label>
-            <select class="select" id="tt-member">
-              <option value="">${escapeHtml(t('trip.noMember'))}</option>
-              ${memberList.map((member) => `<option value="${escapeHtml(member.id)}" ${tx?.member_id === member.id ? 'selected' : ''}>${escapeHtml(member.display_name)}${Number(member.is_guest) ? ` (${escapeHtml(t('trip.guest'))})` : ''}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label class="label" for="tt-note">${escapeHtml(t('trip.note'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
-            <input class="input" id="tt-note" maxlength="300" autocomplete="off" value="${escapeHtml(tx?.note || '')}" />
-          </div>
-          <div class="field">
-            <label class="label" for="tt-receipt">${escapeHtml(t('trip.receiptPhoto'))}</label>
-            <input class="input" id="tt-receipt" type="file" accept="image/png,image/jpeg,image/webp" />
-            <div class="trip-receipt-preview" id="tt-receipt-preview" ${receiptKey ? '' : 'hidden'} data-photo-key="${escapeHtml(receiptKey || '')}">${icon('image', 20)}</div>
-          </div>
+          </details>
           <p class="field-error" id="tt-error" role="alert" hidden></p>
-          <button class="btn primary block" id="tt-submit" type="submit">${icon('check', 18)} ${escapeHtml(editing ? t('common.save') : t('trip.saveEntry'))}</button>
+          <div class="trip-tx-footer">
+            <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+            <button class="btn primary" id="tt-submit" type="submit">${icon('check', 18)} ${escapeHtml(editing ? t('common.save') : t('trip.saveEntry'))}</button>
+          </div>
         </form>
-        <div class="sheet-actions">
-          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
-        </div>
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
@@ -551,37 +567,60 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
       };
       unitInput.addEventListener('input', recalcTotal);
       qtyInput.addEventListener('input', recalcTotal);
+      const receiptInput = sheet.querySelector('#tt-receipt');
+      const receiptPick = sheet.querySelector('#tt-receipt-pick');
       const preview = sheet.querySelector('#tt-receipt-preview');
+      const previewImg = sheet.querySelector('#tt-receipt-img');
+      const showReceiptPreview = (url) => {
+        if (!url) return;
+        previewImg.src = url;
+        preview.hidden = false;
+        preview.dataset.photoKey = receiptKey || '';
+        receiptPick.hidden = true;
+      };
+      const clearReceiptPreview = () => {
+        receiptKey = null;
+        receiptInput.value = '';
+        previewImg.removeAttribute('src');
+        preview.hidden = true;
+        preview.dataset.photoKey = '';
+        receiptPick.hidden = false;
+      };
+      receiptPick.addEventListener('click', () => receiptInput.click());
+      sheet.querySelector('#tt-receipt-change').addEventListener('click', () => receiptInput.click());
+      sheet.querySelector('#tt-receipt-remove').addEventListener('click', clearReceiptPreview);
       if (receiptKey) {
+        preview.hidden = false;
+        receiptPick.hidden = true;
         (async () => {
           try {
             const url = receiptKey.startsWith('loc_')
               ? URL.createObjectURL((await getLocalFile(receiptKey))?.blob)
               : await fetchReceiptObjectUrl(receiptKey);
-            if (url) preview.innerHTML = `<img src="${url}" alt="" />`;
+            if (url) showReceiptPreview(url);
           } catch { /* ignore */ }
         })();
       }
-      sheet.querySelector('#tt-receipt').addEventListener('change', async (event) => {
+      receiptInput.addEventListener('change', async (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
         try {
+          const localUrl = URL.createObjectURL(file);
           if (isOnline()) {
             receiptKey = await uploadReceipt(file, { tripId: trip.id, tripKind: 'receipts' });
           } else {
             receiptKey = await saveLocalFile(file);
           }
-          preview.hidden = !receiptKey;
-          preview.dataset.photoKey = receiptKey || '';
           if (receiptKey && receiptKey.startsWith('loc_')) {
-            preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="" />`;
+            showReceiptPreview(localUrl);
           } else if (receiptKey) {
             const url = await fetchReceiptObjectUrl(receiptKey);
-            if (url) preview.innerHTML = `<img src="${url}" alt="" />`;
+            showReceiptPreview(url || localUrl);
           }
           toast(t('trip.receiptAttached'));
         } catch (error) {
           toast(error.message || t('trip.receiptFailed'), 'error');
+          receiptInput.value = '';
         }
       });
 
