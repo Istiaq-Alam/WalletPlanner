@@ -179,32 +179,35 @@ export async function render(root) {
     </header>
     <p class="settings-lede">${t('settings.lede')}</p>
 
-    <button class="settings-premium-card settings-paid-card" type="button" data-open-premium data-tour="settings-paid">
-      <span class="settings-premium-icon">${icon('coin', 22)}</span>
-      <span class="setting-main">
-        <span class="setting-title">${t('settings.paidPlan')}</span>
-        <span class="setting-sub">${t('settings.paidPlanSub')}</span>
-      </span>
-      <span class="settings-premium-side">
-        <span class="setting-value">${escapeHtml(planStatus)}</span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </span>
-    </button>
-
-    <a class="settings-premium-card" href="/family">
-      <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
-      <span class="setting-main">
-        <span class="settings-premium-title-row">
-          <span class="setting-title">${t('settings.walletFamily')}</span>
-          <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+    <p class="settings-section-title">${t('settings.paidPlan')}</p>
+    <div class="settings-paid-group">
+      <button class="settings-premium-card settings-paid-card" type="button" data-open-premium data-tour="settings-paid">
+        <span class="settings-premium-icon">${icon('coin', 22)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('premium.title')}</span>
+          <span class="setting-sub">${t('settings.paidPlanSub')}</span>
         </span>
-        <span class="setting-sub">${t('settings.walletFamilySub')}</span>
-      </span>
-      <span class="settings-premium-side">
-        <span class="setting-value">${escapeHtml(planText)}</span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </span>
-    </a>
+        <span class="settings-premium-side">
+          <span class="setting-value">${escapeHtml(planStatus)}</span>
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+        </span>
+      </button>
+
+      <a class="settings-premium-card" href="/family">
+        <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
+        <span class="setting-main">
+          <span class="settings-premium-title-row">
+            <span class="setting-title">${t('settings.walletFamily')}</span>
+            <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+          </span>
+          <span class="setting-sub">${t('settings.walletFamilySub')}</span>
+        </span>
+        <span class="settings-premium-side">
+          <span class="setting-value">${escapeHtml(planText)}</span>
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+        </span>
+      </a>
+    </div>
 
     <div class="list-card">
       <button class="setting-row" type="button" data-language>

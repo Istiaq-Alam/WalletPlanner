@@ -1690,6 +1690,16 @@
   margin-top: 0;
 }
 
+.settings-paid-group {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.settings-paid-group .settings-premium-card {
+  margin-top: 0;
+}
+
 .settings-paid-card {
   font: inherit;
   text-align: left;
