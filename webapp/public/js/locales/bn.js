@@ -1451,6 +1451,8 @@ export default {
     replyPhoto: 'ছবি',
     logAsExpense: 'খরচ হিসেবে যোগ করুন',
     messageDeleted: 'বার্তা মুছে ফেলা হয়েছে',
+    deleteMessage: 'বার্তা মুছবেন?',
+    deleteMessageWarning: 'এই বার্তা সবার জন্য মুছে যাবে। এটি ফেরানো যাবে না।',
     deletedByHead: 'ট্রিপ প্রধান এই ট্রিপ মুছে ফেলেছেন',
     you: 'আপনি',
     memberFallback: 'সদস্য',

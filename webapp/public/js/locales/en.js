@@ -1451,6 +1451,8 @@ export default {
     replyPhoto: 'Photo',
     logAsExpense: 'Log as expense',
     messageDeleted: 'Message deleted',
+    deleteMessage: 'Delete message?',
+    deleteMessageWarning: 'This message will be removed for everyone. This cannot be undone.',
     deletedByHead: 'The trip head deleted this trip',
     you: 'You',
     memberFallback: 'Member',
