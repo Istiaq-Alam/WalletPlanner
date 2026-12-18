@@ -7369,3 +7369,9 @@ body.is-onboarding .global-chat-head { display: none !important; }
   border-radius: 10px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
 }
+
+/* Center the two per-person lines inside the tour balance card */
+.trip-hero .trip-hero-note {
+  justify-items: center;
+  text-align: center;
+}
