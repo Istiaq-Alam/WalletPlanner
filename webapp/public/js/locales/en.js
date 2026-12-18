@@ -849,6 +849,7 @@ export default {
     introLabel: 'Family wallet',
     introTitle: 'One clear picture of your household money.',
     introBody: 'Log shared expenses, income and transfers. Each member keeps their own wallet ledger in sync.',
+    back: 'Back',
     joinTitle: 'Join with a code',
     joinHint: 'Enter the 6-character code from the family owner.',
     joinCodeLabel: 'Invite code',

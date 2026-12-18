@@ -201,6 +201,7 @@ export async function render(root) {
 function renderNonMember({ root, base, entitlements, familyPlan }) {
   const wallets = live(base.wallets).filter((wallet) => String(wallet.currency || '').toUpperCase() !== 'MRT');
   const defaultCurrency = getSettings().currency || 'BDT';
+  const canCreate = canCreateFamily(entitlements);
   root.className = 'view view-family view-family-auth';
   root.innerHTML = `
     <div class="page-head family-head">
@@ -212,99 +213,118 @@ function renderNonMember({ root, base, entitlements, familyPlan }) {
     <section class="hero family-hero family-intro">
       <div class="hero-top">
         <p class="hero-label">${t('family.introLabel')}</p>
-        <span class="month-pill month-pill-static">${icon('subscription', 14)}<span>${escapeHtml(planLabel(cur))}</span></span>
+        <span class="month-pill month-pill-static">${icon('subscription', 14)}<span>${escapeHtml(planLabel(entitlements))}</span></span>
       </div>
       <p class="hero-amount hero-amount-sm family-intro-title">${t('family.introTitle')}</p>
       <p class="hero-note">${t('family.introBody')}</p>
     </section>
 
-    <div class="family-auth-grid">
-      <section class="card family-join-card" aria-labelledby="family-join-title">
-        <div class="family-card-head">
-          <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
-          <div>
-            <h2 class="card-title" id="family-join-title">${t('family.joinTitle')}</h2>
-            <p class="chart-sub">${t('family.joinHint')}</p>
+    <div class="family-auth-grid" data-auth-choose>
+      <button class="card family-choice-card" type="button" data-auth-step="join">
+        <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
+        <span class="family-choice-main">
+          <strong>${t('family.joinTitle')}</strong>
+          <span class="field-hint">${t('family.joinHint')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="card family-choice-card" type="button" data-auth-step="create">
+        <span class="tile tile-teal">${icon('plus', 22)}</span>
+        <span class="family-choice-main">
+          <strong>${t('family.createTitle')}</strong>
+          <span class="field-hint">${t('family.createHint')}</span>
+          ${canCreate ? '' : `<span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>`}
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+    </div>
+
+    <section class="card family-join-card" data-auth-panel="join" hidden aria-labelledby="family-join-title">
+      <button class="btn sm family-panel-back" type="button" data-auth-back>${icon('arrowLeft', 15)} ${t('family.back')}</button>
+      <div class="family-card-head">
+        <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
+        <div>
+          <h2 class="card-title" id="family-join-title">${t('family.joinTitle')}</h2>
+          <p class="chart-sub">${t('family.joinHint')}</p>
+        </div>
+      </div>
+      ${wallets.length ? `<form class="family-form" id="family-join-form" novalidate>
+        <div class="field">
+          <label class="label" for="join-code">${t('family.joinCodeLabel')}</label>
+          <input class="input family-code-input" id="join-code" inputmode="text" autocomplete="off"
+            maxlength="7" placeholder="${t('family.joinCodePlaceholder')}" aria-describedby="join-error" />
+        </div>
+        <div class="field">
+          <label class="label" for="join-wallet">${t('family.defaultWallet')}</label>
+          <select class="select" id="join-wallet">
+            ${walletOptions(wallets, wallets.find((wallet) => wallet.is_default)?.id || wallets[0]?.id)}
+          </select>
+          <p class="field-hint">${t('family.defaultWalletHint')}</p>
+        </div>
+        <p class="field-error" id="join-error" role="alert" hidden></p>
+        <button class="btn primary block" type="submit">${icon('check', 18)} ${t('family.joinButton')}</button>
+      </form>` : `<p class="field-hint">${t('family.addWalletFirst')}</p>`}
+    </section>
+
+    ${canCreate ? `
+    <section class="card family-create-card" data-auth-panel="create" hidden aria-labelledby="family-create-title">
+      <button class="btn sm family-panel-back" type="button" data-auth-back>${icon('arrowLeft', 15)} ${t('family.back')}</button>
+      <div class="family-card-head">
+        <span class="tile tile-teal">${icon('plus', 22)}</span>
+        <div>
+          <h2 class="card-title" id="family-create-title">${t('family.createTitle')}</h2>
+          <p class="chart-sub">${t('family.createHint')}</p>
+        </div>
+      </div>
+      <form class="family-form" id="family-create-form" novalidate>
+        <div class="field">
+          <label class="label" for="create-family-name">${t('family.familyName')}</label>
+          <input class="input" id="create-family-name" maxlength="80" autocomplete="off"
+            placeholder="${t('family.familyNamePlaceholder')}" />
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label class="label" for="create-family-currency">${t('family.currency')}</label>
+            <select class="select" id="create-family-currency">
+              ${['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD'].map((code) => `<option value="${code}" ${code === defaultCurrency ? 'selected' : ''}>${escapeHtml(code)} · ${escapeHtml(currencyName(code))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="create-family-budget">${t('family.monthlyBudget')} <span class="field-hint">${t('dashboard.optional')}</span></label>
+            <input class="input" id="create-family-budget" inputmode="decimal" autocomplete="off" placeholder="0" />
           </div>
         </div>
-        ${wallets.length ? `<form class="family-form" id="family-join-form" novalidate>
-          <div class="field">
-            <label class="label" for="join-code">${t('family.joinCodeLabel')}</label>
-            <input class="input family-code-input" id="join-code" inputmode="text" autocomplete="off"
-              maxlength="7" placeholder="${t('family.joinCodePlaceholder')}" aria-describedby="join-error" />
-          </div>
-          <div class="field">
-            <label class="label" for="join-wallet">${t('family.defaultWallet')}</label>
-            <select class="select" id="join-wallet">
-              ${walletOptions(wallets, wallets.find((wallet) => wallet.is_default)?.id || wallets[0]?.id)}
-            </select>
-            <p class="field-hint">${t('family.defaultWalletHint')}</p>
-          </div>
-          <p class="field-error" id="join-error" role="alert" hidden></p>
-          <button class="btn primary block" type="submit">${icon('check', 18)} ${t('family.joinButton')}</button>
-        </form>` : `<p class="field-hint">${t('family.addWalletFirst')}</p>`}
-      </section>
+        <div class="field">
+          <label class="label" for="create-family-wallet">${t('family.defaultWallet')}</label>
+          <select class="select" id="create-family-wallet"></select>
+          <p class="field-hint">${t('family.defaultWalletHint')}</p>
+        </div>
+        <p class="field-error" id="create-error" role="alert" hidden></p>
+        <button class="btn primary block" type="submit">${icon('plus', 18)} ${t('family.createButton')}</button>
+      </form>
+    </section>` : ''}`;
 
-      ${canCreateFamily(entitlements) ? `
-        <section class="card family-create-card" aria-labelledby="family-create-title">
-          <div class="family-card-head">
-            <span class="tile tile-teal">${icon('plus', 22)}</span>
-            <div>
-              <h2 class="card-title" id="family-create-title">${t('family.createTitle')}</h2>
-              <p class="chart-sub">${t('family.createHint')}</p>
-            </div>
-          </div>
-          <form class="family-form" id="family-create-form" novalidate>
-            <div class="field">
-              <label class="label" for="create-family-name">${t('family.familyName')}</label>
-              <input class="input" id="create-family-name" maxlength="80" autocomplete="off"
-                placeholder="${t('family.familyNamePlaceholder')}" />
-            </div>
-            <div class="form-row">
-              <div class="field">
-                <label class="label" for="create-family-currency">${t('family.currency')}</label>
-                <select class="select" id="create-family-currency">
-                  ${['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD'].map((code) => `<option value="${code}" ${code === defaultCurrency ? 'selected' : ''}>${escapeHtml(code)} · ${escapeHtml(currencyName(code))}</option>`).join('')}
-                </select>
-              </div>
-              <div class="field">
-                <label class="label" for="create-family-budget">${t('family.monthlyBudget')} <span class="field-hint">${t('dashboard.optional')}</span></label>
-                <input class="input" id="create-family-budget" inputmode="decimal" autocomplete="off" placeholder="0" />
-              </div>
-            </div>
-            <div class="field">
-              <label class="label" for="create-family-wallet">${t('family.defaultWallet')}</label>
-              <select class="select" id="create-family-wallet"></select>
-              <p class="field-hint">${t('family.defaultWalletHint')}</p>
-            </div>
-            <p class="field-error" id="create-error" role="alert" hidden></p>
-            <button class="btn primary block" type="submit">${icon('plus', 18)} ${t('family.createButton')}</button>
-          </form>
-        </section>` : `
-        <section class="card family-upgrade-card" aria-labelledby="family-upgrade-title">
-          <div class="family-card-head">
-            <span class="tile tile-teal">${icon('subscription', 22)}</span>
-            <div>
-              <h2 class="card-title" id="family-upgrade-title">${t('family.createTitle')}</h2>
-              <p class="chart-sub">${t('family.upgradeHint')}</p>
-            </div>
-          </div>
-          <div class="family-plan-box">
-            <div class="family-plan-head">
-              <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
-              <span class="family-plan-price">${escapeHtml(fmtMoney(Number(familyPlan.price_minor), { currency: familyPlan.currency || 'BDT' }))}<span>${escapeHtml(t('premium.perMonth'))}</span></span>
-            </div>
-            <p class="field-hint">${t('family.upgradeBody')}</p>
-          </div>
-          <p class="field-hint">${t('family.askAdmin')}</p>
-          <button class="btn primary block" type="button" data-family-premium>${icon('sparkles', 18)} ${t('premium.buyButton')}</button>
-        </section>`}
-    </div>`;
-
-  wireNonMember(root, { wallets, base, root });
+  wireNonMember(root, { wallets, base, entitlements });
 }
 
-function wireNonMember(root, { wallets, base }) {
+function wireNonMember(root, { wallets, base, entitlements }) {
+  const choose = root.querySelector('[data-auth-choose]');
+  const panels = root.querySelectorAll('[data-auth-panel]');
+  const showStep = (step) => {
+    if (choose) choose.hidden = Boolean(step);
+    panels.forEach((panel) => { panel.hidden = panel.dataset.authPanel !== step; });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  root.querySelectorAll('[data-auth-step]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (button.dataset.authStep === 'join') { showStep('join'); return; }
+      if (canCreateFamily(entitlements)) { showStep('create'); return; }
+      openPremiumSheet({ root });
+    });
+  });
+  root.querySelectorAll('[data-auth-back]').forEach((button) => {
+    button.addEventListener('click', () => showStep(''));
+  });
   root.querySelectorAll('[data-family-premium]').forEach((button) => {
     button.addEventListener('click', () => openPremiumSheet({ root }));
   });

@@ -4812,6 +4812,43 @@ a,
   align-items: start;
 }
 
+.family-choice-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.family-choice-main {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.family-choice-main strong {
+  font-size: var(--fs-md);
+  font-weight: 800;
+}
+
+.family-choice-main .field-hint { line-height: 1.35; }
+
+.family-panel-back {
+  justify-self: start;
+  margin-bottom: 10px;
+}
+
+.family-join-card,
+.family-create-card {
+  display: block;
+}
+
 .family-plan-box {
   display: grid;
   gap: 8px;
