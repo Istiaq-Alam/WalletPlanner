@@ -362,7 +362,7 @@ export async function render(root) {
       const saved = { ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' };
       await cacheTripMessage(saved);
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
-      if (activeTab === 'chat') scheduleRepaint();
+      // Keep the chat scroll position: the message is already on screen.
       return;
     }
     if (frame.type === 'chat_deleted' && frame.id) {
@@ -381,6 +381,10 @@ export async function render(root) {
       return;
     }
     if (frame.type === 'tx_changed') {
+      if (activeTab === 'chat') {
+        refreshTripDetail(currentTripId).catch(() => {});
+        return;
+      }
       refreshTripDetail(currentTripId).then(() => scheduleRepaint()).catch(() => scheduleRepaint());
     }
   };
@@ -439,9 +443,8 @@ export async function render(root) {
       if (activeTab === 'chat') {
         if (fresh.length) {
           for (const message of fresh) appendChatMessage(root, ctx, message);
-        } else if (document.activeElement?.id !== 'trip-chat-input') {
-          scheduleRepaint();
         }
+        // Do not rebuild the chat for status changes; keep the scroll position.
       }
       window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId } }));
     } catch { /* keep current messages */ } finally {

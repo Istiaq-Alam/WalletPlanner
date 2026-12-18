@@ -253,6 +253,8 @@ async function boot() {
     } catch (error) {
       console.warn('Trip notification check failed:', error.message);
     }
+    // Keep the open group chat stable while the user reads older messages.
+    if (document.body.classList.contains('is-chat-open')) return;
     refresh();
   });
   window.addEventListener('wp:sync', paintSyncState);
