@@ -1333,6 +1333,7 @@ export default {
     newChatToast: '{name}-এর নতুন বার্তা',
     tabsAria: 'WalletTrip বিভাগ',
     tabLedger: 'হিসাব',
+    tabBudget: 'বাজেট',
     tabInsights: 'ইনসাইট',
     tabChat: 'চ্যাট',
     newMessages: 'নতুন মেসেজ',

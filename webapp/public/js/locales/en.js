@@ -1333,6 +1333,7 @@ export default {
     newChatToast: 'New message from {name}',
     tabsAria: 'WalletTrip sections',
     tabLedger: 'Ledger',
+    tabBudget: 'Budget',
     tabInsights: 'Insights',
     tabChat: 'Chat',
     newMessages: 'New messages',

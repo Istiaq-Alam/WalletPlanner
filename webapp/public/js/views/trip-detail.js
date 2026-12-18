@@ -32,6 +32,7 @@ let activeTab = 'ledger';
 let ledgerType = 'expense';
 let chatDraft = '';
 let chatUnread = false;
+let chatUnreadCount = 0;
 let lastTripTab = 'ledger';
 let replyToId = null;
 let replyPreview = '';
@@ -85,12 +86,13 @@ function markChatSeen(tripId, extraTs = 0) {
     if (tripId) localStorage.setItem(chatSeenKey(tripId), String(Math.max(Date.now(), Number(extraTs) || 0)));
   } catch { /* ignore */ }
   chatUnread = false;
+  chatUnreadCount = 0;
 }
 
-function hasUnreadChat(tripId, messages, userId) {
+function unreadChatCount(tripId, messages, userId) {
   try {
     const key = chatSeenKey(tripId);
-    if (!key) return false;
+    if (!key) return 0;
     const raw = localStorage.getItem(key);
     const otherTs = (messages || [])
       .filter((m) => m && !m.deleted_at && m.sender_user_id && m.sender_user_id !== userId)
@@ -98,15 +100,25 @@ function hasUnreadChat(tripId, messages, userId) {
     const latest = otherTs.length ? Math.max(...otherTs) : 0;
     if (raw === null) {
       localStorage.setItem(key, String(latest));
-      return false;
+      return 0;
     }
-    return latest > Number(raw || 0) && latest > 0;
-  } catch { return false; }
+    const seen = Number(raw || 0);
+    return otherTs.filter((ts) => ts > seen).length;
+  } catch { return 0; }
 }
 
 function updateChatUnreadUi(root) {
-  const dot = root?.querySelector?.('[data-chat-unread]');
-  if (dot) dot.hidden = !chatUnread;
+  root?.querySelectorAll?.('[data-chat-unread]').forEach((node) => {
+    node.hidden = !chatUnread;
+    if (node.classList.contains('trip-chat-head-badge')) {
+      node.textContent = chatUnread && chatUnreadCount > 1 ? localizeDigits(String(chatUnreadCount)) : '';
+    }
+  });
+  const chatHead = root?.querySelector?.('[data-trip-chat-open]');
+  if (chatHead) {
+    const label = chatUnread ? `${t('trip.tabChat')} — ${t('trip.newMessages')}` : t('trip.tabChat');
+    chatHead.setAttribute('aria-label', label);
+  }
 }
 
 function memberAvatarUrl(member, userId) {
@@ -246,6 +258,7 @@ export async function render(root) {
     ledgerType = 'expense';
     chatDraft = '';
     chatUnread = false;
+    chatUnreadCount = 0;
     replyToId = null;
     replyPreview = '';
     presence = { online: new Set(), lastSeen: {} };
@@ -258,6 +271,7 @@ export async function render(root) {
     if (ctx.trip) await refreshTripDetail(tripId);
   }
   if (!ctx.trip) {
+    document.body.classList.remove('is-trip-detail');
     root.className = 'view view-trip-detail';
     root.innerHTML = `<div class="empty"><div class="empty-icon">${icon('plane', 24)}</div>
       <h3>${escapeHtml(t('trip.notFound'))}</h3><p>${escapeHtml(t('trip.notFoundBody'))}</p>
@@ -276,6 +290,7 @@ export async function render(root) {
   paintFn = () => paint();
   await paint();
 
+  document.body.classList.add('is-trip-detail');
   // The bottom-nav + button adds a trip income/expense while this screen is open.
   window.__wpTripOpenEntry = (type = 'expense') => {
     if (!ctx?.trip) return false;
@@ -319,6 +334,7 @@ export async function render(root) {
       if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
       if (saved.sender_user_id !== myId && activeTab !== 'chat') {
         chatUnread = true;
+        chatUnreadCount += 1;
         updateChatUnreadUi(root);
         toast(t('trip.newChatToast', { name: saved.sender_name_snapshot || t('trip.memberFallback') }));
       }
@@ -388,6 +404,7 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
     if (!/^\/trip\/[^/]+$/.test(path) || path.startsWith('/trip/join')) {
       currentTripId = null;
       window.__wpTripOpenEntry = null;
+      document.body.classList.remove('is-trip-detail');
       disconnectTripChat();
       if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
       if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
@@ -421,13 +438,19 @@ function paintView(root, ctx) {
     return;
   }
 
-  if (hasUnreadChat(trip.id, ctx.messages, userId)) chatUnread = true;
+  const unread = unreadChatCount(trip.id, ctx.messages, userId);
+  chatUnread = unread > 0;
+  chatUnreadCount = unread;
   const tabs = [
     ['ledger', t('trip.tabLedger'), 'ledger'],
+    ['budget', t('trip.tabBudget'), 'budget'],
     ['insights', t('trip.tabInsights'), 'chart'],
-    ['chat', t('trip.tabChat'), 'message'],
     ['members', t('trip.tabMembers'), 'users'],
   ];
+  const navButton = ([id, label, ic]) => `
+    <button class="tab ${activeTab === id ? 'active' : ''}" type="button" data-trip-tab="${id}" aria-pressed="${activeTab === id}">
+      ${icon(ic, 22)}<span>${escapeHtml(label)}</span>
+    </button>`;
   root.innerHTML = `
     <div class="page-head trip-detail-head">
       <button class="settings-back" type="button" data-trip-back aria-label="${escapeHtml(t('settings.backAria'))}">${icon('arrowLeft', 20)}</button>
@@ -465,32 +488,45 @@ function paintView(root, ctx) {
       </div>
     </section>
 
-    <div class="segmented segmented-wide trip-tabs" role="tablist" aria-label="${escapeHtml(t('trip.tabsAria'))}">
-      ${tabs.map(([id, label, ic]) => `
-        <button class="seg" type="button" role="tab" data-trip-tab="${id}" aria-pressed="${activeTab === id}"${id === 'chat' && chatUnread ? ` aria-label="${escapeHtml(`${label} — ${t('trip.newMessages')}`)}"` : ''}>
-          ${icon(ic, 15)} ${escapeHtml(label)}
-          ${id === 'chat' ? `<span class="trip-tab-dot" data-chat-unread ${chatUnread ? '' : 'hidden'} aria-hidden="true"></span>` : ''}
-        </button>`).join('')}
-    </div>
-
     <div class="trip-tab-body">
       ${activeTab === 'ledger' ? ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) : ''}
+      ${activeTab === 'budget' ? budgetHtml({ trip, summary, currency }) : ''}
       ${activeTab === 'insights' ? insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) : ''}
       ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) : ''}
-    </div>`;
+    </div>
+
+    <button class="trip-chat-head pressable" type="button" data-trip-chat-open aria-label="${escapeHtml(chatUnread ? `${t('trip.tabChat')} — ${t('trip.newMessages')}` : t('trip.tabChat'))}">
+      <span class="trip-chat-head-icon">${icon('message', 24)}</span>
+      <span class="trip-chat-head-badge" data-chat-unread ${chatUnread ? '' : 'hidden'}>${chatUnread && chatUnreadCount > 1 ? escapeHtml(localizeDigits(String(chatUnreadCount))) : ''}</span>
+    </button>
+
+    <nav class="tabbar trip-tabbar" aria-label="${escapeHtml(t('trip.tabsAria'))}">
+      <div class="tabbar-inner">
+        ${tabs.slice(0, 2).map(navButton).join('')}
+        <div class="tab-fab-slot">
+          <button class="fab pressable" type="button" data-trip-fab aria-label="${escapeHtml(t('trip.addExpense'))}">${icon('plus', 26)}</button>
+        </div>
+        ${tabs.slice(2).map(navButton).join('')}
+      </div>
+    </nav>`;
 
   const back = root.querySelector('[data-trip-back]');
   back?.addEventListener('click', () => navigate('/trips'));
   root.querySelectorAll('[data-trip-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       const nextTab = button.dataset.tripTab;
-      if (nextTab === 'chat') markChatSeen(trip.id);
-      else lastTripTab = nextTab;
+      lastTripTab = nextTab;
       activeTab = nextTab;
       paintView(root, ctx);
       hydratePhotos(root);
     });
   });
+  root.querySelector('[data-trip-chat-open]')?.addEventListener('click', () => {
+    activeTab = 'chat';
+    paintView(root, ctx);
+    hydratePhotos(root);
+  });
+  root.querySelector('[data-trip-fab]')?.addEventListener('click', () => openTxSheet({ root, ctx, type: 'expense' }));
 
   if (activeTab === 'ledger') wireLedger(root, ctx);
   else if (activeTab === 'insights') wireInsights(root, ctx);
