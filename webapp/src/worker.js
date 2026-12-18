@@ -1633,10 +1633,17 @@ async function handleFamilyDelete(env, auth, familyId) {
     return fail(403, 'Only the family owner can delete the family', 'forbidden');
   }
   const now = nowMs();
+  // Hard delete the mirrored personal transactions too, with tombstones so
+  // other devices drop their copies. Family delete must not leave rows in D1.
+  const { results: mirrored = [] } = await env.DB.prepare(
+    'SELECT * FROM transactions WHERE family_id = ?'
+  ).bind(familyId).all();
+  for (const row of mirrored || []) {
+    if (!row?.id) continue;
+    if (row.user_id) await deleteRowPermanently(env, 'transactions', row, row.user_id, now);
+    else await env.DB.prepare('DELETE FROM transactions WHERE id = ?').bind(row.id).run();
+  }
   await env.DB.batch([
-    env.DB.prepare(
-      'UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE family_id = ? AND deleted_at IS NULL'
-    ).bind(now, now, familyId),
     env.DB.prepare('DELETE FROM family_transactions WHERE family_id = ?').bind(familyId),
     env.DB.prepare('DELETE FROM family_invites WHERE family_id = ?').bind(familyId),
     env.DB.prepare('DELETE FROM family_members WHERE family_id = ?').bind(familyId),

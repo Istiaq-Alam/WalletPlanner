@@ -798,7 +798,13 @@ export function startSyncLoop() {
   window.addEventListener('online', safeSync);
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
   document.addEventListener('visibilitychange', safeSync);
-  window.addEventListener('wp:changed', () => { lastAutoSync = Date.now(); syncNow(); });
+  window.addEventListener('wp:changed', () => {
+    lastAutoSync = Date.now();
+    const active = Boolean(syncing);
+    const run = syncNow();
+    // A change queued while a sync was already running needs one more pass.
+    if (active) run.then(() => { if (!syncing) syncNow(); }).catch(() => {});
+  });
   // Queued changes that could not go up (offline, server down) retry sooner
   // than the regular interval.
   window.addEventListener('wp:sync', (event) => {

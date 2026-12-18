@@ -11,7 +11,8 @@ import {
 import { t, localizeDigits } from '../i18n.js';
 import {
   getTripState, putTripLocalRow, removeTripLocalRow, cacheTripMessage, removeTripMessageLocal,
-  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, removeTripChatOutboxItems, saveLocalFile, deleteLocalFile, getLocalFile,
+  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, removeTripChatOutboxItems,
+  getTripTxQueue, removeTripTxQueueItems, saveLocalFile, deleteLocalFile, getLocalFile,
   getActiveUserId, getActiveAccount,
 } from '../db-offline.js';
 import {
@@ -758,12 +759,38 @@ function ledgerHtml({ trip, members, summary, manager, userId, currency }) {
   }).join('');
 }
 
+async function purgeTripTxQueueFor(txId) {
+  if (!txId) return;
+  const items = await getTripTxQueue();
+  const seqs = items.filter((item) => (
+    item.tx_id === txId || item.data?.id === txId || item.id === txId
+  )).map((item) => item.seq);
+  if (seqs.length) await removeTripTxQueueItems(seqs);
+}
+
 async function deleteTripTx(ctx, txId) {
+  const target = (ctx.transactions || []).find((row) => row.id === txId);
+  await purgeTripTxQueueFor(txId);
   await removeTripLocalRow('trip_transactions', txId);
-  await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
+  if (target?.receipt_key) {
+    if (String(target.receipt_key).startsWith('loc_')) deleteLocalFile(target.receipt_key).catch(() => {});
+    forgetReceiptObject(target.receipt_key);
+  }
+  let serverConfirmed = false;
+  if (isOnline()) {
+    try {
+      await request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/transactions/${encodeURIComponent(txId)}`, { method: 'DELETE', timeout: 25_000 });
+      serverConfirmed = true;
+    } catch (error) {
+      if (Number(error?.status) === 404) serverConfirmed = true;
+    }
+  }
+  if (!serverConfirmed) {
+    await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
+    if (isOnline()) syncNow().then(scheduleRepaint).catch(() => {});
+  }
   toast(t('trip.entryDeleted'));
   scheduleRepaint();
-  if (isOnline()) syncNow().then(scheduleRepaint).catch(() => {});
 }
 
 function openTripTxDetail({ root, ctx, tx }) {
