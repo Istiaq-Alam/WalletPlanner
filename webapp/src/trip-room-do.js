@@ -240,21 +240,22 @@ export class TripRoomDO {
   async webSocketClose(ws) {
     const att = this.attachment(ws) || {};
     try { ws.close(); } catch { /* ignore */ }
-    await this.noteDisconnect(att);
+    await this.noteDisconnect(att, ws);
   }
 
   async webSocketError(ws) {
     const att = this.attachment(ws) || {};
     try { ws.close(); } catch { /* ignore */ }
-    await this.noteDisconnect(att);
+    await this.noteDisconnect(att, ws);
   }
 
-  async noteDisconnect(att) {
+  async noteDisconnect(att, closingWs = null) {
     const userId = att.userId;
     const tripId = att.tripId || this.tripId;
     if (!userId || !tripId) return;
     // Multi-tab presence: only mark offline when no other tab holds a socket.
-    const stillOnline = this.sockets().some((other) => this.attachment(other)?.userId === userId);
+    // Ignore the socket that is closing itself; it can still be in getWebSockets().
+    const stillOnline = this.sockets().some((other) => other !== closingWs && this.attachment(other)?.userId === userId);
     if (stillOnline) return;
     const now = Date.now();
     try {

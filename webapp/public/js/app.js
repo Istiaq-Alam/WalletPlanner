@@ -143,7 +143,11 @@ async function boot() {
   }
 
   const fab = document.getElementById('fab');
-  fab?.addEventListener('click', () => openEntryLazy({ type: 'expense' }));
+  fab?.addEventListener('click', () => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (/^\/trip\/[^/]+$/.test(path) && path !== '/trip/join' && window.__wpTripOpenEntry?.()) return;
+    openEntryLazy({ type: 'expense' });
+  });
 
   paintAccount();
   // Pick up a new name or Google photo saved on another device.

@@ -138,7 +138,9 @@ function sanitizeTx(row) {
 
 async function tripPayload(env, trip, viewerId, viewerMember) {
   const [membersRes, budgetsRes, txRes, invitesRes] = await Promise.all([
-    env.DB.prepare('SELECT * FROM trip_members WHERE trip_id = ? ORDER BY joined_at ASC').bind(trip.id).all(),
+    env.DB.prepare(
+      'SELECT tm.*, u.avatar_url AS avatar_url FROM trip_members tm LEFT JOIN users u ON u.id = tm.user_id WHERE tm.trip_id = ? ORDER BY tm.joined_at ASC'
+    ).bind(trip.id).all(),
     env.DB.prepare('SELECT * FROM trip_category_budgets WHERE trip_id = ? ORDER BY label ASC').bind(trip.id).all(),
     env.DB.prepare('SELECT * FROM trip_transactions WHERE trip_id = ? ORDER BY tx_at DESC, created_at DESC LIMIT 2000').bind(trip.id).all(),
     isManager(viewerMember)
@@ -995,7 +997,7 @@ async function handleWsTicket(request, env, auth, tripId) {
   if (!trip) return fail(404, 'Trip not found', 'not_found');
   if (trip.status === 'chat_expired') return fail(410, 'This trip chat has expired', 'chat_expired');
   const member = await getTripMember(env, tripId, auth.user.id);
-  const exp = Math.floor(Date.now() / 1000) + 60;
+  const exp = Math.floor(Date.now() / 1000) + 300;
   const ticket = await signJwt(env, {
     sub: auth.user.id, sid: 'ws', trip_id: tripId,
     name: member.display_name || auth.user.name || 'Member', exp,
@@ -1003,24 +1005,35 @@ async function handleWsTicket(request, env, auth, tripId) {
   return json({ data: { ticket, expires_at: exp * 1000 } });
 }
 
-async function handleWsUpgrade(request, env, auth, tripId, url) {
+/**
+ * WebSocket handshake. Browsers cannot send the Authorization header on a
+ * WebSocket request, so this route validates the short-lived ws ticket before
+ * the normal API auth gate and builds the member identity from the ticket.
+ */
+export async function handleTripWsConnection(request, env, tripId, url) {
   const ticket = url.searchParams.get('ticket') || '';
   let payload = null;
   try {
     payload = await verifyJwt(env, ticket);
   } catch { /* invalid */ }
-  if (!payload || payload.sid !== 'ws' || payload.sub !== auth.user.id || payload.trip_id !== tripId) {
+  if (!payload || payload.sid !== 'ws' || !payload.sub || payload.trip_id !== tripId) {
     return fail(401, 'Invalid or expired chat ticket', 'invalid_ws_ticket');
   }
+  const user = await env.DB.prepare('SELECT id, name, role, is_active FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(payload.sub).first();
+  if (!user) return fail(401, 'Your account no longer exists', 'account_deleted');
+  if (!Number(user.is_active)) return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
   if (trip.status === 'chat_expired') return fail(410, 'This trip chat has expired', 'chat_expired');
-  const member = await requireTripMember(env, tripId, auth.user.id);
+  const member = await requireTripMember(env, tripId, user.id);
   if (!env.TRIP_ROOMS) return fail(503, 'Live chat is not available right now', 'chat_unavailable');
   const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
   const headers = new Headers(request.headers);
-  headers.set('x-trip-user-id', auth.user.id);
-  headers.set('x-trip-user-name', member.display_name || auth.user.name || 'Member');
+  headers.set('Upgrade', 'websocket');
+  headers.set('Connection', 'Upgrade');
+  headers.set('x-trip-user-id', user.id);
+  headers.set('x-trip-user-name', member.display_name || user.name || 'Member');
   headers.set('x-trip-id', tripId);
   return stub.fetch(`https://trip-room/ws`, { method: 'GET', headers });
 }
@@ -1134,7 +1147,7 @@ export async function handleTripsRequest(request, env, path, auth, deps) {
   match = path.match(/^\/api\/trips\/([^/]+)\/ws-ticket$/);
   if (match && method === 'POST') return handleWsTicket(request, env, auth, decodeURIComponent(match[1]));
   match = path.match(/^\/api\/trips\/([^/]+)\/ws$/);
-  if (match && method === 'GET') return handleWsUpgrade(request, env, auth, decodeURIComponent(match[1]), url);
+  if (match && method === 'GET') return handleTripWsConnection(request, env, decodeURIComponent(match[1]), url);
   match = path.match(/^\/api\/trips\/([^/]+)\/report$/);
   if (match && method === 'GET') return handleTripReport(env, auth, decodeURIComponent(match[1]));
 

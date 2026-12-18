@@ -47,7 +47,7 @@ import {
 import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
 import { hardenResponse } from './security.js';
 import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts, deleteFamilyReceipts } from './cleanup.js';
-import { handleTripsRequest, runTripCron, canAccessTripReceipt, tripEntitlements } from './trips.js';
+import { handleTripsRequest, handleTripWsConnection, runTripCron, canAccessTripReceipt, tripEntitlements } from './trips.js';
 export { TripRoomDO } from './trip-room-do.js';
 import {
   mailStatus,
@@ -3549,6 +3549,13 @@ async function handle(request, env, ctx) {
   // Google redirects the browser here, so this runs before the JSON auth gate
   // and answers with a redirect. The signed state and an admin check guard it.
   if (path === '/api/admin/mail/callback' && method === 'GET') return adminMailCallback(request, env);
+
+  // WebSocket handshakes cannot carry an Authorization header. Validate the
+  // short-lived ticket from the query string instead of the normal auth gate.
+  const tripWsMatch = path.match(/^\/api\/trips\/([^/]+)\/ws$/);
+  if (tripWsMatch && method === 'GET') {
+    return handleTripWsConnection(request, env, decodeURIComponent(tripWsMatch[1]), url);
+  }
 
   const auth = await authenticate(request, env);
 

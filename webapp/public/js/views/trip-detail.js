@@ -12,7 +12,7 @@ import { t, localizeDigits } from '../i18n.js';
 import {
   getTripState, putTripLocalRow, removeTripLocalRow, cacheTripMessage, removeTripMessageLocal,
   queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, saveLocalFile, getLocalFile,
-  getActiveUserId,
+  getActiveUserId, getActiveAccount,
 } from '../db-offline.js';
 import {
   request, isOnline, refreshTripDetail, refreshTripMessages, refreshTrips, syncNow,
@@ -31,6 +31,8 @@ let currentTripId = null;
 let activeTab = 'ledger';
 let ledgerType = 'expense';
 let chatDraft = '';
+let chatUnread = false;
+let lastTripTab = 'ledger';
 let replyToId = null;
 let replyPreview = '';
 let presence = { online: new Set(), lastSeen: {} };
@@ -72,6 +74,58 @@ function scheduleRepaint() {
     repaintTimer = null;
     paintFn?.();
   }, 60);
+}
+
+function chatSeenKey(tripId) {
+  try { return `wp_trip_chat_seen_${getActiveUserId()}_${tripId}`; } catch { return ''; }
+}
+
+function markChatSeen(tripId, extraTs = 0) {
+  try {
+    if (tripId) localStorage.setItem(chatSeenKey(tripId), String(Math.max(Date.now(), Number(extraTs) || 0)));
+  } catch { /* ignore */ }
+  chatUnread = false;
+}
+
+function hasUnreadChat(tripId, messages, userId) {
+  try {
+    const key = chatSeenKey(tripId);
+    if (!key) return false;
+    const raw = localStorage.getItem(key);
+    const otherTs = (messages || [])
+      .filter((m) => m && !m.deleted_at && m.sender_user_id && m.sender_user_id !== userId)
+      .map((m) => Number(m.client_ts || m.created_at || 0));
+    const latest = otherTs.length ? Math.max(...otherTs) : 0;
+    if (raw === null) {
+      localStorage.setItem(key, String(latest));
+      return false;
+    }
+    return latest > Number(raw || 0) && latest > 0;
+  } catch { return false; }
+}
+
+function updateChatUnreadUi(root) {
+  const dot = root?.querySelector?.('[data-chat-unread]');
+  if (dot) dot.hidden = !chatUnread;
+}
+
+function memberAvatarUrl(member, userId) {
+  const direct = member?.avatar_url || member?.user_avatar_url || '';
+  if (/^https:\/\//.test(direct)) return direct;
+  if (member?.user_id && member.user_id === userId) {
+    const own = getActiveAccount()?.avatar || '';
+    if (/^https:\/\//.test(own)) return own;
+  }
+  return '';
+}
+
+function memberAvatarHtml(name, avatarUrl, extraClass = '') {
+  const cls = `trip-avatar${extraClass ? ` ${extraClass}` : ''}`;
+  if (/^https:\/\//.test(avatarUrl || '')) {
+    return `<span class="${cls}"><img src="${escapeHtml(avatarUrl)}" alt="" loading="lazy" decoding="async" /></span>`;
+  }
+  const initial = String(name || '?').trim().slice(0, 1).toUpperCase() || '?';
+  return `<span class="${cls}" aria-hidden="true">${escapeHtml(initial)}</span>`;
 }
 
 async function hydratePhotoNode(node) {
@@ -121,22 +175,31 @@ function updatePresenceUi(root, ctx) {
     node.title = online ? t('trip.online') : lastSeenLabel(seen);
     node.querySelector('.presence-dot')?.classList.toggle('is-online', online);
   });
+  const onlineCount = memberList.filter((member) => member.user_id && presence.online.has(member.user_id)).length;
+  root.querySelectorAll('[data-chat-online-count]').forEach((node) => {
+    node.textContent = t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) });
+  });
 }
 
 function chatMessageHtml(msg, memberList, userId) {
   const own = msg.sender_user_id === userId;
-  const sender = msg.sender_name_snapshot || memberList.find((m) => m.user_id === msg.sender_user_id)?.display_name || t('trip.memberFallback');
+  const senderMember = memberList.find((m) => m.user_id === msg.sender_user_id);
+  const sender = msg.sender_name_snapshot || senderMember?.display_name || t('trip.memberFallback');
+  const senderAvatar = memberAvatarUrl(senderMember, userId);
   const pending = msg.status === 'pending' || msg._pending;
   return `
-    <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}">
-      <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
-      ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
-      ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
-      ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
-        ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
-      <div class="trip-msg-actions">
-        <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
-        ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
+    <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(msg.sender_user_id || '')}">
+      ${memberAvatarHtml(sender, senderAvatar)}
+      <div class="trip-msg-body">
+        <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
+        ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
+        ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
+        ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+          ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+        <div class="trip-msg-actions">
+          <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
+          ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
+        </div>
       </div>
     </div>`;
 }
@@ -179,8 +242,10 @@ export async function render(root) {
   if (tripId !== currentTripId) {
     currentTripId = tripId;
     activeTab = 'ledger';
+    lastTripTab = 'ledger';
     ledgerType = 'expense';
     chatDraft = '';
+    chatUnread = false;
     replyToId = null;
     replyPreview = '';
     presence = { online: new Set(), lastSeen: {} };
@@ -210,6 +275,13 @@ export async function render(root) {
   };
   paintFn = () => paint();
   await paint();
+
+  // The bottom-nav + button adds a trip income/expense while this screen is open.
+  window.__wpTripOpenEntry = (type = 'expense') => {
+    if (!ctx?.trip) return false;
+    openTxSheet({ root, ctx, type });
+    return true;
+  };
 
   if (isOnline()) {
     refreshTripDetail(tripId).then(async () => {
@@ -246,9 +318,12 @@ export async function render(root) {
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
       if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
       if (saved.sender_user_id !== myId && activeTab !== 'chat') {
+        chatUnread = true;
+        updateChatUnreadUi(root);
         toast(t('trip.newChatToast', { name: saved.sender_name_snapshot || t('trip.memberFallback') }));
       }
       if (activeTab === 'chat') {
+        markChatSeen(currentTripId, saved.client_ts);
         const appended = appendChatMessage(root, ctx, saved);
         // Already on screen (for example the sender's optimistic copy): refresh it once.
         if (!appended && saved.sender_user_id === myId) scheduleRepaint();
@@ -287,7 +362,11 @@ export async function render(root) {
   wsStatusHandler = (event) => {
     if (event.detail?.tripId !== currentTripId) return;
     const dot = root.querySelector('[data-chat-status]');
-    if (dot) dot.textContent = event.detail.status === 'open' ? t('trip.live') : t('trip.reconnecting');
+    if (dot) {
+      const status = event.detail.status;
+      dot.textContent = status === 'open' ? t('trip.online') : status === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
+    }
+    root.querySelector('.trip-live-dot')?.classList.toggle('is-live', event.detail.status === 'open');
   };
   window.addEventListener('wp:trip-ws-status', wsStatusHandler);
   connectTripChat(tripId);
@@ -308,6 +387,7 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
     const path = event.detail?.path || window.location.pathname;
     if (!/^\/trip\/[^/]+$/.test(path) || path.startsWith('/trip/join')) {
       currentTripId = null;
+      window.__wpTripOpenEntry = null;
       disconnectTripChat();
       if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
       if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
@@ -326,6 +406,28 @@ function paintView(root, ctx) {
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';
+
+  // Chat is a focused full-screen Messenger-style screen.
+  if (activeTab === 'chat') {
+    root.classList.add('trip-chat-opened');
+    markChatSeen(trip.id);
+    root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
+    root.querySelector('[data-chat-back]')?.addEventListener('click', () => {
+      activeTab = lastTripTab || 'ledger';
+      paintView(root, ctx);
+      hydratePhotos(root);
+    });
+    wireChat(root, ctx);
+    return;
+  }
+
+  if (hasUnreadChat(trip.id, ctx.messages, userId)) chatUnread = true;
+  const tabs = [
+    ['ledger', t('trip.tabLedger'), 'ledger'],
+    ['insights', t('trip.tabInsights'), 'chart'],
+    ['chat', t('trip.tabChat'), 'message'],
+    ['members', t('trip.tabMembers'), 'users'],
+  ];
   root.innerHTML = `
     <div class="page-head trip-detail-head">
       <button class="settings-back" type="button" data-trip-back aria-label="${escapeHtml(t('settings.backAria'))}">${icon('arrowLeft', 20)}</button>
@@ -338,15 +440,42 @@ function paintView(root, ctx) {
 
     ${expired ? `<div class="card trip-expired-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.chatExpiredBanner'))}</span></div>` : ''}
 
+    <section class="hero hero-compact trip-hero" aria-labelledby="trip-balance-label">
+      <div class="hero-top">
+        <p class="hero-label" id="trip-balance-label">${escapeHtml(t('trip.balanceLabel'))}</p>
+        <span class="month-pill month-pill-static">${icon('calendar', 14)}<span>${escapeHtml(fmtDate(validUntil, 'short'))}</span></span>
+      </div>
+      <p class="hero-amount hero-amount-sm">${escapeHtml(money(summary.netRemainingMinor, currency))}</p>
+      <p class="hero-note">${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))} · ${escapeHtml(t('trip.remainingPerPerson'))}: ${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</p>
+      <div class="hero-split">
+        <div class="hero-half hero-half-income">
+          <span class="glass-circle hero-arrow-income">${icon('arrowDown', 16)}</span>
+          <div>
+            <p class="hero-sub">${escapeHtml(t('trip.income'))}</p>
+            <p class="hero-sub-amount">${escapeHtml(money(summary.totalIncomeMinor, currency))}</p>
+          </div>
+        </div>
+        <div class="hero-half hero-half-expense">
+          <span class="glass-circle hero-arrow-expense">${icon('arrowUp', 16)}</span>
+          <div>
+            <p class="hero-sub">${escapeHtml(t('trip.expense'))}</p>
+            <p class="hero-sub-amount">${escapeHtml(money(summary.totalExpenseMinor, currency))}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <div class="segmented segmented-wide trip-tabs" role="tablist" aria-label="${escapeHtml(t('trip.tabsAria'))}">
-      ${[['ledger', t('trip.tabLedger'), 'ledger'], ['insights', t('trip.tabInsights'), 'chart'], ['chat', t('trip.tabChat'), 'message'], ['members', t('trip.tabMembers'), 'users']].map(([id, label, ic]) => `
-        <button class="seg" type="button" role="tab" data-trip-tab="${id}" aria-pressed="${activeTab === id}">${icon(ic, 15)} ${escapeHtml(label)}</button>`).join('')}
+      ${tabs.map(([id, label, ic]) => `
+        <button class="seg" type="button" role="tab" data-trip-tab="${id}" aria-pressed="${activeTab === id}"${id === 'chat' && chatUnread ? ` aria-label="${escapeHtml(`${label} — ${t('trip.newMessages')}`)}"` : ''}>
+          ${icon(ic, 15)} ${escapeHtml(label)}
+          ${id === 'chat' ? `<span class="trip-tab-dot" data-chat-unread ${chatUnread ? '' : 'hidden'} aria-hidden="true"></span>` : ''}
+        </button>`).join('')}
     </div>
 
     <div class="trip-tab-body">
       ${activeTab === 'ledger' ? ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) : ''}
       ${activeTab === 'insights' ? insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) : ''}
-      ${activeTab === 'chat' ? chatHtml({ trip, members, myMember, userId, expired }) : ''}
       ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) : ''}
     </div>`;
 
@@ -354,7 +483,10 @@ function paintView(root, ctx) {
   back?.addEventListener('click', () => navigate('/trips'));
   root.querySelectorAll('[data-trip-tab]').forEach((button) => {
     button.addEventListener('click', () => {
-      activeTab = button.dataset.tripTab;
+      const nextTab = button.dataset.tripTab;
+      if (nextTab === 'chat') markChatSeen(trip.id);
+      else lastTripTab = nextTab;
+      activeTab = nextTab;
       paintView(root, ctx);
       hydratePhotos(root);
     });
@@ -362,7 +494,6 @@ function paintView(root, ctx) {
 
   if (activeTab === 'ledger') wireLedger(root, ctx);
   else if (activeTab === 'insights') wireInsights(root, ctx);
-  else if (activeTab === 'chat') wireChat(root, ctx);
   else if (activeTab === 'members') wireMembers(root, ctx);
 }
 
@@ -377,13 +508,6 @@ function ledgerHtml({ trip, members, transactions, summary, manager, myMember, u
         <button class="seg" type="button" role="tab" data-ledger-type="income" aria-pressed="${ledgerType === 'income'}">${escapeHtml(t('trip.income'))} · ${escapeHtml(money(summary.totalIncomeMinor, currency))}</button>
         <button class="seg" type="button" role="tab" data-ledger-type="expense" aria-pressed="${ledgerType === 'expense'}">${escapeHtml(t('trip.expense'))} · ${escapeHtml(money(summary.totalExpenseMinor, currency))}</button>
       </div>
-      <button class="btn sm primary" type="button" data-trip-add="${ledgerType}">${icon('plus', 15)} ${escapeHtml(ledgerType === 'income' ? t('trip.addIncome') : t('trip.addExpense'))}</button>
-    </div>
-
-    <div class="trip-summary-strip">
-      <span><small>${escapeHtml(t('trip.netRemaining'))}</small><strong>${escapeHtml(money(summary.netRemainingMinor, currency))}</strong></span>
-      <span><small>${escapeHtml(t('trip.perPersonCost'))}</small><strong>${escapeHtml(money(summary.perPersonCostMinor, currency))}</strong></span>
-      <span><small>${escapeHtml(t('trip.remainingPerPerson'))}</small><strong>${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</strong></span>
     </div>
 
     ${list.length ? `<div class="trip-tx-list">${list.map((tx) => {
@@ -425,10 +549,6 @@ function wireLedger(root, ctx) {
       paintView(root, ctx);
       hydratePhotos(root);
     });
-  });
-  root.querySelectorAll('[data-trip-add]').forEach((button) => {
-    const type = button.dataset.tripAdd;
-    button.addEventListener('click', () => openTxSheet({ root, ctx, type }));
   });
   root.querySelectorAll('[data-trip-edit-tx]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -808,40 +928,48 @@ function wireInsights(root, ctx) {
 function chatHtml({ trip, members, myMember, userId, expired }) {
   const memberList = tripMembers(trip.id, members);
   const onlineCount = memberList.filter((member) => member.user_id && presence.online.has(member.user_id)).length;
+  const wsStatus = tripSocketStatus();
+  const statusLabel = wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
   return `
-    <section class="card trip-presence-card">
-      <div class="trip-presence-head">
-        <span class="trip-live-dot ${tripSocketStatus() === 'open' ? 'is-live' : ''}"></span>
-        <span data-chat-status>${escapeHtml(tripSocketStatus() === 'open' ? t('trip.live') : t('trip.reconnecting'))}</span>
-        <span class="field-hint">· ${escapeHtml(t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) }))}</span>
-      </div>
-      <div class="trip-presence-strip">
+    <section class="trip-chat-screen" role="dialog" aria-modal="true" aria-label="${escapeHtml(`${trip.name} · ${t('trip.tabChat')}`)}">
+      <header class="trip-chat-top">
+        <button class="icon-btn trip-chat-back" type="button" data-chat-back aria-label="${escapeHtml(t('settings.backAria'))}">${icon('arrowLeft', 20)}</button>
+        <div class="trip-chat-title-wrap">
+          <h2 class="trip-chat-title">${escapeHtml(trip.name)} · ${escapeHtml(t('trip.tabChat'))}</h2>
+          <p class="trip-chat-sub">
+            <span class="trip-live-dot ${wsStatus === 'open' ? 'is-live' : ''}"></span>
+            <span data-chat-status>${escapeHtml(statusLabel)}</span>
+            <span>·</span>
+            <span data-chat-online-count>${escapeHtml(t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) }))}</span>
+          </p>
+        </div>
+      </header>
+      <div class="trip-chat-members">
         ${memberList.map((member) => {
           const isOnline = member.user_id && presence.online.has(member.user_id);
           const seen = presence.lastSeen[member.user_id] || member.last_seen_at;
+          const avatarUrl = memberAvatarUrl(member, userId);
           return `<span class="trip-presence-chip" data-presence-user="${escapeHtml(member.user_id || '')}" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
+            ${memberAvatarHtml(member.display_name, avatarUrl, 'is-xs')}
             <span class="presence-dot ${isOnline ? 'is-online' : ''}" aria-hidden="true"></span>
             <span>${escapeHtml(member.display_name)}</span>
             ${member.payment_status === 'pending' ? `<span class="trip-pending-dot" title="${escapeHtml(t('trip.payment.pending'))}"></span>` : ''}
           </span>`;
         }).join('')}
       </div>
-    </section>
-
-    ${expired ? `<div class="card trip-chat-expired">${icon('clock', 20)} <p>${escapeHtml(t('trip.chatExpiredBanner'))}</p></div>` : `
-      <section class="trip-chat card">
+      ${expired ? `<div class="card trip-chat-expired trip-chat-expired-full">${icon('clock', 20)} <p>${escapeHtml(t('trip.chatExpiredBanner'))}</p></div>` : `
         <div class="trip-chat-scroll" id="trip-chat-scroll"></div>
         <div class="trip-chat-reply" id="trip-chat-reply" ${replyToId ? '' : 'hidden'}>
           <span>${icon('repeat', 13)} ${escapeHtml(replyPreview)}</span>
           <button type="button" class="icon-btn" data-reply-cancel aria-label="${escapeHtml(t('common.close'))}">${icon('close', 14)}</button>
         </div>
         <form class="trip-chat-composer" id="trip-chat-form">
-          <button class="icon-btn" type="button" data-chat-photo-btn aria-label="${escapeHtml(t('trip.addPhoto'))}">${icon('image', 20)}</button>
+          <button class="icon-btn trip-chat-photo-btn" type="button" data-chat-photo-btn aria-label="${escapeHtml(t('trip.addPhoto'))}">${icon('image', 20)}</button>
           <input type="file" id="trip-chat-photo" accept="image/png,image/jpeg,image/webp" hidden />
           <textarea class="input trip-chat-input" id="trip-chat-input" rows="1" maxlength="4000" placeholder="${escapeHtml(t('trip.chatPlaceholder'))}">${escapeHtml(chatDraft)}</textarea>
           <button class="icon-btn trip-chat-send" type="submit" aria-label="${escapeHtml(t('trip.send'))}">${icon('send', 20)}</button>
-        </form>
-      </section>`}`;
+        </form>`}
+    </section>`;
 }
 
 function wireChat(root, ctx) {
@@ -1041,7 +1169,7 @@ function membersHtml({ trip, members, myMember, manager, summary, currency, vali
           <div><strong>${escapeHtml(t('trip.extendValidity'))}</strong><span class="field-hint">${escapeHtml(t('trip.currentValidity', { date: fmtDate(validUntil, 'long') }))}</span></div>
           <button class="btn sm" type="button" data-trip-extend>${icon('calendar', 15)} ${escapeHtml(t('common.edit'))}</button>
         </div>` : `<div class="trip-setting-row"><div><strong>${escapeHtml(t('trip.validUntil'))}</strong><span class="field-hint">${escapeHtml(fmtDate(validUntil, 'long'))}</span></div></div>`}
-        <div class="trip-setting-row">
+        <div class="trip-setting-row trip-export-row">
           <div><strong>${escapeHtml(t('trip.exportTitle'))}</strong><span class="field-hint">${escapeHtml(t('trip.exportHint'))}</span></div>
           <div class="trip-export-actions">
             <button class="btn sm" type="button" data-trip-export="pdf">${icon('file', 15)} PDF</button>
