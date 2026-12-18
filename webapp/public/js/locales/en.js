@@ -1360,6 +1360,7 @@ export default {
     paidByLabel: 'Paid by member',
     paidByOptional: 'Paid by (optional)',
     noMember: 'No member',
+    paidFromBalance: 'Paid from tour balance',
     editEntry: 'Edit entry',
     entryType: 'Entry type',
     itemTitle: 'Item name',

@@ -1360,6 +1360,7 @@ export default {
     paidByLabel: 'কোন সদস্য দিয়েছেন',
     paidByOptional: 'দিয়েছেন (ঐচ্ছিক)',
     noMember: 'কোনো সদস্য নন',
+    paidFromBalance: 'ট্যুর ব্যালেন্স থেকে পরিশোধিত',
     editEntry: 'এন্ট্রি সম্পাদনা',
     entryType: 'এন্ট্রির ধরন',
     itemTitle: 'খরচের নাম',

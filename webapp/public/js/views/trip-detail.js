@@ -636,7 +636,7 @@ function openTripTxDetail({ root, ctx, tx }) {
   const canEdit = canManageTrip(myMember) || tx.created_by_user_id === getActiveUserId();
   const title = isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title;
   const categoryLabel = tx.category_label ? (t(`trip.cat.${tx.category_key}`) || tx.category_label) : '';
-  const paidByLabel = member?.display_name || tx.member_name_snapshot || t('trip.noMember');
+  const paidByLabel = member?.display_name || tx.member_name_snapshot || t('trip.paidFromBalance');
   const quantity = Number(tx.quantity || 1);
   openSheet({
     title: t('entry.detailsTitle'),
@@ -753,7 +753,7 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
               <div class="field">
                 <label class="label" for="tt-member">${escapeHtml(initialType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional'))}</label>
                 <select class="select" id="tt-member">
-                  <option value="">${escapeHtml(t('trip.noMember'))}</option>
+                  <option value="" id="tt-member-none">${escapeHtml(initialType === 'income' ? t('trip.noMember') : t('trip.paidFromBalance'))}</option>
                   ${memberList.map((member) => `<option value="${escapeHtml(member.id)}" ${tx?.member_id === member.id ? 'selected' : ''}>${escapeHtml(member.display_name)}${Number(member.is_guest) ? ` (${escapeHtml(t('trip.guest'))})` : ''}</option>`).join('')}
                 </select>
               </div>
@@ -794,6 +794,8 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
         sheet.querySelector('#tt-title-label').textContent = entryType === 'income' ? t('trip.memberName') : t('trip.itemTitle');
         sheet.querySelector('#tt-title').placeholder = entryType === 'income' ? t('trip.memberNamePlaceholder') : t('trip.itemTitlePlaceholder');
         sheet.querySelector('#tt-member').closest('.field').querySelector('label').textContent = entryType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional');
+        const noneOption = sheet.querySelector('#tt-member-none');
+        if (noneOption) noneOption.textContent = entryType === 'income' ? t('trip.noMember') : t('trip.paidFromBalance');
       };
       sheet.querySelectorAll('[data-tx-type]').forEach((chip) => {
         chip.addEventListener('click', () => { entryType = chip.dataset.txType; updateTypeUi(); });
