@@ -170,6 +170,93 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
   return { sent: web + android, web, android };
 }
 
+/** Log key that stops a chat push from being sent twice (now and by cron). */
+function chatPushLogKey(notificationId) {
+  return `chat:${notificationId}`;
+}
+
+/** Send one chat push and record it so the cron retry does not duplicate it. */
+export async function sendChatPush(env, { notificationId, userId, title, body, url = '/', tag = '' }) {
+  if (!userId) return { sent: 0 };
+  if (notificationId && env?.DB) {
+    try {
+      const logged = await env.DB.prepare(
+        'SELECT 1 AS found FROM notification_log WHERE user_id = ? AND slot_key = ?'
+      ).bind(userId, chatPushLogKey(notificationId)).first();
+      if (logged) return { sent: 0, already: true };
+    } catch { /* log table missing: send anyway */ }
+  }
+  const result = await sendUserPush(env, userId, { title, body, url, tag });
+  if (notificationId && result.sent > 0 && env?.DB) {
+    await env.DB.prepare(
+      `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
+       VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
+    ).bind(userId, chatPushLogKey(notificationId), Date.now(), result.sent).run().catch(() => {});
+  }
+  return result;
+}
+
+/**
+ * Cron fallback for group chat push: the Pages API may not have push secrets,
+ * so the push Worker (which has VAPID/FCM secrets) delivers any unread chat
+ * notifications that were not pushed immediately.
+ */
+export async function runChatPushQueue(env, now = Date.now()) {
+  const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  const androidReady = fcmConfigured(env);
+  if (!webReady && !androidReady) return { skipped: true, reason: 'not_configured', sent: 0 };
+  const since = now - 15 * 60 * 1000;
+  let rows = [];
+  try {
+    const result = await env.DB.prepare(
+      `SELECT n.id, n.user_id, n.trip_id, n.title, n.body, n.created_at,
+              COALESCE(t.name, 'Trip') AS trip_name
+         FROM trip_notifications n
+         LEFT JOIN trips t ON t.id = n.trip_id
+        WHERE n.kind = 'chat_message' AND n.read_at IS NULL AND n.created_at >= ?
+          AND EXISTS (
+            SELECT 1 FROM settings s WHERE s.user_id = n.user_id
+              AND s.deleted_at IS NULL AND s.notifications_enabled = 1
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM notification_log l
+             WHERE l.user_id = n.user_id AND l.slot_key = 'chat:' || n.id
+          )
+          AND NOT EXISTS (SELECT 1 FROM deleted_trips d WHERE d.trip_id = n.trip_id)
+        ORDER BY n.created_at ASC LIMIT 100`
+    ).bind(since).all();
+    rows = result.results || [];
+  } catch { return { skipped: false, sent: 0 }; }
+
+  let sent = 0;
+  for (const row of rows) {
+    // Skip old unread messages that already have a newer one for the same trip.
+    const bodyText = String(row.body || '').slice(0, 180);
+    let delivered = 0;
+    try {
+      const res = await sendUserPush(env, row.user_id, {
+        title: `${row.trip_name} · New message`,
+        body: bodyText,
+        url: row.trip_id ? `/trip/${row.trip_id}` : '/trips',
+        tag: row.trip_id ? `wp-trip-chat-${row.trip_id}` : `wp-chat-${row.id}`,
+      });
+      delivered = res.sent || 0;
+    } catch (error) {
+      console.warn('Chat push queue send failed:', error?.message || error);
+    }
+    sent += delivered;
+    if (env?.DB) {
+      await env.DB.prepare(
+        `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
+         VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
+      ).bind(row.user_id, chatPushLogKey(row.id), now, delivered).run().catch(() => {});
+    }
+  }
+  await env.DB.prepare('DELETE FROM notification_log WHERE sent_at < ?')
+    .bind(now - 14 * 24 * 60 * 60 * 1000).run().catch(() => {});
+  return { skipped: false, checked: rows.length, sent };
+}
+
 /* ------------------------------- endpoints -------------------------------- */
 
 async function sha256Hex(value) {

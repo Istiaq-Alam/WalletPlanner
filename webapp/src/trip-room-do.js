@@ -6,7 +6,7 @@
  * the source of truth for messages, members and transactions.
  */
 
-import { sendUserPush } from './notifications.js';
+import { sendChatPush } from './notifications.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -212,12 +212,15 @@ export class TripRoomDO {
         const title = `${trip.name} · New message`;
         const bodyText = `${row.sender_name_snapshot}: ${preview}`;
         const idPrefix = `tnotif_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-        await this.env.DB.batch(results.map((member, index) => this.env.DB.prepare(
+        const entries = results.map((member, index) => ({ id: `${idPrefix}_${index}`, user_id: member.user_id }));
+        await this.env.DB.batch(entries.map((entry) => this.env.DB.prepare(
           `INSERT INTO trip_notifications (id, user_id, trip_id, kind, title, body, read_at, created_at)
            VALUES (?, ?, ?, 'chat_message', ?, ?, NULL, ?)`
-        ).bind(`${idPrefix}_${index}`, member.user_id, tripId, title, bodyText, now)));
+        ).bind(entry.id, entry.user_id, tripId, title, bodyText, now)));
         // Immediate push to every joined group member (sender excluded above).
-        await Promise.all(results.map((member) => sendUserPush(this.env, member.user_id, {
+        await Promise.all(entries.map((entry) => sendChatPush(this.env, {
+          notificationId: entry.id,
+          userId: entry.user_id,
           title: `${trip.name} · ${row.sender_name_snapshot}`,
           body: preview,
           url: `/trip/${tripId}`,

@@ -7,7 +7,7 @@
 
 import { signJwt, verifyJwt } from './auth.js';
 import { sendMail } from './otp.js';
-import { sendUserPush } from './notifications.js';
+import { sendChatPush } from './notifications.js';
 
 const TRIP_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -955,13 +955,16 @@ async function notifyChatMembers(env, trip, { senderUserId, senderName, body, re
     const preview = String(body || '').trim().slice(0, 140) || (receipt ? '[Photo]' : '');
     const title = `${trip.name} · New message`;
     const bodyText = `${senderName}: ${preview}`;
-    const statements = results.map((row) => env.DB.prepare(
+    const entries = results.map((row) => ({ id: newId('tnotif'), user_id: row.user_id }));
+    const statements = entries.map((entry) => env.DB.prepare(
       `INSERT INTO trip_notifications (id, user_id, trip_id, kind, title, body, read_at, created_at)
        VALUES (?, ?, ?, 'chat_message', ?, ?, NULL, ?)`
-    ).bind(newId('tnotif'), row.user_id, trip.id, title, bodyText, now));
+    ).bind(entry.id, entry.user_id, trip.id, title, bodyText, now));
     await env.DB.batch(statements);
     // Immediate push to every joined group member (sender excluded above).
-    await Promise.all(results.map((row) => sendUserPush(env, row.user_id, {
+    await Promise.all(entries.map((entry) => sendChatPush(env, {
+      notificationId: entry.id,
+      userId: entry.user_id,
       title: `${trip.name} · ${senderName}`,
       body: preview,
       url: `/trip/${trip.id}`,
