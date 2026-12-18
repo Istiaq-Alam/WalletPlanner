@@ -29,7 +29,6 @@ const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}
 
 let currentTripId = null;
 let activeTab = 'ledger';
-let ledgerType = 'expense';
 let chatDraft = '';
 let lastTripTab = 'ledger';
 let replyToId = null;
@@ -224,7 +223,6 @@ export async function render(root) {
     currentTripId = tripId;
     activeTab = 'ledger';
     lastTripTab = 'ledger';
-    ledgerType = 'expense';
     chatDraft = '';
     replyToId = null;
     replyPreview = '';
@@ -459,6 +457,22 @@ function paintView(root, ctx) {
         <span>${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))}</span>
         <span>${escapeHtml(t('trip.remainingPerPerson'))}: ${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</span>
       </div>
+      <div class="hero-split">
+        <div class="hero-half hero-half-income">
+          <span class="glass-circle hero-arrow-income">${icon('arrowDown', 16)}</span>
+          <div>
+            <p class="hero-sub">${escapeHtml(t('trip.income'))}</p>
+            <p class="hero-sub-amount">${escapeHtml(money(summary.totalIncomeMinor, currency))}</p>
+          </div>
+        </div>
+        <div class="hero-half hero-half-expense">
+          <span class="glass-circle hero-arrow-expense">${icon('arrowUp', 16)}</span>
+          <div>
+            <p class="hero-sub">${escapeHtml(t('trip.expense'))}</p>
+            <p class="hero-sub-amount">${escapeHtml(money(summary.totalExpenseMinor, currency))}</p>
+          </div>
+        </div>
+      </div>
     </section>
 
     <div class="trip-tab-body">
@@ -524,35 +538,31 @@ function budgetHtml({ summary, currency }) {
 
 /* --------------------------------- ledger --------------------------------- */
 
-function ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) {
-  const list = (ledgerType === 'income' ? summary.income : summary.expense).slice().reverse();
+function ledgerHtml({ trip, members, summary, manager, userId, currency }) {
+  // All trip transactions in one list, newest first.
+  const list = [...(summary.income || []), ...(summary.expense || [])]
+    .sort((a, b) => Number(b.tx_at || 0) - Number(a.tx_at || 0));
   const memberMap = new Map(tripMembers(trip.id, members).map((m) => [m.id, m]));
   return `
-    <div class="trip-ledger-head">
-      <div class="segmented trip-ledger-switch" role="tablist" aria-label="${escapeHtml(t('trip.tabLedger'))}">
-        <button class="seg" type="button" role="tab" data-ledger-type="income" aria-pressed="${ledgerType === 'income'}">${escapeHtml(t('trip.income'))} · ${escapeHtml(money(summary.totalIncomeMinor, currency))}</button>
-        <button class="seg" type="button" role="tab" data-ledger-type="expense" aria-pressed="${ledgerType === 'expense'}">${escapeHtml(t('trip.expense'))} · ${escapeHtml(money(summary.totalExpenseMinor, currency))}</button>
-      </div>
-    </div>
-
     ${list.length ? `<div class="trip-tx-list">${list.map((tx) => {
+      const isIncome = tx.type === 'income';
       const member = memberMap.get(tx.member_id);
       const mine = tx.created_by_user_id === userId;
       const canEdit = manager || mine;
-      const amountLabel = ledgerType === 'expense' && Number(tx.quantity || 1) !== 1
+      const amountLabel = !isIncome && Number(tx.quantity || 1) !== 1
         ? `${localizeDigits(String(tx.quantity))} × ${money(tx.unit_amount_minor, currency)} = ${money(tx.total_amount_minor, currency)}`
         : money(tx.total_amount_minor, currency);
       return `
         <article class="card trip-tx ${tx._pending ? 'is-pending' : ''}">
           <div class="trip-tx-main">
-            <span class="tile ${ledgerType === 'income' ? 'tile-teal' : 'tile-blue'}">${icon(ledgerType === 'income' ? 'coin' : 'receipt', 18)}</span>
+            <span class="tile ${isIncome ? 'tile-teal' : 'tile-blue'}">${icon(isIncome ? 'coin' : 'receipt', 18)}</span>
             <div class="trip-tx-info">
-              <strong>${escapeHtml(ledgerType === 'income' ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title)}</strong>
-              <span class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'short'))} · <span class="trip-mode-badge ${tx.payment_mode === 'card' ? 'is-card' : ''}">${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</span>${ledgerType === 'expense' && tx.category_label ? ` · ${escapeHtml(t('trip.cat.' + tx.category_key) || tx.category_label)}` : ''}${tx.member_name_snapshot && ledgerType === 'expense' ? ` · ${escapeHtml(t('trip.paidBy', { name: tx.member_name_snapshot }))}` : ''}</span>
+              <strong>${escapeHtml(isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title)}</strong>
+              <span class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'short'))} · <span class="trip-mode-badge ${tx.payment_mode === 'card' ? 'is-card' : ''}">${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</span>${!isIncome && tx.category_label ? ` · ${escapeHtml(t('trip.cat.' + tx.category_key) || tx.category_label)}` : ''}${tx.member_name_snapshot && !isIncome ? ` · ${escapeHtml(t('trip.paidBy', { name: tx.member_name_snapshot }))}` : ''}</span>
               ${tx.note ? `<span class="field-hint">${escapeHtml(tx.note)}</span>` : ''}
             </div>
             <div class="trip-tx-amount">
-              <strong>${escapeHtml(ledgerType === 'income' ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
+              <strong>${escapeHtml(isIncome ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
               ${tx._pending ? `<span class="trip-pending-tag">${icon('clock', 12)} ${escapeHtml(t('trip.pendingSync'))}</span>` : ''}
             </div>
           </div>
@@ -562,19 +572,12 @@ function ledgerHtml({ trip, members, transactions, summary, manager, myMember, u
             <button class="pill-action danger-text" type="button" data-trip-delete-tx="${escapeHtml(tx.id)}">${icon('trash', 14)} ${escapeHtml(t('common.delete'))}</button>
           </div>` : ''}
         </article>`;
-    }).join('')}</div>` : `<div class="empty"><div class="empty-icon">${icon(ledgerType === 'income' ? 'coin' : 'receipt', 24)}</div>
-      <h3>${escapeHtml(t(ledgerType === 'income' ? 'trip.incomeEmptyTitle' : 'trip.expenseEmptyTitle'))}</h3>
-      <p>${escapeHtml(t(ledgerType === 'income' ? 'trip.incomeEmptyBody' : 'trip.expenseEmptyBody'))}</p></div>`}`;
+    }).join('')}</div>` : `<div class="empty"><div class="empty-icon">${icon('receipt', 24)}</div>
+      <h3>${escapeHtml(t('trip.expenseEmptyTitle'))}</h3>
+      <p>${escapeHtml(t('trip.expenseEmptyBody'))}</p></div>`}`;
 }
 
 function wireLedger(root, ctx) {
-  root.querySelectorAll('[data-ledger-type]').forEach((button) => {
-    button.addEventListener('click', () => {
-      ledgerType = button.dataset.ledgerType;
-      paintView(root, ctx);
-      hydratePhotos(root);
-    });
-  });
   root.querySelectorAll('[data-trip-edit-tx]').forEach((button) => {
     button.addEventListener('click', () => {
       const tx = ctx.transactions.find((row) => row.id === button.dataset.tripEditTx);
