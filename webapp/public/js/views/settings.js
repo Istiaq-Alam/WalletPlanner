@@ -224,7 +224,7 @@ export async function render(root) {
       </button>
 
       <a class="settings-premium-card" href="/family">
-        <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
+        <span class="settings-premium-icon">${icon('family', 22)}</span>
         <span class="setting-main">
           <span class="settings-premium-title-row">
             <span class="setting-title">${t('settings.walletFamily')}</span>
@@ -579,7 +579,7 @@ export async function render(root) {
 
   /* Money */
   /* Language */
-  root.querySelector('[data-open-premium]')?.addEventListener('click', () => openPremiumSheet({ root }));
+  root.querySelector('[data-open-premium]')?.addEventListener('click', () => openPremiumSheet({ root, planCode: 'bundle' }));
   root.querySelector('[data-language]').addEventListener('click', () => openLanguageSheet(root));
 
   /* Notifications */

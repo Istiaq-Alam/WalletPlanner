@@ -319,14 +319,14 @@ function wireNonMember(root, { wallets, base, entitlements }) {
     button.addEventListener('click', () => {
       if (button.dataset.authStep === 'join') { showStep('join'); return; }
       if (canCreateFamily(entitlements)) { showStep('create'); return; }
-      openPremiumSheet({ root });
+      openPremiumSheet({ root, planCode: 'family' });
     });
   });
   root.querySelectorAll('[data-auth-back]').forEach((button) => {
     button.addEventListener('click', () => showStep(''));
   });
   root.querySelectorAll('[data-family-premium]').forEach((button) => {
-    button.addEventListener('click', () => openPremiumSheet({ root }));
+    button.addEventListener('click', () => openPremiumSheet({ root, planCode: 'family' }));
   });
   const joinForm = root.querySelector('#family-join-form');
   if (joinForm) {
@@ -769,7 +769,7 @@ function wireLockedFamily(root, ctx) {
     render(root);
   });
   root.querySelectorAll('[data-family-premium]').forEach((button) => {
-    button.addEventListener('click', () => openPremiumSheet({ root }));
+    button.addEventListener('click', () => openPremiumSheet({ root, planCode: 'family' }));
   });
   root.querySelectorAll('[data-family-export]').forEach((button) => {
     button.addEventListener('click', () => openFamilyExportSheet({ family, fam, base, members }));
@@ -905,7 +905,7 @@ function wireFamily(root, ctx) {
 
   root.querySelector('[data-family-budget]')?.addEventListener('click', () => openFamilyBudgetSheet({ family, root }));
   root.querySelectorAll('[data-family-premium]').forEach((button) => {
-    button.addEventListener('click', () => openPremiumSheet({ root }));
+    button.addEventListener('click', () => openPremiumSheet({ root, planCode: 'family' }));
   });
   root.querySelectorAll('[data-family-export]').forEach((button) => {
     button.addEventListener('click', () => openFamilyExportSheet({ family, fam, base, members }));
@@ -1425,7 +1425,7 @@ function openFamilyExportSheet({ family, fam, base, members }) {
   });
 }
 
-export async function openPremiumSheet({ root, planCode = 'family' }) {
+export async function openPremiumSheet({ root, planCode = 'bundle' }) {
   const loadInfo = async () => {
     let plans = await getMeta('plans_cache', []);
     let payment = await getMeta('payment_config', {});
@@ -1450,20 +1450,23 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
     bundle: { code: 'bundle', name_en: 'WalletPremium Bundle', price_minor: 34900, currency: 'BDT', billing_days: 30, max_family_members: 6 },
   };
   const paidPlans = info.plans.filter((row) => row.code !== 'free' && Number(row.price_minor) > 0);
-  const options = paidPlans.length ? paidPlans : Object.values(fallbackPlans);
-  const chosenCode = fallbackPlans[planCode] ? planCode : 'family';
+  const normalizePlan = (row) => {
+    const fallback = fallbackPlans[row.code] || fallbackPlans.family;
+    if (!Number(row.price_minor) || Number(row.price_minor) <= 0) {
+      return { ...row, ...fallback, code: row.code || fallback.code };
+    }
+    return row;
+  };
+  const options = (paidPlans.length ? paidPlans : Object.values(fallbackPlans)).map(normalizePlan);
+  const chosenCode = fallbackPlans[planCode] ? planCode : 'bundle';
   let plan = options.find((row) => row.code === chosenCode)
+    || options.find((row) => row.code === 'bundle')
     || options.find((row) => row.code === 'family')
     || options[0]
-    || fallbackPlans.family;
-  if (!Number(plan.price_minor) || Number(plan.price_minor) <= 0) {
-    plan = { ...plan, ...(fallbackPlans[plan.code] || fallbackPlans.family), code: plan.code || 'family' };
-  }
+    || fallbackPlans.bundle;
   const payment = info.payment;
   const orders = info.orders;
   const entitlements = info.entitlements;
-  const billingDays = Math.max(1, Number(plan.billing_days || 30));
-  const currency = plan.currency || 'BDT';
   const planName = (code) => code === 'family' ? t('plans.familyName')
     : code === 'trip' ? t('plans.tripName')
       : code === 'bundle' ? t('plans.bundleName') : t('premium.planName');
@@ -1478,6 +1481,9 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
   const taglineKey = (code) => (code === 'trip'
     ? 'premium.tripTagline'
     : code === 'bundle' ? 'premium.bundleTagline' : 'premium.familyTagline');
+  const planIcon = (code) => (code === 'trip' ? 'plane' : code === 'family' ? 'family' : 'sparkles');
+  const planCurrency = (row = plan) => row.currency || 'BDT';
+  const billingDaysFor = (row = plan) => Math.max(1, Number(row.billing_days || 30));
   const durations = [1, 3, 12];
   const monthLabel = (months) => (months === 1
     ? t('premium.monthOne')
@@ -1486,8 +1492,8 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
   let selectedMonths = 1;
   let selectedMethod = payment.bkash_number || !payment.nagad_number ? 'bkash' : 'nagad';
 
-  function instructionsHtml(months, method) {
-    const amount = fmtMoney(Number(plan.price_minor) * months, { currency });
+  function instructionsHtml(months, method, row = plan) {
+    const amount = fmtMoney(Number(row.price_minor) * months, { currency: planCurrency(row) });
     const number = method === 'bkash' ? payment.bkash_number : method === 'nagad' ? payment.nagad_number : '';
     const support = payment.support_email || t('premium.supportFallback');
     let body;
@@ -1502,6 +1508,32 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
     }
     return `<strong>${escapeHtml(t('premium.payAmount', { amount }))}</strong><p>${escapeHtml(body)}</p>
       ${number ? `<button class="btn sm premium-copy-btn" type="button" data-copy-number="${escapeHtml(number)}">${icon('copy', 15)} ${escapeHtml(t('premium.copyNumber'))}</button>` : ''}`;
+  }
+
+  function planCardHtml(row) {
+    const currency = planCurrency(row);
+    return `
+      <div class="premium-plan-head">
+        <span class="tile tile-teal">${icon(planIcon(row.code), 22)}</span>
+        <div>
+          <h3>${escapeHtml(planName(row.code))}</h3>
+          <p class="field-hint">${escapeHtml(t(taglineKey(row.code)))}</p>
+        </div>
+      </div>
+      <p class="premium-price">${escapeHtml(fmtMoney(Number(row.price_minor), { currency }))}<span>${escapeHtml(t('premium.perMonth'))}</span></p>
+      <p class="field-hint">${escapeHtml(t('premium.monthlyBilling', { days: localizeDigits(billingDaysFor(row)) }))}</p>
+      <ul class="premium-features">
+        ${featureKeys(row.code).map((key, index) => `<li style="--feature-index:${index}">${icon('check', 16)} ${escapeHtml(t(key, { members: localizeDigits(row.max_family_members || 6) }))}</li>`).join('')}
+      </ul>`;
+  }
+
+  function durationOptionsHtml(row) {
+    const currency = planCurrency(row);
+    return durations.map((months) => `
+      <button class="premium-price-option" type="button" data-premium-months="${months}" aria-pressed="${months === selectedMonths}">
+        <strong>${escapeHtml(monthLabel(months))}</strong>
+        <span>${escapeHtml(fmtMoney(Number(row.price_minor) * months, { currency }))}</span>
+      </button>`).join('');
   }
 
   openSheet({
@@ -1519,40 +1551,25 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
       <div class="sheet-body premium-sheet">
         ${options.length > 1 ? `<div class="field">
           <span class="label">${t('premium.choosePlan')}</span>
-          <div class="premium-plan-options" role="group" aria-label="${escapeHtml(t('premium.choosePlan'))}">
-            ${options.map((row) => `<button class="premium-plan-option" type="button" data-premium-plan="${escapeHtml(row.code)}" aria-pressed="${row.code === plan.code}">
+          <div class="premium-plan-options" role="tablist" aria-label="${escapeHtml(t('premium.choosePlan'))}">
+            ${options.map((row) => `<button class="premium-plan-option" type="button" role="tab" data-premium-plan="${escapeHtml(row.code)}" aria-pressed="${row.code === plan.code}" aria-selected="${row.code === plan.code}" tabindex="${row.code === plan.code ? '0' : '-1'}">
               <span class="premium-plan-option-head">
-                <span class="tile tile-teal">${icon(row.code === 'trip' ? 'plane' : 'sparkles', 16)}</span>
+                <span class="tile tile-teal">${icon(planIcon(row.code), 16)}</span>
                 <strong>${escapeHtml(planName(row.code))}</strong>
               </span>
-              <span class="premium-plan-option-price">${escapeHtml(fmtMoney(Number(row.price_minor), { currency: row.currency || currency }))}<small>${escapeHtml(t('premium.perMonth'))}</small></span>
+              <span class="premium-plan-option-price">${escapeHtml(fmtMoney(Number(row.price_minor), { currency: planCurrency(row) }))}<small>${escapeHtml(t('premium.perMonth'))}</small></span>
               <span class="field-hint">${escapeHtml(t(taglineKey(row.code)))}</span>
             </button>`).join('')}
           </div>
         </div>` : ''}
-        <section class="premium-plan-card" data-tour="premium-plan">
-          <div class="premium-plan-head">
-            <span class="tile tile-teal">${icon(plan.code === 'trip' ? 'plane' : 'sparkles', 22)}</span>
-            <div>
-              <h3>${escapeHtml(planName(plan.code))}</h3>
-              <p class="field-hint">${escapeHtml(t(taglineKey(plan.code)))}</p>
-            </div>
-          </div>
-          <p class="premium-price">${escapeHtml(fmtMoney(Number(plan.price_minor), { currency }))}<span>${escapeHtml(t('premium.perMonth'))}</span></p>
-          <p class="field-hint">${escapeHtml(t('premium.monthlyBilling', { days: localizeDigits(billingDays) }))}</p>
-          <ul class="premium-features">
-            ${featureKeys(plan.code).map((key) => `<li>${icon('check', 16)} ${escapeHtml(t(key, { members: localizeDigits(plan.max_family_members || 6) }))}</li>`).join('')}
-          </ul>
+        <section class="premium-plan-card" data-tour="premium-plan" aria-live="polite">
+          ${planCardHtml(plan)}
         </section>
 
         <div class="field">
           <span class="label">${t('premium.durationLabel')}</span>
-          <div class="premium-price-grid" role="group" aria-label="${escapeHtml(t('premium.durationLabel'))}">
-            ${durations.map((months) => `
-              <button class="premium-price-option" type="button" data-premium-months="${months}" aria-pressed="${months === selectedMonths}">
-                <strong>${escapeHtml(monthLabel(months))}</strong>
-                <span>${escapeHtml(fmtMoney(Number(plan.price_minor) * months, { currency }))}</span>
-              </button>`).join('')}
+          <div class="premium-price-grid" id="premium-durations" role="group" aria-label="${escapeHtml(t('premium.durationLabel'))}">
+            ${durationOptionsHtml(plan)}
           </div>
         </div>
 
@@ -1589,8 +1606,8 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
             ${orders.slice(0, 8).map((order) => `
               <div class="premium-order-row">
                 <div>
-                  <strong>${escapeHtml(planName(order.plan_code))} · ${escapeHtml(monthLabel(Math.max(1, Math.round(Number(order.duration_days || billingDays) / billingDays))))}</strong>
-                  <span class="field-hint">${escapeHtml(fmtDate(order.created_at, 'long'))} · ${escapeHtml(fmtMoney(order.amount_minor, { currency: order.currency || currency }))} · ${escapeHtml(methodLabel(order.payment_method))}</span>
+                  <strong>${escapeHtml(planName(order.plan_code))} · ${escapeHtml(monthLabel(Math.max(1, Math.round(Number(order.duration_days || billingDaysFor(plan)) / billingDaysFor(plan)))))}</strong>
+                  <span class="field-hint">${escapeHtml(fmtDate(order.created_at, 'long'))} · ${escapeHtml(fmtMoney(order.amount_minor, { currency: order.currency || planCurrency(plan) }))} · ${escapeHtml(methodLabel(order.payment_method))}</span>
                   ${order.admin_note ? `<span class="field-hint">${escapeHtml(order.admin_note)}</span>` : ''}
                 </div>
                 <span class="premium-status status-${escapeHtml(order.status || 'pending')}">${escapeHtml(t(`premium.orderStatus.${order.status || 'pending'}`))}</span>
@@ -1599,8 +1616,12 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      const planCard = sheet.querySelector('.premium-plan-card');
+      const durationsBox = sheet.querySelector('#premium-durations');
       const instructions = sheet.querySelector('#premium-instructions');
       const errorBox = sheet.querySelector('#premium-error');
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
       instructions.addEventListener('click', async (event) => {
         const button = event.target.closest('[data-copy-number]');
         if (!button) return;
@@ -1620,19 +1641,67 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
         instructions.innerHTML = instructionsHtml(selectedMonths, selectedMethod);
       }
 
+      function bindDurationButtons() {
+        durationsBox.querySelectorAll('[data-premium-months]').forEach((button) => {
+          button.addEventListener('click', () => {
+            selectedMonths = Number(button.dataset.premiumMonths) || 1;
+            paintChoice();
+          });
+        });
+      }
+
+      function paintPlan(direction = 0) {
+        sheet.querySelectorAll('[data-premium-plan]').forEach((button) => {
+          const active = button.dataset.premiumPlan === plan.code;
+          button.setAttribute('aria-pressed', String(active));
+          button.setAttribute('aria-selected', String(active));
+          button.setAttribute('tabindex', active ? '0' : '-1');
+        });
+        planCard.style.setProperty('--premium-swap-x', `${direction * 26}px`);
+        planCard.innerHTML = planCardHtml(plan);
+        durationsBox.innerHTML = durationOptionsHtml(plan);
+        bindDurationButtons();
+        paintChoice();
+        planCard.classList.remove('is-swapping');
+        if (!reduceMotion) {
+          void planCard.offsetWidth;
+          planCard.classList.add('is-swapping');
+        }
+      }
+
+      planCard.addEventListener('animationend', () => planCard.classList.remove('is-swapping'));
+
       sheet.querySelectorAll('[data-premium-plan]').forEach((button) => {
         button.addEventListener('click', () => {
-          if (button.dataset.premiumPlan === plan.code) return;
-          close();
-          setTimeout(() => openPremiumSheet({ root, planCode: button.dataset.premiumPlan }), 0);
+          const nextCode = button.dataset.premiumPlan;
+          if (!nextCode || nextCode === plan.code) return;
+          const nextPlan = options.find((row) => row.code === nextCode);
+          if (!nextPlan) return;
+          const oldIndex = options.findIndex((row) => row.code === plan.code);
+          const newIndex = options.findIndex((row) => row.code === nextCode);
+          plan = nextPlan;
+          errorBox.hidden = true;
+          paintPlan(newIndex >= oldIndex ? 1 : -1);
         });
       });
-      sheet.querySelectorAll('[data-premium-months]').forEach((button) => {
-        button.addEventListener('click', () => {
-          selectedMonths = Number(button.dataset.premiumMonths) || 1;
-          paintChoice();
-        });
+
+      // Arrow keys move between plan tabs, like a real tab bar.
+      sheet.querySelector('.premium-plan-options')?.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const buttons = [...sheet.querySelectorAll('[data-premium-plan]')];
+        const current = buttons.findIndex((button) => button.dataset.premiumPlan === plan.code);
+        if (current < 0 || buttons.length < 2) return;
+        event.preventDefault();
+        let next = current;
+        if (event.key === 'ArrowRight') next = (current + 1) % buttons.length;
+        if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = buttons.length - 1;
+        buttons[next].focus();
+        buttons[next].click();
       });
+
+      bindDurationButtons();
       sheet.querySelectorAll('[data-premium-method]').forEach((button) => {
         button.addEventListener('click', () => {
           selectedMethod = button.dataset.premiumMethod;
@@ -1656,7 +1725,7 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
             method: 'POST',
             body: {
               plan_code: plan.code,
-              duration_days: selectedMonths * billingDays,
+              duration_days: selectedMonths * billingDaysFor(plan),
               payment_method: selectedMethod,
               sender_number: sender,
               transaction_id: trx,
