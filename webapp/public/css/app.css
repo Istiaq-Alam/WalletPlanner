@@ -7377,6 +7377,28 @@ body.is-onboarding .global-chat-head { display: none !important; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
 }
 
+/* Trip ledger matches the Home activity rows; details open in a sheet */
+.trip-tx-list { gap: 8px; }
+.tx-row.is-pending { opacity: .86; }
+.trip-tx-detail-receipt {
+  width: 100%;
+  min-height: 120px;
+  max-height: 320px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-muted);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+.trip-tx-detail-receipt img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+}
+
 /* Center the two per-person lines inside the tour balance card */
 .trip-hero .trip-hero-note {
   justify-items: center;

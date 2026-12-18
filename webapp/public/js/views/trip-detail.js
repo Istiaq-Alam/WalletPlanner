@@ -576,63 +576,117 @@ function budgetHtml({ summary, currency }) {
 /* --------------------------------- ledger --------------------------------- */
 
 function ledgerHtml({ trip, members, summary, manager, userId, currency }) {
-  // All trip transactions in one list, newest first.
+  // Same look as the Home activity list: rows grouped by day.
   const list = [...(summary.income || []), ...(summary.expense || [])]
     .sort((a, b) => Number(b.tx_at || 0) - Number(a.tx_at || 0));
   const memberMap = new Map(tripMembers(trip.id, members).map((m) => [m.id, m]));
-  return `
-    ${list.length ? `<div class="trip-tx-list">${list.map((tx) => {
-      const isIncome = tx.type === 'income';
-      const member = memberMap.get(tx.member_id);
-      const mine = tx.created_by_user_id === userId;
-      const canEdit = manager || mine;
-      const amountLabel = !isIncome && Number(tx.quantity || 1) !== 1
-        ? `${localizeDigits(String(tx.quantity))} × ${money(tx.unit_amount_minor, currency)} = ${money(tx.total_amount_minor, currency)}`
-        : money(tx.total_amount_minor, currency);
-      return `
-        <article class="card trip-tx ${tx._pending ? 'is-pending' : ''}">
-          <div class="trip-tx-main">
-            <span class="tile ${isIncome ? 'tile-teal' : 'tile-blue'}">${icon(isIncome ? 'coin' : 'receipt', 18)}</span>
-            <div class="trip-tx-info">
-              <strong>${escapeHtml(isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title)}</strong>
-              <span class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'short'))} · <span class="trip-mode-badge ${tx.payment_mode === 'card' ? 'is-card' : ''}">${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</span>${!isIncome && tx.category_label ? ` · ${escapeHtml(t('trip.cat.' + tx.category_key) || tx.category_label)}` : ''}${tx.member_name_snapshot && !isIncome ? ` · ${escapeHtml(t('trip.paidBy', { name: tx.member_name_snapshot }))}` : ''}</span>
-              ${tx.note ? `<span class="field-hint">${escapeHtml(tx.note)}</span>` : ''}
-            </div>
-            <div class="trip-tx-amount">
-              <strong>${escapeHtml(isIncome ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
-              ${tx._pending ? `<span class="trip-pending-tag">${icon('clock', 12)} ${escapeHtml(t('trip.pendingSync'))}</span>` : ''}
-            </div>
-            ${canEdit ? `<div class="trip-tx-actions">
-              <button class="trip-tx-icon-btn" type="button" data-trip-edit-tx="${escapeHtml(tx.id)}" aria-label="${escapeHtml(t('common.edit'))}" title="${escapeHtml(t('common.edit'))}">${icon('edit', 15)}</button>
-              <button class="trip-tx-icon-btn danger-text" type="button" data-trip-delete-tx="${escapeHtml(tx.id)}" aria-label="${escapeHtml(t('common.delete'))}" title="${escapeHtml(t('common.delete'))}">${icon('trash', 15)}</button>
-            </div>` : ''}
-          </div>
-          ${tx.receipt_key ? `<div class="trip-tx-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 20)}</div>` : ''}
-        </article>`;
-    }).join('')}</div>` : `<div class="empty"><div class="empty-icon">${icon('receipt', 24)}</div>
+  if (!list.length) {
+    return `<div class="empty"><div class="empty-icon">${icon('receipt', 24)}</div>
       <h3>${escapeHtml(t('trip.expenseEmptyTitle'))}</h3>
-      <p>${escapeHtml(t('trip.expenseEmptyBody'))}</p></div>`}`;
+      <p>${escapeHtml(t('trip.expenseEmptyBody'))}</p></div>`;
+  }
+  const groups = new Map();
+  for (const tx of list) {
+    const key = new Date(Number(tx.tx_at || 0)).toDateString();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(tx);
+  }
+  return [...groups.values()].map((rows) => {
+    const net = rows.reduce((sum, tx) => sum + (tx.type === 'income' ? 1 : -1) * Number(tx.total_amount_minor || 0), 0);
+    return `<div>
+      <div class="tx-group-label">
+        <span>${escapeHtml(fmtDate(rows[0].tx_at, 'long'))}</span>
+        ${net ? `<span>${net >= 0 ? '+' : '−'}${escapeHtml(money(Math.abs(net), currency))}</span>` : ''}
+      </div>
+      <div class="tx-list trip-tx-list">${rows.map((tx) => {
+        const isIncome = tx.type === 'income';
+        const member = memberMap.get(tx.member_id);
+        const title = isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title;
+        const metaParts = [
+          tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'),
+          !isIncome && tx.category_label ? (t(`trip.cat.${tx.category_key}`) || tx.category_label) : '',
+          !isIncome && tx.member_name_snapshot ? t('trip.paidBy', { name: tx.member_name_snapshot }) : '',
+        ].filter(Boolean);
+        return `<button class="tx-row pressable${tx._pending ? ' is-pending' : ''}" type="button" data-trip-tx="${escapeHtml(tx.id)}">
+          <span class="tile tile-sm" style="background:${isIncome ? '#0f9d8f' : '#3b82f6'}">${icon(isIncome ? 'coin' : 'receipt', 20)}</span>
+          <span class="tx-main">
+            <span class="tx-title">${escapeHtml(title)}${tx._pending ? ` ${icon('clock', 12)}` : ''}</span>
+            <span class="tx-meta">${escapeHtml(metaParts.join(' · '))}${tx.receipt_key ? `${metaParts.length ? ' · ' : ''}${icon('receipt', 12)}` : ''}</span>
+          </span>
+          <span class="tx-amount ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}${escapeHtml(money(tx.total_amount_minor, currency))}</span>
+        </button>`;
+      }).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+async function deleteTripTx(ctx, txId) {
+  await removeTripLocalRow('trip_transactions', txId);
+  await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
+  toast(t('trip.entryDeleted'));
+  scheduleRepaint();
+  if (isOnline()) syncNow().then(scheduleRepaint).catch(() => {});
+}
+
+function openTripTxDetail({ root, ctx, tx }) {
+  const currency = ctx.trip.currency || 'BDT';
+  const isIncome = tx.type === 'income';
+  const member = tripMembers(ctx.trip.id, ctx.members).find((row) => row.id === tx.member_id);
+  const myMember = ctx.members.find((row) => row.trip_id === ctx.trip.id && row.user_id === getActiveUserId());
+  const canEdit = canManageTrip(myMember) || tx.created_by_user_id === getActiveUserId();
+  const title = isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title;
+  const categoryLabel = tx.category_label ? (t(`trip.cat.${tx.category_key}`) || tx.category_label) : '';
+  const paidByLabel = member?.display_name || tx.member_name_snapshot || t('trip.noMember');
+  const quantity = Number(tx.quantity || 1);
+  openSheet({
+    title: t('entry.detailsTitle'),
+    render: () => `
+      <div class="sheet-head">
+        <div>
+          <p class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'long'))}</p>
+          <h2 class="sheet-title sheet-title-lg">${escapeHtml(title)}</h2>
+        </div>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="amount-box">
+          <div class="amount-type"><span>${escapeHtml(t(isIncome ? 'trip.income' : 'trip.expense'))}</span><span>${escapeHtml(fmtDate(tx.tx_at, 'short'))}</span></div>
+          <div class="amount-value ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}${escapeHtml(money(tx.total_amount_minor, currency))}</div>
+        </div>
+        ${!isIncome && quantity !== 1 ? `<div class="field"><span class="label">${escapeHtml(t('trip.qty'))}</span><p>${escapeHtml(localizeDigits(String(quantity)))} × ${escapeHtml(money(tx.unit_amount_minor, currency))}</p></div>` : ''}
+        ${!isIncome && categoryLabel ? `<div class="field"><span class="label">${escapeHtml(t('trip.reportCategory'))}</span><p>${escapeHtml(categoryLabel)}</p></div>` : ''}
+        <div class="field"><span class="label">${escapeHtml(t('trip.paymentMode'))}</span><p>${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</p></div>
+        ${!isIncome ? `<div class="field"><span class="label">${escapeHtml(t('trip.paidByLabel'))}</span><p>${escapeHtml(paidByLabel)}</p></div>` : ''}
+        ${tx.note ? `<div class="field"><span class="label">${escapeHtml(t('trip.note'))}</span><p>${escapeHtml(tx.note)}</p></div>` : ''}
+        ${tx.receipt_key ? `<div class="trip-tx-detail-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 24)}</div>` : ''}
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
+          ${canEdit ? `<button class="btn danger" type="button" data-trip-detail-delete>${icon('trash', 16)} ${escapeHtml(t('common.delete'))}</button>
+          <button class="btn primary" type="button" data-trip-detail-edit>${icon('edit', 16)} ${escapeHtml(t('common.edit'))}</button>` : ''}
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      hydratePhotos(sheet);
+      sheet.querySelector('[data-trip-detail-edit]')?.addEventListener('click', () => {
+        close();
+        openTxSheet({ root, ctx, type: tx.type, tx });
+      });
+      sheet.querySelector('[data-trip-detail-delete]')?.addEventListener('click', async () => {
+        const ok = await confirmSheet({ title: t('common.deleteConfirmTitle'), message: t('common.deleteConfirmMessage'), confirmLabel: t('common.delete'), danger: true });
+        if (!ok) return;
+        close();
+        await deleteTripTx(ctx, tx.id);
+      });
+    },
+  });
 }
 
 function wireLedger(root, ctx) {
-  root.querySelectorAll('[data-trip-edit-tx]').forEach((button) => {
+  root.querySelectorAll('[data-trip-tx]').forEach((button) => {
     button.addEventListener('click', () => {
-      const tx = ctx.transactions.find((row) => row.id === button.dataset.tripEditTx);
-      if (tx) openTxSheet({ root, ctx, type: tx.type, tx });
-    });
-  });
-  root.querySelectorAll('[data-trip-delete-tx]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const txId = button.dataset.tripDeleteTx;
-      const tx = ctx.transactions.find((row) => row.id === txId);
-      if (!tx) return;
-      const ok = await confirmSheet({ title: t('common.deleteConfirmTitle'), message: t('common.deleteConfirmMessage'), confirmLabel: t('common.delete'), danger: true });
-      if (!ok) return;
-      await removeTripLocalRow('trip_transactions', txId);
-      await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
-      toast(t('trip.entryDeleted'));
-      scheduleRepaint();
-      if (isOnline()) syncNow().then(scheduleRepaint).catch(() => {});
+      const tx = ctx.transactions.find((row) => row.id === button.dataset.tripTx);
+      if (tx) openTripTxDetail({ root, ctx, tx });
     });
   });
 }
