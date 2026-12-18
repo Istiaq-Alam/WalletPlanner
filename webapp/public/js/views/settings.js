@@ -179,7 +179,7 @@ export async function render(root) {
     </header>
     <p class="settings-lede">${t('settings.lede')}</p>
 
-    <button class="settings-premium-card settings-paid-card" type="button" data-open-premium>
+    <button class="settings-premium-card settings-paid-card" type="button" data-open-premium data-tour="settings-paid">
       <span class="settings-premium-icon">${icon('coin', 22)}</span>
       <span class="setting-main">
         <span class="setting-title">${t('settings.paidPlan')}</span>

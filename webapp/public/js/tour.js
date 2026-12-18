@@ -438,6 +438,26 @@ const STEPS = [
     titleKey: 'tour.stepSyncTitle',
     bodyKey: 'tour.stepSyncBody',
   },
+  {
+    id: 'paidNav',
+    route: '/settings',
+    target: '[data-tour="settings-paid"]',
+    titleKey: 'tour.stepPaidNavTitle',
+    bodyKey: 'tour.stepPaidNavBody',
+  },
+  {
+    id: 'premium',
+    route: '/settings',
+    target: '[data-tour="premium-plan"]',
+    titleKey: 'tour.stepPremiumTitle',
+    bodyKey: 'tour.stepPremiumBody',
+    onEnter: async () => {
+      const { openPremiumSheet } = await import('./views/family.js');
+      await openPremiumSheet({});
+      await nextFrames(1);
+    },
+    onLeave: () => closeTourEntry(),
+  },
 ];
 
 function findStepIndex(id) {

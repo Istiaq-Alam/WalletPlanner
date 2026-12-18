@@ -1209,7 +1209,7 @@ export async function openPremiumSheet({ root }) {
         <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="sheet-body premium-sheet">
-        <section class="premium-plan-card">
+        <section class="premium-plan-card" data-tour="premium-plan">
           <div class="premium-plan-head">
             <span class="tile tile-teal">${icon('sparkles', 22)}</span>
             <div>

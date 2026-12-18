@@ -1214,6 +1214,10 @@ export default {
     stepActivityBody: 'Search and filter your daily transactions. Tap an entry to edit or delete it, or view its receipt.',
     stepSyncTitle: 'Sync and cloud backup',
     stepSyncBody: 'WalletPlanner works offline-first. Every change saves on your device at once. Offline edits wait safely in the queue and sync to the cloud when you are back online. Tap this Sync button anytime to sync now.',
+    stepPaidNavTitle: 'Paid plan',
+    stepPaidNavBody: 'This shows whether your plan is Free or Paid. Tap it anytime to open the paid plans page.',
+    stepPremiumTitle: 'WalletFamily Premium',
+    stepPremiumBody: 'Choose 1, 3 or 12 months, copy the payment number and submit your payment. Your plan activates after review.',
   },
   // @@END@@
 };
