@@ -270,10 +270,32 @@ function base64Lines(text) {
   return (btoa(binary).match(/.{1,76}/g) || ['']).join('\r\n');
 }
 
+/** Readable plain-text version of an HTML mail, used for multipart/alternative. */
+function htmlToPlain(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li|tr|table)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '- ')
+    .replace(/<a[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gi, '$2 ($1)')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n[ ]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** RFC 2822 multipart/alternative message, base64url encoded for the Gmail API. */
 function rawMessage({ from, replyTo, to, subject, html, text }) {
   const boundary = `wp-alt-${crypto.randomUUID()}`;
-  const plain = text || html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const plain = String(text || '').trim() || htmlToPlain(html);
   const lines = [
     `From: WalletPlanner <${from}>`,
     `Reply-To: ${replyTo}`,
@@ -372,17 +394,20 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
 }
 
 /**
- * Send a plain HTML mail. Used by the admin console to prove that the
- * connected Google account can still send. Throws with Google's reason.
+ * Send an HTML mail with a plain-text alternative. Every mail must carry a
+ * clear subject and a readable text body so mail filters trust it.
+ * Throws with the mail provider's reason.
  */
-export async function sendMail(env, { to, subject, html }) {
+export async function sendMail(env, { to, subject, html, text }) {
   const support = supportEmail(env);
+  const cleanSubject = String(subject || '').replace(/[\r\n]+/g, ' ').trim() || 'WalletPlanner notification';
+  const htmlBody = String(html || '');
+  const plainText = String(text || '').trim() || htmlToPlain(htmlBody);
   if (resendConfigured(env)) {
-    const text = String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    await sendViaResend(env, { to, subject, html, text });
+    await sendViaResend(env, { to, subject: cleanSubject, html: htmlBody, text: plainText });
     return { ok: true };
   }
-  const raw = rawMessage({ from: support, replyTo: support, to, subject, html });
+  const raw = rawMessage({ from: support, replyTo: support, to, subject: cleanSubject, html: htmlBody, text: plainText });
   const token = await gmailAccessToken(env);
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',

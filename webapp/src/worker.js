@@ -912,7 +912,6 @@ async function handleGooglePreview(request, env) {
   const patch = {};
   if (!user.google_sub && profile.sub) patch.google_sub = profile.sub;
   if (!user.avatar_url && /^https:\/\//.test(profile.picture)) patch.avatar_url = profile.picture;
-  if (profile.email_verified && !Number(user.email_verified)) patch.email_verified = 1;
   if (Object.keys(patch).length) {
     const columns = Object.keys(patch);
     await env.DB.prepare(`UPDATE users SET ${columns.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
@@ -1705,10 +1704,27 @@ async function handleFamilyInviteCreate(request, env, auth, familyId) {
   if (targetEmail) {
     const inviterName = await familyMemberDisplayName(env, familyId, auth.user.id);
     try {
+      const when = new Date(expiresAt).toUTCString();
+      const text = [
+        `Hello,`,
+        '',
+        `${inviterName} invited you to join the WalletFamily group "${family.name}" on WalletPlanner.`,
+        '',
+        `Join code: ${code}`,
+        `Code expires: ${when}`,
+        '',
+        'Open WalletPlanner, go to Family, tap Join, and enter this code.',
+        'After you join, choose a personal wallet in the family currency to receive family transfers.',
+        '',
+        'If you were not expecting this invite, you can ignore this email.',
+        '',
+        'WalletFamily - WalletPlanner',
+      ].join('\r\n');
       await sendMail(env, {
         to: targetEmail,
         subject: `Join ${family.name} on WalletPlanner`,
         html: familyInviteHtml({ familyName: family.name, code, inviterName, expiresAt }),
+        text,
       });
       mailSent = true;
     } catch (error) {

@@ -212,14 +212,27 @@ async function notifyTripHead(env, trip, { kind, title, body, now, email = false
   try {
     const owner = await env.DB.prepare('SELECT email, name FROM users WHERE id = ?').bind(trip.owner_user_id).first();
     if (owner?.email) {
+      const subjectLine = `${title} — ${trip.name}`;
+      const text = [
+        `Hello ${owner.name || owner.email},`,
+        '',
+        title,
+        '',
+        body,
+        '',
+        'Open WalletPlanner, go to WalletTrip, to export your PDF or Excel report.',
+        '',
+        'WalletPlanner - WalletTrip',
+      ].join('\r\n');
       await sendMail(env, {
         to: owner.email,
-        subject: `${title} — ${trip.name}`,
+        subject: subjectLine,
         html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:20px">
           <h2 style="color:#078A6E">${esc(title)}</h2>
           <p style="color:#334155;line-height:1.5">${esc(body)}</p>
           <p style="color:#64748b;font-size:13px">Open WalletPlanner → WalletTrip to export your PDF or Excel report.</p>
         </div>`,
+        text,
       });
     }
   } catch (error) {
@@ -543,7 +556,33 @@ async function sendTripInviteEmail(env, { toEmail, recipientName, inviterName, t
       <p style="color:#64748b;font-size:13px;line-height:1.5;margin:0">Or open this link in your browser:<br /><a href="${safeJoinUrl}" style="color:#078A6E">${safeJoinUrl}</a></p>
       <p style="color:#64748b;font-size:12px;line-height:1.5;margin-top:18px">If you were not expecting this invite, you can ignore this email.</p>
     </div>`;
-  return sendMail(env, { to: toEmail, subject, html });
+  const displayName = recipientName || toEmail.split('@')[0];
+  const dates = `${trip.start_date || ''}${trip.end_date && trip.end_date !== trip.start_date ? ` - ${trip.end_date}` : ''}`;
+  const lines = [
+    `Hello ${displayName},`,
+    '',
+    `${inviterName || 'The trip head'} invited you to join the trip "${trip.name}"${dates ? ` (${dates})` : ''} on WalletPlanner.`,
+    '',
+    accountExists
+      ? 'You already have a WalletPlanner account. Sign in and open the invite link, or enter the code in WalletTrip > Join with code.'
+      : 'You do not have a WalletPlanner account yet. Create a free account, install the app, then join the trip.',
+    '',
+    `Invite code: ${code}`,
+    `Join link: ${joinUrl}`,
+    `Code expires: ${new Date(expiresAt).toISOString().slice(0, 10)}`,
+  ];
+  if (!accountExists) {
+    lines.push(
+      '',
+      'How to install WalletPlanner:',
+      '1. Open this link on your phone and create your free account with this email:',
+      `   ${authUrl}`,
+      '2. Install the app on your home screen. Android Chrome: menu > Install app (or Add to Home screen). iPhone Safari: Share > Add to Home Screen.',
+      '3. Sign in. The invite link opens WalletTrip, or enter the invite code above.',
+    );
+  }
+  lines.push('', 'If you were not expecting this invite, you can ignore this email.', '', 'WalletPlanner - WalletTrip');
+  return sendMail(env, { to: toEmail, subject, html, text: lines.join('\r\n') });
 }
 
 async function handleTripInviteCreate(request, env, auth, tripId) {
