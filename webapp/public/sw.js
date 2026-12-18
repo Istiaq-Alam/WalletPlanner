@@ -1,5 +1,6 @@
 /* WalletPlanner service worker.
-   Static shell: cache first, refresh in the background.
+   Static shell: network first, cached response when offline, so updated
+   scripts and styles arrive on the next load without a version change.
    API: network first, cached response when offline. */
 
 const VERSION = 'wallet-planner-v1.1.1';
@@ -165,15 +166,17 @@ function isStatic(request) {
 }
 
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
-  const network = fetch(request).then((response) => {
-    if (response.ok) {
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
       const copy = response.clone();
       caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+      return response;
     }
-    return response;
-  }).catch(() => null);
-  return cached || (await network) || Response.error();
+    return (await caches.match(request)) || response;
+  } catch {
+    return (await caches.match(request)) || Response.error();
+  }
 }
 
 async function networkFirst(request) {
