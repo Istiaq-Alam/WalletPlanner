@@ -7,7 +7,7 @@
 import { loadAll } from '../store.js';
 import {
   getFamilyState, getMeta, setMeta, getActiveAccount, getActiveUserId, getLocalFile, getSettings,
-  getFamilyQueue, removeFamilyQueueItems,
+  getFamilyQueue, removeFamilyQueueItems, removeFamilyLocal,
 } from '../db-offline.js';
 import {
   activeFamilies, familyMembersById, familySummary, canCreateFamily, isFamilyWritable,
@@ -793,6 +793,7 @@ async function deleteFamilyFlow({ root, family }) {
       .filter((item) => (item.action || item)?.family_id === family.id)
       .map((item) => item.seq);
     if (seqs.length) await removeFamilyQueueItems(seqs);
+    await removeFamilyLocal(family.id);
     if (state.familyId === family.id) state.familyId = null;
     state.tab = 'feed';
     await syncNow();

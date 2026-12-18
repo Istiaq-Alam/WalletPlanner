@@ -477,6 +477,35 @@ export async function pruneFamilyCache(activeFamilyIds) {
   });
 }
 
+/** Remove one deleted family and its rows from the local cache. */
+export async function removeFamilyLocal(familyId) {
+  if (!familyId) return;
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(['families', 'family_members', 'family_transactions', 'transactions', 'family_queue'], 'readwrite');
+    transaction.objectStore('families').delete(familyId);
+    for (const [storeName, key] of [['family_members', 'family_id'], ['family_transactions', 'family_id'], ['transactions', 'family_id']]) {
+      const store = transaction.objectStore(storeName);
+      const listReq = store.getAll();
+      listReq.onsuccess = () => {
+        for (const row of listReq.result || []) {
+          if (row[key] === familyId) store.delete(row.id);
+        }
+      };
+    }
+    const queueStore = transaction.objectStore('family_queue');
+    const queueReq = queueStore.getAll();
+    queueReq.onsuccess = () => {
+      for (const item of queueReq.result || []) {
+        if ((item.action || item)?.family_id === familyId) queueStore.delete(item.seq);
+      }
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 /** Receipt blobs that still need an R2 upload. */
 export async function saveLocalFile(blob) {
   const id = `loc_${crypto.randomUUID()}`;

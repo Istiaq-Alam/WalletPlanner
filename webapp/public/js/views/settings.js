@@ -179,6 +179,26 @@ export async function render(root) {
     </header>
     <p class="settings-lede">${t('settings.lede')}</p>
 
+    <div class="list-card">
+      <button class="setting-row" type="button" data-language>
+        <span class="setting-icon" style="background:#078A6E;color:#fff">${icon('globe', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.language')}</span>
+          <span class="setting-sub">${t('settings.languageSub')}</span>
+        </span>
+        <span class="setting-value">${escapeHtml(languageMeta().nativeName)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-replay-tour>
+        <span class="setting-icon setting-icon-mint">${icon('sparkles', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('tour.replayTitle')}</span>
+          <span class="setting-sub">${t('tour.replaySubtitle')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+    </div>
+
     <p class="settings-section-title">${t('settings.paidPlan')}</p>
     <div class="settings-paid-group">
       <button class="settings-premium-card settings-paid-card" type="button" data-open-premium data-tour="settings-paid">
@@ -207,26 +227,6 @@ export async function render(root) {
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </span>
       </a>
-    </div>
-
-    <div class="list-card">
-      <button class="setting-row" type="button" data-language>
-        <span class="setting-icon" style="background:#078A6E;color:#fff">${icon('globe', 20)}</span>
-        <span class="setting-main">
-          <span class="setting-title">${t('settings.language')}</span>
-          <span class="setting-sub">${t('settings.languageSub')}</span>
-        </span>
-        <span class="setting-value">${escapeHtml(languageMeta().nativeName)}</span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
-      <button class="setting-row" type="button" data-replay-tour>
-        <span class="setting-icon setting-icon-mint">${icon('sparkles', 20)}</span>
-        <span class="setting-main">
-          <span class="setting-title">${t('tour.replayTitle')}</span>
-          <span class="setting-sub">${t('tour.replaySubtitle')}</span>
-        </span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionMoney')}</p>
@@ -259,6 +259,41 @@ export async function render(root) {
           ${CURRENCIES.map((item) => `<option value="${item.code}" ${settings.currency === item.code ? 'selected' : ''}>${escapeHtml(item.code)} ${escapeHtml(item.symbol)} · ${escapeHtml(currencyName(item.code))}</option>`).join('')}
         </select>
       </label>
+    </div>
+
+    <p class="settings-section-title">${t('settings.sectionWallets')}</p>
+    <div class="list-card">
+      ${balances.map(({ wallet, balance, currency }) => `
+        <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
+          ${(() => {
+            if (isMetroWallet(wallet)) {
+              return `<span class="setting-icon setting-icon-art"><img class="wallet-logo" src="/img/metro.svg" width="40" height="40" alt="" decoding="async" draggable="false" /></span>`;
+            }
+            const meta = walletTypeMeta(wallet.type);
+            return `<span class="setting-icon ${meta.art ? 'setting-icon-art' : 'setting-icon-logo'}">${walletBadge(wallet.type, meta.art ? 40 : 24)}</span>`;
+          })()}
+          <span class="setting-main">
+            <span class="setting-title">${escapeHtml(translateWalletName(wallet))}</span>
+            <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}${walletDetailSuffix(wallet)}</span>
+          </span>
+          <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+        </button>`).join('')}
+      <button class="setting-row" type="button" data-add-mrt>
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-add-wallet data-tour="setting-wallets">
+        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-adjust-wallet>
+        <span class="setting-icon setting-icon-soft">${icon('refresh', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.adjustWallet')}</span><span class="setting-sub">${t('settings.adjustWalletSub')}</span></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionAppearance')}</p>
@@ -305,41 +340,6 @@ export async function render(root) {
         <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.accent')}</span><span class="setting-sub">${t('settings.accentFixedSub')}</span></span>
       </div>`}
-    </div>
-
-    <p class="settings-section-title">${t('settings.sectionWallets')}</p>
-    <div class="list-card">
-      ${balances.map(({ wallet, balance, currency }) => `
-        <button class="setting-row" type="button" data-wallet="${escapeHtml(wallet.id)}">
-          ${(() => {
-            if (isMetroWallet(wallet)) {
-              return `<span class="setting-icon setting-icon-art"><img class="wallet-logo" src="/img/metro.svg" width="40" height="40" alt="" decoding="async" draggable="false" /></span>`;
-            }
-            const meta = walletTypeMeta(wallet.type);
-            return `<span class="setting-icon ${meta.art ? 'setting-icon-art' : 'setting-icon-logo'}">${walletBadge(wallet.type, meta.art ? 40 : 24)}</span>`;
-          })()}
-          <span class="setting-main">
-            <span class="setting-title">${escapeHtml(translateWalletName(wallet))}</span>
-            <span class="setting-sub">${escapeHtml(walletTypeLabel(wallet.type))}${wallet.is_default ? escapeHtml(t('settings.defaultTag')) : ''}${walletDetailSuffix(wallet)}</span>
-          </span>
-          <span class="setting-value">${escapeHtml(fmtWalletMoney(balance, currency))}</span>
-          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-        </button>`).join('')}
-      <button class="setting-row" type="button" data-add-mrt>
-        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('mrt.addMrt')}</span><span class="setting-sub">${t('mrt.addMrtSub')}</span></span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
-      <button class="setting-row" type="button" data-add-wallet data-tour="setting-wallets">
-        <span class="setting-icon setting-icon-soft">${icon('plus', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('settings.addWallet')}</span><span class="setting-sub">${t('settings.addWalletSub')}</span></span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
-      <button class="setting-row" type="button" data-adjust-wallet>
-        <span class="setting-icon setting-icon-soft">${icon('refresh', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('settings.adjustWallet')}</span><span class="setting-sub">${t('settings.adjustWalletSub')}</span></span>
-        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
-      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionCategories')}</p>
