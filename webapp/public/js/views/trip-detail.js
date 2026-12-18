@@ -39,6 +39,7 @@ let wsStatusHandler = null;
 let onboardingShownFor = '';
 let paintFn = null;
 let repaintTimer = null;
+let presenceTimer = null;
 
 function tripIdFromPath() {
   const match = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/);
@@ -357,9 +358,33 @@ export async function render(root) {
       dot.textContent = status === 'open' ? t('trip.online') : status === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
     }
     root.querySelector('.trip-live-dot')?.classList.toggle('is-live', event.detail.status === 'open');
+    if (event.detail.status === 'open' && ctx.userId) {
+      presence.online.add(ctx.userId);
+      updatePresenceUi(root, ctx);
+      refreshTripPresence().catch(() => {});
+    }
   };
   window.addEventListener('wp:trip-ws-status', wsStatusHandler);
   connectTripChat(tripId);
+
+  // Presence fallback: also read online users from the server directly, so
+  // green dots show even when the first socket snapshot is missed.
+  const refreshTripPresence = async () => {
+    if (!isOnline()) return;
+    try {
+      const response = await request(`/api/trips/${encodeURIComponent(tripId)}/presence`, { timeout: 8_000 });
+      const list = response?.data?.online;
+      if (!Array.isArray(list) || tripId !== currentTripId) return;
+      presence.online = new Set(list);
+      if (ctx.userId && tripSocketStatus() === 'open') presence.online.add(ctx.userId);
+      updatePresenceUi(root, ctx);
+    } catch { /* keep current presence */ }
+  };
+  refreshTripPresence().catch(() => {});
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = setInterval(() => {
+    if (tripId === currentTripId && document.visibilityState !== 'hidden') refreshTripPresence().catch(() => {});
+  }, 20_000);
 
   // First-open confirmation modal.
   const myMember = ctx.members.find((row) => row.trip_id === tripId && row.user_id === ctx.userId);
@@ -381,6 +406,7 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
       window.__wpTripOpenChat = null;
       document.body.classList.remove('is-trip-detail');
       document.body.classList.remove('is-chat-open');
+      if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
       disconnectTripChat();
       if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
       if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
@@ -397,11 +423,9 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
-  // Tour income = trip per-head registration fee for each member whose
-  // payment is confirmed (payment status "Paid").
-  const paidMembersCount = (summary.settlements || [])
-    .filter((row) => row.paymentStatus === 'done').length;
-  const confirmedFeeMinor = paidMembersCount * Number(summary.standardFeeMinor || 0);
+  // Tour income = per-head registration fee for the head and every member
+  // who confirmed payment (status "Payment claimed" or "Paid").
+  const confirmedFeeMinor = Number(summary.tourBalanceMinor || 0);
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';
 
