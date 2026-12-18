@@ -6510,12 +6510,15 @@ a,
   .trip-email-invite-row .btn { width: 100%; justify-content: center; }
 }
 
+/* Keep the same single-row layout as the monthly budget strip.
+   Do not override display here: on phones .budget-strip switches to a
+   3-column grid and .strip-main becomes display: contents. */
 .family-strip-empty {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  min-width: 0;
 }
-.family-strip-empty .strip-main { flex: 1 1 auto; min-width: 0; }
+.family-strip-empty .strip-main { min-width: 0; }
+.family-strip-empty .strip-title,
+.family-strip-empty .strip-sub { min-width: 0; }
 
 /* Compact create-trip sheet: full screen, scroll body, compact header and actions. */
 .sheet.trip-create-sheet {

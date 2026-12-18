@@ -797,17 +797,23 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       });
     }
 
-    function planRequestCard(order, showUser = false) {
+    function planRequestCard(order, showUser = false, manage = false) {
       const pending = order.status === 'pending';
       const method = String(order.payment_method || '').toLowerCase();
       const methodLabel = method === 'bkash' ? 'bKash' : method === 'nagad' ? 'Nagad' : method === 'bank' ? 'Bank' : (order.payment_method || '—');
       const statusClass = order.status === 'approved' ? 'pill-on' : order.status === 'rejected' ? 'pill-off' : pending ? 'pill-admin' : 'pill-user';
-      const actions = pending
-        ? \`<div class="plan-request-actions">
-            <button class="btn sm primary" type="button" data-order-action="approve" data-user-action="approve" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Approve</button>
-            <button class="btn sm" type="button" data-order-action="reject" data-user-action="reject" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Reject</button>
-          </div>\`
-        : '';
+      const actionButtons = [];
+      if (pending) {
+        actionButtons.push(\`<button class="btn sm primary" type="button" data-order-action="approve" data-user-action="approve" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Approve</button>\`);
+        actionButtons.push(\`<button class="btn sm" type="button" data-order-action="reject" data-user-action="reject" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Reject</button>\`);
+      }
+      if (manage && order.status === 'approved') {
+        actionButtons.push(\`<button class="btn sm" type="button" data-revoke-plan="\${escapeHtml(order.user_id || '')}">Revoke plan</button>\`);
+      }
+      if (manage) {
+        actionButtons.push(\`<button class="btn sm danger" type="button" data-delete-order="\${escapeHtml(order.id)}">Delete request</button>\`);
+      }
+      const actions = actionButtons.length ? \`<div class="plan-request-actions">\${actionButtons.join('')}</div>\` : '';
       return \`
         <div class="plan-request-row \${pending ? 'is-pending' : ''}">
           <div class="plan-request-main">
@@ -1038,7 +1044,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         <section class="panel plan-requests \${userOrders.some((order) => order.status === 'pending') ? 'has-pending' : ''}">
           <div class="panel-head"><h2>Plan & payment requests</h2><span class="count">\${userOrders.filter((order) => order.status === 'pending').length} pending · \${userOrders.length} total</span></div>
           <div class="panel-body">
-            \${userOrders.length ? userOrders.map((order) => planRequestCard(order, false)).join('') : '<div class="empty-state">No plan requests from this user yet.</div>'}
+            \${userOrders.length ? userOrders.map((order) => planRequestCard(order, false, true)).join('') : '<div class="empty-state">No plan requests from this user yet.</div>'}
           </div>
         </section>
 
@@ -1182,6 +1188,39 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
               body: JSON.stringify({ action: button.dataset.userAction }),
             });
             toast(button.dataset.userAction === 'approve' ? 'Order approved. Plan activated.' : 'Order rejected.');
+            renderUser(id);
+          } catch (error) {
+            toast(error.message);
+            button.disabled = false;
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-revoke-plan]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!window.confirm('Revoke the active paid plan for this user?')) return;
+          button.disabled = true;
+          try {
+            await api('/api/admin/subscriptions', {
+              method: 'POST',
+              body: JSON.stringify({ user_id: button.dataset.revokePlan, plan_code: 'free', revoke: true }),
+            });
+            toast('Paid plan revoked.');
+            renderUser(id);
+          } catch (error) {
+            toast(error.message);
+            button.disabled = false;
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-delete-order]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!window.confirm('Delete this paid plan request from the database? This cannot be undone.')) return;
+          button.disabled = true;
+          try {
+            await api('/api/admin/subscription-orders/' + encodeURIComponent(button.dataset.deleteOrder), { method: 'DELETE' });
+            toast('Plan request deleted from the database.');
             renderUser(id);
           } catch (error) {
             toast(error.message);

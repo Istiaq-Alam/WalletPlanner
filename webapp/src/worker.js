@@ -2534,6 +2534,13 @@ async function adminSubscriptionOrderReview(request, env, auth, orderId) {
   return json({ data: { order: saved, entitlements } });
 }
 
+async function adminDeleteSubscriptionOrder(env, orderId) {
+  const order = await env.DB.prepare('SELECT * FROM subscription_orders WHERE id = ?').bind(orderId).first();
+  if (!order) return fail(404, 'Order not found', 'not_found');
+  await env.DB.prepare('DELETE FROM subscription_orders WHERE id = ?').bind(orderId).run();
+  return json({ data: { deleted: true, id: orderId, user_id: order.user_id } });
+}
+
 async function adminGrantSubscription(request, env, auth) {
   let body;
   try {
@@ -3489,6 +3496,9 @@ async function handleAdmin(request, env, path, auth) {
   const orderMatch = path.match(/^\/api\/admin\/subscription-orders\/([^/]+)$/);
   if (orderMatch && method === 'POST') {
     return adminSubscriptionOrderReview(request, env, auth, decodeURIComponent(orderMatch[1]));
+  }
+  if (orderMatch && method === 'DELETE') {
+    return adminDeleteSubscriptionOrder(env, decodeURIComponent(orderMatch[1]));
   }
   if (path === '/api/admin/mail' && method === 'GET') return adminMailStatus(request, env);
   if (path === '/api/admin/mail/connect' && method === 'POST') return adminMailConnect(request, env, auth);
