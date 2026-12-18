@@ -144,7 +144,7 @@ function sanitizeTx(row) {
 }
 
 async function tripPayload(env, trip, viewerId, viewerMember) {
-  const [membersRes, budgetsRes, txRes, invitesRes] = await Promise.all([
+  const [membersRes, budgetsRes, txRes, invitesRes, messagesRes] = await Promise.all([
     env.DB.prepare(
       'SELECT tm.*, u.avatar_url AS avatar_url, u.last_seen_at AS user_last_seen_at FROM trip_members tm LEFT JOIN users u ON u.id = tm.user_id WHERE tm.trip_id = ? ORDER BY tm.joined_at ASC'
     ).bind(trip.id).all(),
@@ -155,6 +155,9 @@ async function tripPayload(env, trip, viewerId, viewerMember) {
         "SELECT * FROM trip_invites WHERE trip_id = ? AND status = 'active' AND expires_at > ? ORDER BY created_at DESC LIMIT 5"
       ).bind(trip.id, nowMs()).all()
       : Promise.resolve({ results: [] }),
+    env.DB.prepare(
+      'SELECT * FROM trip_messages WHERE trip_id = ? ORDER BY client_ts ASC, server_ts ASC, id ASC'
+    ).bind(trip.id).all(),
   ]);
   const invites = invitesRes.results || [];
   return {
@@ -163,6 +166,7 @@ async function tripPayload(env, trip, viewerId, viewerMember) {
     members: (membersRes.results || []).map((row) => sanitizeMember(row, viewerId)),
     category_budgets: budgetsRes.results || [],
     transactions: (txRes.results || []).filter((row) => !row.deleted_at).map(sanitizeTx),
+    messages: messagesRes.results || [],
     invites,
   };
 }
@@ -177,6 +181,7 @@ async function tripListPayload({ env, userId, getEntitlements }) {
   const members = [];
   const budgets = [];
   const transactions = [];
+  const messages = [];
   for (const tripId of tripIds) {
     const trip = await getTrip(env, tripId);
     if (!trip) continue;
@@ -186,6 +191,7 @@ async function tripListPayload({ env, userId, getEntitlements }) {
     members.push(...payload.members);
     budgets.push(...payload.category_budgets);
     transactions.push(...payload.transactions);
+    messages.push(...payload.messages);
   }
   const { results: tombstones = [] } = await env.DB.prepare(
     'SELECT trip_id, deleted_at FROM deleted_trips ORDER BY deleted_at DESC LIMIT 500'
@@ -194,7 +200,7 @@ async function tripListPayload({ env, userId, getEntitlements }) {
     'SELECT * FROM trip_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
   ).bind(userId).all();
   return {
-    trips, members, category_budgets: budgets, transactions,
+    trips, members, category_budgets: budgets, transactions, messages,
     deleted_trips: tombstones,
     notifications,
     unread_notifications: notifications.filter((row) => !row.read_at).length,
@@ -927,8 +933,8 @@ async function handleTxDelete(env, auth, tripId, txId) {
     'SELECT * FROM trip_transactions WHERE id = ? AND trip_id = ? AND deleted_at IS NULL'
   ).bind(txId, tripId).first();
   if (!existing) return fail(404, 'Trip entry not found', 'not_found');
-  if (!isManager(me) && existing.created_by_user_id !== auth.user.id) {
-    return fail(403, 'Only the creator or the trip head can delete this entry', 'forbidden');
+  if (existing.created_by_user_id !== auth.user.id) {
+    return fail(403, 'Only the creator can delete this entry', 'forbidden');
   }
   const now = nowMs();
   await env.DB.prepare('DELETE FROM trip_transactions WHERE id = ? AND trip_id = ?').bind(txId, tripId).run();
@@ -941,12 +947,25 @@ async function handleMessagesGet(request, env, auth, tripId, url) {
   await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
-  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 200);
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 200, 1), 200);
   const after = Number(url.searchParams.get('after_ts')) || 0;
-  const { results = [] } = await env.DB.prepare(
-    `SELECT * FROM trip_messages WHERE trip_id = ? AND client_ts > ?
-      ORDER BY client_ts ASC, server_ts ASC, id ASC LIMIT ?`
-  ).bind(tripId, after, limit).all();
+  let results = [];
+  if (after) {
+    const page = await env.DB.prepare(
+      `SELECT * FROM trip_messages WHERE trip_id = ? AND client_ts > ?
+        ORDER BY client_ts ASC, server_ts ASC, id ASC LIMIT ?`
+    ).bind(tripId, after, limit).all();
+    results = page.results || [];
+  } else {
+    // Without after_ts return the newest messages, oldest first.
+    const page = await env.DB.prepare(
+      `SELECT * FROM (
+         SELECT * FROM trip_messages WHERE trip_id = ?
+          ORDER BY client_ts DESC, server_ts DESC, id DESC LIMIT ?
+       ) ORDER BY client_ts ASC, server_ts ASC, id ASC`
+    ).bind(tripId, limit).all();
+    results = page.results || [];
+  }
   return json({
     data: {
       messages: results,
@@ -1041,8 +1060,8 @@ async function handleMessageDelete(env, auth, tripId, msgId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   const msg = await env.DB.prepare('SELECT * FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).first();
   if (!msg) return fail(404, 'Message not found', 'not_found');
-  if (msg.sender_user_id !== auth.user.id && !isManager(member)) {
-    return fail(403, 'Only the sender or the trip head can delete this message', 'forbidden');
+  if (msg.sender_user_id !== auth.user.id) {
+    return fail(403, 'Only the sender can delete this message', 'forbidden');
   }
   const now = nowMs();
   // Hard delete: remove the message row from D1 and its photo from R2.

@@ -184,7 +184,8 @@ function chatMessageHtml(msg, memberList, userId) {
   const sender = msg.sender_name_snapshot || senderMember?.display_name || t('trip.memberFallback');
   const senderAvatar = memberAvatarUrl(senderMember, userId);
   const pending = msg.status === 'pending' || msg._pending;
-  const canDelete = own || canManageTrip(memberList.find((m) => m.user_id === userId));
+  // Only the sender can delete a message.
+  const canDelete = own;
   return `
     <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(msg.sender_user_id || '')}">
       ${memberAvatarHtml(sender, senderAvatar)}
@@ -432,12 +433,10 @@ export async function render(root) {
     try {
       await flushTripChatOutbox(tripId).catch(() => {});
       const known = ctx.messages || [];
-      const latestTs = known.reduce((max, row) => Math.max(max, Number(row.client_ts || row.created_at || 0)), 0);
-      const data = await refreshTripMessages(tripId, {
-        afterTs: latestTs ? Math.max(0, latestTs - 5 * 60_000) : 0,
-      });
+      const data = await refreshTripMessages(tripId);
       if (tripId !== currentTripId) return;
       const incoming = data?.messages || [];
+      const incomingIds = new Set(incoming.map((message) => message.id));
       const byId = new Map(known.map((row) => [row.id, row]));
       let changed = false;
       const fresh = [];
@@ -455,6 +454,24 @@ export async function render(root) {
           changed = true;
         }
         await cacheTripMessage(saved);
+      }
+      // When the server returned the whole recent history, drop messages that
+      // were deleted on another device so local storage stays clean too.
+      if (incoming.length < 200) {
+        const stale = (ctx.messages || []).filter((row) => (
+          row && row.status !== 'pending' && !deletedChatIds.has(row.id) && !incomingIds.has(row.id)
+        ));
+        for (const row of stale) {
+          await removeTripMessageLocal(row.id);
+          if (row.receipt_key) {
+            if (String(row.receipt_key).startsWith('loc_')) deleteLocalFile(row.receipt_key).catch(() => {});
+            forgetReceiptObject(row.receipt_key);
+          }
+          if (activeTab === 'chat') root.querySelector(`[data-msg-id="${CSS.escape(row.id)}"]`)?.remove();
+          deletedChatIds.add(row.id);
+          changed = true;
+        }
+        if (stale.length) ctx.messages = (ctx.messages || []).filter((row) => !stale.some((s) => s.id === row.id));
       }
       if (!changed) return;
       if (activeTab === 'chat') {
@@ -798,7 +815,8 @@ function openTripTxDetail({ root, ctx, tx }) {
   const isIncome = tx.type === 'income';
   const member = tripMembers(ctx.trip.id, ctx.members).find((row) => row.id === tx.member_id);
   const myMember = ctx.members.find((row) => row.trip_id === ctx.trip.id && row.user_id === getActiveUserId());
-  const canEdit = canManageTrip(myMember) || tx.created_by_user_id === getActiveUserId();
+  const mine = tx.created_by_user_id === getActiveUserId();
+  const canEdit = canManageTrip(myMember) || mine;
   const title = isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title;
   const categoryLabel = tx.category_label ? (t(`trip.cat.${tx.category_key}`) || tx.category_label) : '';
   const paidByLabel = member?.display_name || tx.member_name_snapshot || t('trip.paidFromBalance');
@@ -826,8 +844,8 @@ function openTripTxDetail({ root, ctx, tx }) {
         ${tx.receipt_key ? `<div class="trip-tx-detail-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 24)}</div>` : ''}
         <div class="sheet-actions">
           <button class="btn" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
-          ${canEdit ? `<button class="btn danger" type="button" data-trip-detail-delete>${icon('trash', 16)} ${escapeHtml(t('common.delete'))}</button>
-          <button class="btn primary" type="button" data-trip-detail-edit>${icon('edit', 16)} ${escapeHtml(t('common.edit'))}</button>` : ''}
+          ${mine ? `<button class="btn danger" type="button" data-trip-detail-delete>${icon('trash', 16)} ${escapeHtml(t('common.delete'))}</button>` : ''}
+          ${canEdit ? `<button class="btn primary" type="button" data-trip-detail-edit>${icon('edit', 16)} ${escapeHtml(t('common.edit'))}</button>` : ''}
         </div>
       </div>`,
     mount: (sheet, close) => {

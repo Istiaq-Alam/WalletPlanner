@@ -240,9 +240,8 @@ export class TripRoomDO {
     if (!msgId) return;
     const msg = await this.env.DB.prepare('SELECT * FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).first();
     if (!msg) return;
-    const member = await this.env.DB.prepare('SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ?').bind(tripId, att.userId).first();
-    const canDelete = msg.sender_user_id === att.userId || member?.role === 'head' || member?.role === 'co_admin';
-    if (!canDelete) return;
+    // Only the sender can delete a message.
+    if (msg.sender_user_id !== att.userId) return;
     const now = Date.now();
     // Hard delete: remove the message row from D1 and its photo from R2.
     await this.env.DB.prepare('DELETE FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).run();
