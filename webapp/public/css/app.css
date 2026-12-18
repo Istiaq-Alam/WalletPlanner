@@ -7399,6 +7399,18 @@ body.is-onboarding .global-chat-head { display: none !important; }
   object-fit: contain;
 }
 
+/* Invite code box: code and copy buttons centered */
+.trip-invite-box {
+  justify-items: center;
+  text-align: center;
+}
+.trip-invite-box .family-code-display { width: 100%; }
+.trip-invite-box .trip-invite-actions {
+  justify-content: center;
+  width: 100%;
+}
+.trip-invite-box .field-hint { text-align: center; }
+
 /* Center the two per-person lines inside the tour balance card */
 .trip-hero .trip-hero-note {
   justify-items: center;
