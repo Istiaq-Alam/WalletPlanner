@@ -369,7 +369,7 @@ export async function render(root) {
 
   // Presence fallback: also read online users from the server directly, so
   // green dots show even when the first socket snapshot is missed.
-  const refreshTripPresence = async () => {
+  async function refreshTripPresence() {
     if (!isOnline()) return;
     try {
       const response = await request(`/api/trips/${encodeURIComponent(tripId)}/presence`, { timeout: 8_000 });
@@ -379,7 +379,7 @@ export async function render(root) {
       if (ctx.userId && tripSocketStatus() === 'open') presence.online.add(ctx.userId);
       updatePresenceUi(root, ctx);
     } catch { /* keep current presence */ }
-  };
+  }
   refreshTripPresence().catch(() => {});
   if (presenceTimer) clearInterval(presenceTimer);
   presenceTimer = setInterval(() => {
