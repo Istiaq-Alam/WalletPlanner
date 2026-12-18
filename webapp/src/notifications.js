@@ -117,10 +117,11 @@ export function notificationLang(value) {
  * of one user. Used for live trip chat messages.
  */
 export async function sendUserPush(env, userId, { title, body, url = '/', tag = '' }) {
-  if (!userId) return { sent: 0, web: 0, android: 0 };
+  if (!userId) return { sent: 0, web: 0, android: 0, channels: 0, configured: false };
   const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
   const androidReady = fcmConfigured(env);
-  if (!webReady && !androidReady) return { sent: 0, web: 0, android: 0 };
+  const configured = webReady || androidReady;
+  if (!configured) return { sent: 0, web: 0, android: 0, channels: 0, configured: false };
   const [subResult, deviceResult] = await Promise.all([
     webReady
       ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
@@ -129,6 +130,7 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
       ? env.DB.prepare("SELECT * FROM push_devices WHERE user_id = ? AND platform = 'android'").bind(userId).all()
       : Promise.resolve({ results: [] }),
   ]);
+  const channels = (subResult.results || []).length + (deviceResult.results || []).length;
   let web = 0;
   let android = 0;
   const pushTag = tag || `wp-push-${Date.now()}`;
@@ -167,7 +169,7 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
       console.warn('Trip chat android push failed:', error?.message || error);
     }
   }
-  return { sent: web + android, web, android };
+  return { sent: web + android, web, android, channels, configured: true };
 }
 
 /** Log key that stops a chat push from being sent twice (now and by cron). */
@@ -175,25 +177,47 @@ function chatPushLogKey(notificationId) {
   return `chat:${notificationId}`;
 }
 
+/**
+ * Remove a stored trip notification once its push was sent to the member.
+ * A failure keeps the row so the cron retry can send it later.
+ */
+async function deleteSentTripNotification(env, notificationId, userId) {
+  if (!notificationId || !userId || !env?.DB) return;
+  try {
+    await env.DB.prepare('DELETE FROM trip_notifications WHERE id = ? AND user_id = ?')
+      .bind(notificationId, userId).run();
+  } catch { /* keep going */ }
+}
+
 /** Send one chat push and record it so the cron retry does not duplicate it. */
 export async function sendChatPush(env, { notificationId, userId, title, body, url = '/', tag = '' }) {
-  if (!userId) return { sent: 0 };
+  if (!userId) return { sent: 0, delivered: false };
   if (notificationId && env?.DB) {
     try {
       const logged = await env.DB.prepare(
         'SELECT 1 AS found FROM notification_log WHERE user_id = ? AND slot_key = ?'
       ).bind(userId, chatPushLogKey(notificationId)).first();
-      if (logged) return { sent: 0, already: true };
+      if (logged) {
+        await deleteSentTripNotification(env, notificationId, userId);
+        return { sent: 0, already: true };
+      }
     } catch { /* log table missing: send anyway */ }
   }
   const result = await sendUserPush(env, userId, { title, body, url, tag });
-  if (notificationId && result.sent > 0 && env?.DB) {
-    await env.DB.prepare(
-      `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
-       VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
-    ).bind(userId, chatPushLogKey(notificationId), Date.now(), result.sent).run().catch(() => {});
+  const delivered = Number(result.sent || 0) > 0;
+  // Delivery is finished when at least one device got it, or when the member
+  // has no registered device at all. Missing push secrets stay for the cron.
+  const finished = delivered || (result.configured && !Number(result.channels || 0));
+  if (notificationId && env?.DB) {
+    if (delivered) {
+      await env.DB.prepare(
+        `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
+         VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
+      ).bind(userId, chatPushLogKey(notificationId), Date.now(), result.sent).run().catch(() => {});
+    }
+    if (finished) await deleteSentTripNotification(env, notificationId, userId);
   }
-  return result;
+  return { ...result, delivered, finished };
 }
 
 /**
@@ -230,9 +254,10 @@ export async function runChatPushQueue(env, now = Date.now()) {
 
   let sent = 0;
   for (const row of rows) {
-    // Skip old unread messages that already have a newer one for the same trip.
     const bodyText = String(row.body || '').slice(0, 180);
     let delivered = 0;
+    let failed = false;
+    let channels = 0;
     try {
       const res = await sendUserPush(env, row.user_id, {
         title: `${row.trip_name} · New message`,
@@ -241,15 +266,22 @@ export async function runChatPushQueue(env, now = Date.now()) {
         tag: row.trip_id ? `wp-trip-chat-${row.trip_id}` : `wp-chat-${row.id}`,
       });
       delivered = res.sent || 0;
+      channels = Number(res.channels || 0);
+      if (res.configured && channels > 0 && delivered === 0) failed = true;
     } catch (error) {
+      failed = true;
       console.warn('Chat push queue send failed:', error?.message || error);
     }
     sent += delivered;
-    if (env?.DB) {
-      await env.DB.prepare(
-        `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
-         VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
-      ).bind(row.user_id, chatPushLogKey(row.id), now, delivered).run().catch(() => {});
+    if (!failed) {
+      // Push is done for this member: log it and delete the stored row.
+      if (env?.DB) {
+        await env.DB.prepare(
+          `INSERT INTO notification_log (user_id, slot_key, sent_at, channels)
+           VALUES (?, ?, ?, ?) ON CONFLICT(user_id, slot_key) DO NOTHING`
+        ).bind(row.user_id, chatPushLogKey(row.id), now, delivered).run().catch(() => {});
+        await deleteSentTripNotification(env, row.id, row.user_id);
+      }
     }
   }
   await env.DB.prepare('DELETE FROM notification_log WHERE sent_at < ?')
