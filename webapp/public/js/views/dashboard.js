@@ -314,15 +314,7 @@ export async function render(root, { keepMetro = false } = {}) {
             ${familyWritable ? `<button class="btn sm primary" type="button" data-family-quick-transfer>${icon('walletArrow', 15)} ${t('family.transfer')}</button>` : ''}
             <a class="btn sm" href="/family" data-route="/family">${t('family.open')}</a>
           </div>
-        </section>` : `
-        <a class="budget-strip card pressable family-strip-empty" href="/family" data-route="/family" aria-label="${escapeHtml(t('family.open'))}">
-          <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
-          <span class="strip-main">
-            <span class="strip-title">${t('family.title')}</span>
-            <span class="strip-sub">${t('family.dashboardJoinSub')}</span>
-          </span>
-          <span class="strip-end">${t('family.open')} ${icon('chevronRight', 16)}</span>
-        </a>`}
+        </section>` : ''}
 
       <div class="tour-goals" data-tour="goals-section">
         <div class="section-head">

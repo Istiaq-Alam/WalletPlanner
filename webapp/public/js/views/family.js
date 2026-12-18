@@ -798,7 +798,8 @@ async function deleteFamilyFlow({ root, family }) {
     state.tab = 'feed';
     await syncNow();
     toast(t('family.deletedFamily'));
-    window.dispatchEvent(new Event('wp:changed'));
+    const { navigate } = await import('../router.js');
+    navigate('/');
   } catch (error) {
     toast(error.message, 'error');
   }
