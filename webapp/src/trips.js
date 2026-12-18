@@ -1031,6 +1031,20 @@ async function handleMessageDelete(env, auth, tripId, msgId) {
   return json({ data: { id: msgId, deleted: true, deleted_at: now } });
 }
 
+async function handleTripPresence(env, auth, tripId) {
+  await requireTripMember(env, tripId, auth.user.id);
+  if (!env.TRIP_ROOMS) return json({ data: { online: [] } });
+  try {
+    const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
+    const response = await stub.fetch('https://trip-room/presence', { method: 'GET' });
+    if (!response.ok) return json({ data: { online: [] } });
+    const payload = await response.json();
+    return json({ data: { online: Array.isArray(payload.online) ? payload.online : [] } });
+  } catch {
+    return json({ data: { online: [] } });
+  }
+}
+
 async function handleWsTicket(request, env, auth, tripId) {
   await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
@@ -1184,6 +1198,8 @@ export async function handleTripsRequest(request, env, path, auth, deps) {
     return handleMessageDelete(env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
   }
 
+  match = path.match(/^\/api\/trips\/([^/]+)\/presence$/);
+  if (match && method === 'GET') return handleTripPresence(env, auth, decodeURIComponent(match[1]));
   match = path.match(/^\/api\/trips\/([^/]+)\/ws-ticket$/);
   if (match && method === 'POST') return handleWsTicket(request, env, auth, decodeURIComponent(match[1]));
   match = path.match(/^\/api\/trips\/([^/]+)\/ws$/);
