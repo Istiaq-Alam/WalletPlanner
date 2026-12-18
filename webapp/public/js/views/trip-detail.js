@@ -40,6 +40,8 @@ let onboardingShownFor = '';
 let paintFn = null;
 let repaintTimer = null;
 let presenceTimer = null;
+let chatPollTimer = null;
+let chatPollBusy = false;
 
 function tripIdFromPath() {
   const match = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/);
@@ -373,10 +375,58 @@ export async function render(root) {
       presence.online.add(ctx.userId);
       updatePresenceUi(root, ctx);
       refreshTripPresence().catch(() => {});
+      syncChatNow();
     }
   };
   window.addEventListener('wp:trip-ws-status', wsStatusHandler);
   connectTripChat(tripId);
+
+  // Real-time chat fallback: even if the live socket drops or is blocked,
+  // fetch new messages every few seconds and show them without a refresh.
+  async function syncChatNow() {
+    if (chatPollBusy || !isOnline() || tripId !== currentTripId || document.visibilityState === 'hidden') return;
+    chatPollBusy = true;
+    try {
+      await flushTripChatOutbox(tripId).catch(() => {});
+      const known = ctx.messages || [];
+      const latestTs = known.reduce((max, row) => Math.max(max, Number(row.client_ts || row.created_at || 0)), 0);
+      const data = await refreshTripMessages(tripId, {
+        afterTs: latestTs ? Math.max(0, latestTs - 5 * 60_000) : 0,
+      });
+      if (tripId !== currentTripId) return;
+      const incoming = data?.messages || [];
+      const byId = new Map(known.map((row) => [row.id, row]));
+      let changed = false;
+      const fresh = [];
+      for (const message of incoming) {
+        const saved = { ...message, status: 'sent' };
+        const existing = byId.get(saved.id);
+        if (!existing) {
+          byId.set(saved.id, saved);
+          ctx.messages.push(saved);
+          changed = true;
+          fresh.push(saved);
+        } else if (existing.status !== 'sent' || Number(existing.server_ts || 0) !== Number(saved.server_ts || 0)) {
+          Object.assign(existing, saved);
+          changed = true;
+        }
+        await cacheTripMessage(saved);
+      }
+      if (!changed) return;
+      if (activeTab === 'chat') {
+        if (fresh.length) {
+          for (const message of fresh) appendChatMessage(root, ctx, message);
+        } else if (document.activeElement?.id !== 'trip-chat-input') {
+          scheduleRepaint();
+        }
+      }
+      window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId } }));
+    } catch { /* keep current messages */ } finally {
+      chatPollBusy = false;
+    }
+  }
+  if (chatPollTimer) clearInterval(chatPollTimer);
+  chatPollTimer = setInterval(() => { syncChatNow(); }, 3000);
 
   // Presence fallback: also read online users from the server directly, so
   // green dots show even when the first socket snapshot is missed.
@@ -420,6 +470,7 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
       document.body.classList.remove('is-trip-detail');
       document.body.classList.remove('is-chat-open');
       if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+      if (chatPollTimer) { clearInterval(chatPollTimer); chatPollTimer = null; }
       disconnectTripChat();
       if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
       if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
@@ -1189,6 +1240,12 @@ function wireChat(root, ctx) {
     chatDraft = input.value;
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
+  });
+  // Enter sends the message; Shift+Enter adds a new line.
+  input?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    root.querySelector('#trip-chat-form')?.requestSubmit();
   });
 
   root.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
