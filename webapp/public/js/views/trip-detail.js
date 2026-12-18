@@ -585,16 +585,18 @@ function ledgerHtml({ trip, members, summary, manager, userId, currency }) {
               <span class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'short'))} · <span class="trip-mode-badge ${tx.payment_mode === 'card' ? 'is-card' : ''}">${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</span>${!isIncome && tx.category_label ? ` · ${escapeHtml(t('trip.cat.' + tx.category_key) || tx.category_label)}` : ''}${tx.member_name_snapshot && !isIncome ? ` · ${escapeHtml(t('trip.paidBy', { name: tx.member_name_snapshot }))}` : ''}</span>
               ${tx.note ? `<span class="field-hint">${escapeHtml(tx.note)}</span>` : ''}
             </div>
-            <div class="trip-tx-amount">
-              <strong>${escapeHtml(isIncome ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
-              ${tx._pending ? `<span class="trip-pending-tag">${icon('clock', 12)} ${escapeHtml(t('trip.pendingSync'))}</span>` : ''}
+            <div class="trip-tx-side">
+              <div class="trip-tx-amount">
+                <strong>${escapeHtml(isIncome ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
+                ${tx._pending ? `<span class="trip-pending-tag">${icon('clock', 12)} ${escapeHtml(t('trip.pendingSync'))}</span>` : ''}
+              </div>
+              ${canEdit ? `<div class="trip-tx-actions">
+                <button class="trip-tx-icon-btn" type="button" data-trip-edit-tx="${escapeHtml(tx.id)}" aria-label="${escapeHtml(t('common.edit'))}" title="${escapeHtml(t('common.edit'))}">${icon('edit', 16)}</button>
+                <button class="trip-tx-icon-btn danger-text" type="button" data-trip-delete-tx="${escapeHtml(tx.id)}" aria-label="${escapeHtml(t('common.delete'))}" title="${escapeHtml(t('common.delete'))}">${icon('trash', 16)}</button>
+              </div>` : ''}
             </div>
           </div>
           ${tx.receipt_key ? `<div class="trip-tx-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 20)}</div>` : ''}
-          ${canEdit ? `<div class="trip-tx-actions">
-            <button class="pill-action" type="button" data-trip-edit-tx="${escapeHtml(tx.id)}">${icon('edit', 14)} ${escapeHtml(t('common.edit'))}</button>
-            <button class="pill-action danger-text" type="button" data-trip-delete-tx="${escapeHtml(tx.id)}">${icon('trash', 14)} ${escapeHtml(t('common.delete'))}</button>
-          </div>` : ''}
         </article>`;
     }).join('')}</div>` : `<div class="empty"><div class="empty-icon">${icon('receipt', 24)}</div>
       <h3>${escapeHtml(t('trip.expenseEmptyTitle'))}</h3>

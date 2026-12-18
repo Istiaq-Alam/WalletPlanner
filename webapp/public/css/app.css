@@ -7382,3 +7382,53 @@ body.is-onboarding .global-chat-head { display: none !important; }
   justify-items: center;
   text-align: center;
 }
+
+/* Tour transaction card: amount and icon-only actions on the right side */
+.trip-tx-main { align-items: flex-start; }
+.trip-tx-side {
+  margin-left: auto;
+  display: grid;
+  justify-items: end;
+  align-content: flex-start;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 46%;
+}
+.trip-tx-side .trip-tx-amount {
+  max-width: 100%;
+  justify-items: end;
+  text-align: right;
+}
+.trip-tx-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.trip-tx-icon-btn {
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.trip-tx-icon-btn:active { background: var(--border-subtle); }
+.trip-tx-icon-btn.danger-text { color: var(--danger-color, #ef4444); }
+
+@media (max-width: 420px) {
+  .trip-tx-main { flex-wrap: nowrap; }
+  .trip-tx-side { max-width: 46%; }
+  .trip-tx-side .trip-tx-amount {
+    max-width: 100%;
+    justify-items: end;
+    text-align: right;
+  }
+}
