@@ -117,15 +117,19 @@ export function connectTripChat(tripId) {
   connect(tripId);
 }
 
-export function disconnectTripChat() {
-  currentTripId = null;
-  generation += 1;
+function disconnect() {
   clearTimeout(reconnectTimer);
   clearInterval(heartbeatTimer);
   if (socket) {
     try { socket.close(); } catch { /* ignore */ }
     socket = null;
   }
+}
+
+export function disconnectTripChat() {
+  currentTripId = null;
+  generation += 1;
+  disconnect();
   emitStatus('closed');
 }
 
