@@ -399,9 +399,11 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
-  const confirmedFeeMinor = (summary.settlements || [])
-    .filter((row) => row.paymentStatus === 'done')
+  // Money received for this tour from members: sum of every member's paid fee.
+  // Fall back to total income so recorded fees never show as zero.
+  const memberPaidMinor = (summary.settlements || [])
     .reduce((sum, row) => sum + Number(row.paidMinor || 0), 0);
+  const confirmedFeeMinor = memberPaidMinor > 0 ? memberPaidMinor : summary.totalIncomeMinor;
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';
 
