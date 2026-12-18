@@ -399,14 +399,11 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
-  // Money received for this tour from members:
-  // 1. Total recorded trip income (fees entered in the ledger).
-  // 2. If no income is recorded, use the tour fee of members marked as paid.
+  // Tour income = trip per-head registration fee for each member whose
+  // payment is confirmed (payment status "Paid").
   const paidMembersCount = (summary.settlements || [])
     .filter((row) => row.paymentStatus === 'done').length;
-  const confirmedFeeMinor = summary.totalIncomeMinor > 0
-    ? summary.totalIncomeMinor
-    : paidMembersCount * Number(summary.standardFeeMinor || 0);
+  const confirmedFeeMinor = paidMembersCount * Number(summary.standardFeeMinor || 0);
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';
 
@@ -461,22 +458,6 @@ function paintView(root, ctx) {
       <div class="hero-note trip-hero-note">
         <span>${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))}</span>
         <span>${escapeHtml(t('trip.remainingPerPerson'))}: ${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</span>
-      </div>
-      <div class="hero-split">
-        <div class="hero-half hero-half-income">
-          <span class="glass-circle hero-arrow-income">${icon('arrowDown', 16)}</span>
-          <div>
-            <p class="hero-sub">${escapeHtml(t('trip.income'))}</p>
-            <p class="hero-sub-amount">${escapeHtml(money(summary.totalIncomeMinor, currency))}</p>
-          </div>
-        </div>
-        <div class="hero-half hero-half-expense">
-          <span class="glass-circle hero-arrow-expense">${icon('arrowUp', 16)}</span>
-          <div>
-            <p class="hero-sub">${escapeHtml(t('trip.expense'))}</p>
-            <p class="hero-sub-amount">${escapeHtml(money(summary.totalExpenseMinor, currency))}</p>
-          </div>
-        </div>
       </div>
     </section>
 
