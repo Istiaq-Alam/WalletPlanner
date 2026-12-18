@@ -254,7 +254,10 @@ export async function render(root) {
   }
 
   const paint = async () => {
+    // Stop stale repaints after the user leaves this trip page.
+    if (currentTripId !== tripId || tripIdFromPath() !== tripId) return;
     ctx = await loadContext(tripId);
+    if (currentTripId !== tripId || tripIdFromPath() !== tripId) return;
     if (!ctx.trip) { if (window.location.pathname.startsWith('/trip/')) navigate('/trips'); return; }
     paintFn = () => paint();
     paintView(root, ctx);
@@ -284,6 +287,7 @@ export async function render(root) {
 
   if (isOnline()) {
     refreshTripDetail(tripId).then(async () => {
+      if (currentTripId !== tripId || tripIdFromPath() !== tripId) return;
       const msgData = await refreshTripMessages(tripId);
       for (const message of msgData?.messages || []) await cacheTripMessage(message);
       if (msgData?.chat_expired) { /* next repaint shows expired banner */ }
@@ -409,6 +413,8 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
     const path = event.detail?.path || window.location.pathname;
     if (!/^\/trip\/[^/]+$/.test(path) || path.startsWith('/trip/join')) {
       currentTripId = null;
+      paintFn = null;
+      if (repaintTimer) { clearTimeout(repaintTimer); repaintTimer = null; }
       window.__wpTripOpenEntry = null;
       window.__wpTripOpenChat = null;
       document.body.classList.remove('is-trip-detail');
