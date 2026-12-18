@@ -1005,6 +1005,7 @@ export default {
     transferWalletHint: 'টাকা এই ওয়ালেট থেকে যাবে।',
     transferSaved: 'পারিবারিক ট্রান্সফার সংরক্ষিত হয়েছে।',
     entrySaved: 'পারিবারিক এন্ট্রি সংরক্ষিত হয়েছে।',
+    dashboardPrompt: 'পারিবারিক ওয়ালেট তৈরি করুন বা যোগ দিন',
     dashboardSub: '{month}-এ {spent} খরচ',
     dashboardJoinSub: 'কোড দিয়ে যোগ দিন বা পরিবার তৈরি করুন',
   },

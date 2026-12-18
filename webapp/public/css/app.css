@@ -6467,3 +6467,10 @@ a,
   .trip-email-invite-row { flex-direction: column; }
   .trip-email-invite-row .btn { width: 100%; justify-content: center; }
 }
+
+.family-strip-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.family-strip-empty .strip-main { flex: 1 1 auto; min-width: 0; }

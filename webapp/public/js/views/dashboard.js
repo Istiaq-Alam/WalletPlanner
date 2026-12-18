@@ -198,6 +198,13 @@ export async function render(root, { keepMetro = false } = {}) {
     .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0))[0] || null;
   const tripSum = activeTrip ? tripSummary(activeTrip, tripState.members, tripState.categoryBudgets, tripState.transactions) : null;
   const tripUnread = (tripState.notifications || []).filter((row) => !row.read_at).length;
+  // Show premium home cards only for the features the current plan includes.
+  const entitlements = famState.entitlements || tripState.entitlements || null;
+  const planActive = Boolean(entitlements && (entitlements.status === 'active' || entitlements.status === 'grace'));
+  const planFeatures = planActive && entitlements?.features && typeof entitlements.features === 'object'
+    ? entitlements.features : {};
+  const showFamilyCard = planActive && Boolean(planFeatures.wallet_family);
+  const showTripCard = planActive && Boolean(planFeatures.wallet_trip);
   const { start, end } = monthBounds(month.year, month.month);
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
@@ -305,10 +312,10 @@ export async function render(root, { keepMetro = false } = {}) {
         </span>
       </a>
 
-      ${activeFamily ? `
+      ${showFamilyCard ? (activeFamily ? `
         <section class="card family-strip" aria-label="${escapeHtml(t('family.title'))}">
           <a class="family-strip-main pressable" href="/family" data-route="/family">
-            <span class="tile tile-teal">${icon('walletArrow', 22)}</span>
+            <span class="tile tile-teal">${icon('family', 22)}</span>
             <span class="strip-main">
               <span class="strip-title">${escapeHtml(activeFamily.name)}${familyPending ? ` <span class="family-badge">${t('family.pendingBadge')} ${localizeDigits(familyPending)}</span>` : ''}</span>
               <span class="strip-sub">${escapeHtml(t('family.dashboardSub', {
@@ -321,9 +328,17 @@ export async function render(root, { keepMetro = false } = {}) {
             ${familyWritable ? `<button class="btn sm primary" type="button" data-family-quick-transfer>${icon('walletArrow', 15)} ${t('family.transfer')}</button>` : ''}
             <a class="btn sm" href="/family" data-route="/family">${t('family.open')}</a>
           </div>
-        </section>` : ''}
+        </section>` : `
+        <a class="budget-strip card pressable family-strip-empty" href="/family" data-route="/family" aria-label="${escapeHtml(t('family.title'))}">
+          <span class="tile tile-teal">${icon('family', 22)}</span>
+          <span class="strip-main">
+            <span class="strip-title">${escapeHtml(t('family.title'))}</span>
+            <span class="strip-sub">${escapeHtml(t('family.dashboardPrompt'))}</span>
+          </span>
+          <span class="strip-end">${escapeHtml(t('family.open'))} ${icon('chevronRight', 16)}</span>
+        </a>`) : ''}
 
-      ${activeTrip ? `
+      ${showTripCard ? (activeTrip ? `
         <section class="card family-strip trip-strip" aria-label="${escapeHtml(t('trip.title'))}">
           <a class="family-strip-main pressable" href="/trip/${escapeHtml(activeTrip.id)}" data-route="/trip/${escapeHtml(activeTrip.id)}">
             <span class="tile tile-teal">${icon('plane', 22)}</span>
@@ -346,7 +361,7 @@ export async function render(root, { keepMetro = false } = {}) {
             <span class="strip-sub">${escapeHtml(t('trip.dashboardPrompt'))}</span>
           </span>
           <span class="strip-end">${escapeHtml(t('trip.open'))} ${icon('chevronRight', 16)}</span>
-        </a>`}
+        </a>`) : ''}
 
       <div class="tour-goals" data-tour="goals-section">
         <div class="section-head">

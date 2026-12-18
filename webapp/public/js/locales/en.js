@@ -1005,6 +1005,7 @@ export default {
     transferWalletHint: 'Money leaves this wallet.',
     transferSaved: 'Family transfer saved.',
     entrySaved: 'Family entry saved.',
+    dashboardPrompt: 'Create or join a family wallet',
     dashboardSub: '{spent} spent in {month}',
     dashboardJoinSub: 'Join with a code or create a family',
   },
