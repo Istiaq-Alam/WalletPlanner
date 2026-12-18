@@ -269,6 +269,36 @@ export async function mergeServerRow(table, row) {
   return true;
 }
 
+/**
+ * Write many pulled rows in one IndexedDB transaction. This replaces one
+ * transaction plus one outbox read per row, which was slow on weak phones.
+ */
+export async function mergeServerRows(table, rows) {
+  const list = Array.isArray(rows) ? rows.filter((row) => row && row.id) : [];
+  if (!list.length) return 0;
+  const pending = await pendingIds(table);
+  let accepted = list.filter((row) => !row.deleted_at && !pending.has(row.id));
+  if (!accepted.length) return 0;
+  if (table === 'wallets') {
+    const locals = await getAll('wallets');
+    const localMap = new Map(locals.map((row) => [row.id, row]));
+    const next = [];
+    for (const row of accepted) {
+      let copy = row;
+      if (!row.currency && (row.type === 'bank' || row.type === 'card') && localMap.get(row.id)?.currency) {
+        copy = { ...row, currency: localMap.get(row.id).currency };
+        await enqueue({ table: 'wallets', op: 'upsert', data: copy });
+      }
+      next.push(copy);
+    }
+    accepted = next;
+  }
+  await tx(table, 'readwrite', (store) => {
+    for (const row of accepted) store.put(row);
+  });
+  return accepted.length;
+}
+
 /** Is this row still waiting in the outbox? */
 export async function hasPendingChange(table, id) {
   return (await pendingIds(table)).has(id);

@@ -74,23 +74,86 @@ function scheduleRepaint() {
   }, 60);
 }
 
-async function hydratePhotos(root) {
-  for (const node of root.querySelectorAll('[data-photo-key]')) {
-    const key = node.dataset.photoKey;
-    if (!key) continue;
-    try {
-      let url = null;
-      if (key.startsWith('loc_')) {
-        const local = await getLocalFile(key);
-        if (local?.blob) url = URL.createObjectURL(local.blob);
-      } else {
-        url = await fetchReceiptObjectUrl(key);
-      }
-      if (url) {
-        node.innerHTML = `<img src="${url}" alt="${escapeHtml(t('trip.receiptPhoto'))}" loading="lazy" />`;
-      }
-    } catch { /* keep placeholder */ }
+async function hydratePhotoNode(node) {
+  if (!node || node.dataset.photoDone) return;
+  node.dataset.photoDone = '1';
+  const key = node.dataset.photoKey;
+  if (!key) return;
+  try {
+    let url = null;
+    if (key.startsWith('loc_')) {
+      const local = await getLocalFile(key);
+      if (local?.blob) url = URL.createObjectURL(local.blob);
+    } else {
+      url = await fetchReceiptObjectUrl(key);
+    }
+    if (url) {
+      node.innerHTML = `<img src="${url}" alt="${escapeHtml(t('trip.receiptPhoto'))}" loading="lazy" decoding="async" />`;
+    }
+  } catch { /* keep placeholder */ }
+}
+
+/** Load receipt photos only when they are close to the screen. */
+function hydratePhotos(root) {
+  const nodes = [...(root?.querySelectorAll?.('[data-photo-key]') || [])];
+  if (!nodes.length) return;
+  if (!('IntersectionObserver' in window)) {
+    nodes.forEach((node) => hydratePhotoNode(node));
+    return;
   }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      hydratePhotoNode(entry.target);
+    }
+  }, { rootMargin: '140px' });
+  nodes.forEach((node) => observer.observe(node));
+}
+
+function updatePresenceUi(root, ctx) {
+  const memberList = tripMembers(ctx.trip.id, ctx.members);
+  root.querySelectorAll('[data-presence-user]').forEach((node) => {
+    const userId = node.dataset.presenceUser || '';
+    const member = memberList.find((row) => row.user_id === userId);
+    const online = presence.online.has(userId);
+    const seen = presence.lastSeen[userId] || member?.last_seen_at;
+    node.title = online ? t('trip.online') : lastSeenLabel(seen);
+    node.querySelector('.presence-dot')?.classList.toggle('is-online', online);
+  });
+}
+
+function chatMessageHtml(msg, memberList, userId) {
+  const own = msg.sender_user_id === userId;
+  const sender = msg.sender_name_snapshot || memberList.find((m) => m.user_id === msg.sender_user_id)?.display_name || t('trip.memberFallback');
+  const pending = msg.status === 'pending' || msg._pending;
+  return `
+    <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}">
+      <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
+      ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
+      ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
+      ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+        ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+      <div class="trip-msg-actions">
+        <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
+        ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
+      </div>
+    </div>`;
+}
+
+/** Add one live chat message without rebuilding the whole trip screen. */
+function appendChatMessage(root, ctx, message) {
+  if (activeTab !== 'chat' || !message?.id) return false;
+  const scroll = root.querySelector('#trip-chat-scroll');
+  if (!scroll) return false;
+  if ([...scroll.querySelectorAll('[data-msg-id]')].some((node) => node.dataset.msgId === message.id)) return false;
+  scroll.querySelector('.trip-chat-empty')?.remove();
+  const memberList = tripMembers(ctx.trip.id, ctx.members);
+  scroll.insertAdjacentHTML('beforeend', chatMessageHtml(message, memberList, getActiveUserId()));
+  const node = scroll.lastElementChild;
+  if (node) hydratePhotos(node);
+  scroll.scrollTop = scroll.scrollHeight;
+  return true;
 }
 
 /* ---------------------------- data + paint shell --------------------------- */
@@ -166,36 +229,47 @@ export async function render(root) {
     if (frame.type === 'presence_snapshot') {
       presence.online = new Set(frame.online || []);
       presence.lastSeen = { ...(frame.last_seen || {}) };
-      scheduleRepaint();
+      updatePresenceUi(root, ctx);
       return;
     }
     if (frame.type === 'presence_update') {
       presence.online = new Set(frame.online || []);
       if (frame.user_id && frame.last_seen_at) presence.lastSeen[frame.user_id] = frame.last_seen_at;
       else if (frame.user_id && frame.offline) presence.lastSeen[frame.user_id] = frame.last_seen_at || Date.now();
-      scheduleRepaint();
+      updatePresenceUi(root, ctx);
       return;
     }
     if (frame.type === 'chat_new' && frame.message) {
       const myId = getActiveUserId();
-      await cacheTripMessage({ ...frame.message, status: 'sent' });
-      if (frame.message.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
-      if (frame.message.sender_user_id !== myId) {
-        const hasOpenChat = activeTab === 'chat';
-        if (!hasOpenChat) toast(t('trip.newChatToast', { name: frame.message.sender_name_snapshot || t('trip.memberFallback') }));
+      const saved = { ...frame.message, status: 'sent' };
+      await cacheTripMessage(saved);
+      ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
+      if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
+      if (saved.sender_user_id !== myId && activeTab !== 'chat') {
+        toast(t('trip.newChatToast', { name: saved.sender_name_snapshot || t('trip.memberFallback') }));
       }
-      scheduleRepaint();
+      if (activeTab === 'chat') {
+        const appended = appendChatMessage(root, ctx, saved);
+        // Already on screen (for example the sender's optimistic copy): refresh it once.
+        if (!appended && saved.sender_user_id === myId) scheduleRepaint();
+      }
       return;
     }
     if (frame.type === 'chat_ack' && frame.id) {
       const local = ctx.messages.find((row) => row.id === frame.id);
-      await cacheTripMessage({ ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' });
-      scheduleRepaint();
+      const saved = { ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' };
+      await cacheTripMessage(saved);
+      ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
+      if (activeTab === 'chat') scheduleRepaint();
       return;
     }
     if (frame.type === 'chat_deleted' && frame.id) {
       await removeTripMessageLocal(frame.id);
-      scheduleRepaint();
+      ctx.messages = (ctx.messages || []).filter((row) => row.id !== frame.id);
+      if (activeTab === 'chat') {
+        root.querySelector(`[data-msg-id="${CSS.escape(frame.id)}"]`)?.remove();
+        if (!root.querySelector('#trip-chat-scroll [data-msg-id]')) scheduleRepaint();
+      }
       return;
     }
     if (frame.type === 'chat_expired') { await paint(); return; }
@@ -706,7 +780,7 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
         ${memberList.map((member) => {
           const isOnline = member.user_id && presence.online.has(member.user_id);
           const seen = presence.lastSeen[member.user_id] || member.last_seen_at;
-          return `<span class="trip-presence-chip" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
+          return `<span class="trip-presence-chip" data-presence-user="${escapeHtml(member.user_id || '')}" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
             <span class="presence-dot ${isOnline ? 'is-online' : ''}" aria-hidden="true"></span>
             <span>${escapeHtml(member.display_name)}</span>
             ${member.payment_status === 'pending' ? `<span class="trip-pending-dot" title="${escapeHtml(t('trip.payment.pending'))}"></span>` : ''}
@@ -742,23 +816,9 @@ function wireChat(root, ctx) {
     return st || String(a.id).localeCompare(String(b.id));
   });
   if (scroll) {
-    scroll.innerHTML = stored.length ? stored.filter((m) => !m.deleted_at).map((msg) => {
-      const own = msg.sender_user_id === userId;
-      const sender = msg.sender_name_snapshot || memberList.find((m) => m.user_id === msg.sender_user_id)?.display_name || t('trip.memberFallback');
-      const pending = msg.status === 'pending' || msg._pending;
-      return `
-        <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}">
-          <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
-          ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
-          ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
-          ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
-            ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
-          <div class="trip-msg-actions">
-            <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
-            ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
-          </div>
-        </div>`;
-    }).join('') : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
+    const visible = stored.filter((m) => !m.deleted_at);
+    scroll.innerHTML = visible.length ? visible.map((msg) => chatMessageHtml(msg, memberList, userId)).join('')
+      : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
     hydratePhotos(scroll);
     scroll.scrollTop = scroll.scrollHeight;
   }
@@ -773,31 +833,38 @@ function wireChat(root, ctx) {
   root.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
     replyToId = null; replyPreview = ''; scheduleRepaint();
   });
-  root.querySelectorAll('[data-reply-to]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const msg = stored.find((m) => m.id === button.dataset.replyTo);
-      if (!msg) return;
-      replyToId = msg.id;
-      replyPreview = msg.body ? `${msg.sender_name_snapshot}: ${msg.body.slice(0, 80)}` : `${msg.sender_name_snapshot}: ${t('trip.replyPhoto')}`;
-      scheduleRepaint();
-    });
-  });
-  root.querySelectorAll('[data-delete-msg]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const msgId = button.dataset.deleteMsg;
-      await removeTripMessageLocal(msgId);
-      if (isOnline()) {
-        request(`/api/trips/${encodeURIComponent(trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
+  // One delegated click handler also covers messages added live later.
+  const stream = root.querySelector('#trip-chat-scroll');
+  if (stream && !stream.dataset.actionsBound) {
+    stream.dataset.actionsBound = '1';
+    stream.addEventListener('click', async (event) => {
+      const replyBtn = event.target.closest('[data-reply-to]');
+      if (replyBtn) {
+        const msg = (ctx.messages || []).find((m) => m.id === replyBtn.dataset.replyTo);
+        if (!msg) return;
+        replyToId = msg.id;
+        replyPreview = msg.body ? `${msg.sender_name_snapshot}: ${msg.body.slice(0, 80)}` : `${msg.sender_name_snapshot}: ${t('trip.replyPhoto')}`;
+        scheduleRepaint();
+        return;
       }
-      toast(t('trip.messageDeleted'));
-      scheduleRepaint();
+      const deleteBtn = event.target.closest('[data-delete-msg]');
+      if (deleteBtn) {
+        const msgId = deleteBtn.dataset.deleteMsg;
+        await removeTripMessageLocal(msgId);
+        ctx.messages = (ctx.messages || []).filter((row) => row.id !== msgId);
+        if (isOnline()) {
+          request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
+        }
+        toast(t('trip.messageDeleted'));
+        scheduleRepaint();
+        return;
+      }
+      const expenseBtn = event.target.closest('[data-log-expense]');
+      if (expenseBtn) {
+        openTxSheet({ root, ctx, type: 'expense', presetReceiptKey: expenseBtn.dataset.logExpense });
+      }
     });
-  });
-  root.querySelectorAll('[data-log-expense]').forEach((button) => {
-    button.addEventListener('click', () => {
-      openTxSheet({ root, ctx, type: 'expense', presetReceiptKey: button.dataset.logExpense });
-    });
-  });
+  }
 
   const photoInput = root.querySelector('#trip-chat-photo');
   root.querySelector('[data-chat-photo-btn]')?.addEventListener('click', () => photoInput?.click());

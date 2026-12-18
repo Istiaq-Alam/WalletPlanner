@@ -15,6 +15,7 @@ import {
   getMeta,
   setMeta,
   mergeServerRow,
+  mergeServerRows,
   removeLocalRow,
   getLocalFile,
   deleteLocalFile,
@@ -44,6 +45,8 @@ import {
   cacheTripMessage,
   removeTripMessageLocal,
 } from './db-offline.js';
+
+import { isLowEnd } from './perf.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'transfers', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
 const SYNC_INTERVAL_MS = 60_000;
@@ -552,10 +555,16 @@ export function syncNow({ force = false } = {}) {
           const rows = payload[table] || [];
           for (const row of rows) {
             if (!stillActive()) return { skipped: true, reason: 'account-switched' };
+            if (!row?.id) continue;
             seen.add(`${table}:${row.id}`);
-            const merged = await mergeServerRow(table, row);
-            // A queued local edit stays the newer copy; the server gets it next push.
-            if (merged && table === 'settings') adoptSettingsRow(row);
+            if (row.deleted_at) await removeLocalRow(table, row.id);
+          }
+          // A queued local edit stays the newer copy; the server gets it next push.
+          await mergeServerRows(table, rows);
+          if (table === 'settings') {
+            for (const row of rows) {
+              if (row && !row.deleted_at) adoptSettingsRow(row);
+            }
           }
         }
         for (const item of payload.deleted || []) {
@@ -586,10 +595,18 @@ export function syncNow({ force = false } = {}) {
         break;
       }
       await setMeta('last_sync', Date.now());
-      await refreshEntitlements();
-      await refreshPremiumCache();
-      await refreshFamilyDetails();
-      await refreshTrips();
+      const ent = await refreshEntitlements();
+      const features = ent?.features && typeof ent.features === 'object' ? ent.features : {};
+      const entActive = Boolean(ent && (ent.status === 'active' || ent.status === 'grace'));
+      // Only fetch the paid sections this account can use. Plan prices and
+      // orders change rarely, so refresh them at most once every 10 minutes.
+      const premiumAt = Number(await getMeta('premium_cache_at', 0)) || 0;
+      if (force || !premiumAt || Date.now() - premiumAt > 10 * 60_000) {
+        await refreshPremiumCache();
+        await setMeta('premium_cache_at', Date.now());
+      }
+      if (entActive && features.wallet_family) await refreshFamilyDetails();
+      if (entActive && features.wallet_trip) await refreshTrips();
 
       if (!offered) {
         try {
@@ -731,13 +748,20 @@ export function startSyncLoop() {
   if (started) return;
   started = true;
 
-  const safeSync = () => {
-    if (document.visibilityState === 'visible') syncNow();
+  const safeSync = (force = false) => {
+    if (document.visibilityState !== 'visible') return;
+    // Lite mode syncs less often automatically; the sync button still forces it.
+    if (!force && isLowEnd() && Date.now() - lastAutoSync < 170_000) return;
+    lastAutoSync = Date.now();
+    syncNow({ force });
   };
-  window.addEventListener('online', safeSync);
+  let lastAutoSync = 0;
+  window.addEventListener('online', () => safeSync());
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
-  document.addEventListener('visibilitychange', safeSync);
-  window.addEventListener('wp:changed', () => { syncNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') safeSync();
+  });
+  window.addEventListener('wp:changed', () => { safeSync(true); });
   // Queued changes that could not go up (offline, server down) retry sooner
   // than the regular interval.
   window.addEventListener('wp:sync', (event) => {
