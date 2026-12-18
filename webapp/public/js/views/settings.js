@@ -25,6 +25,7 @@ import { isNativeApp, runUpdateCheck } from '../updates.js';
 import { request, isOnline } from '../api.js';
 import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
+import { openPremiumSheet } from './family.js';
 import {
   isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
 } from '../mrt.js';
@@ -152,6 +153,9 @@ export async function render(root) {
     : entitlements.status === 'grace' ? t('plans.status.grace')
       : entitlements.status === 'expired' ? t('plans.status.expired')
         : entitlements.plan_code === 'family' ? t('plans.familyName') : t('plans.plan2Name');
+  const paidActive = Boolean(entitlements && entitlements.plan_code !== 'free'
+    && ['active', 'grace'].includes(entitlements.status));
+  const planStatus = paidActive ? t('plans.status.paid') : t('plans.status.free');
   const settings = data.settings;
   // Deleted wallets leave orphan rows. Do not show them as a "No wallet" row.
   const balances = walletBalances(data).filter(({ wallet }) => wallet.id);
@@ -174,6 +178,18 @@ export async function render(root) {
       <h1 class="settings-head-title">${t('settings.title')}</h1>
     </header>
     <p class="settings-lede">${t('settings.lede')}</p>
+
+    <button class="settings-premium-card settings-paid-card" type="button" data-open-premium>
+      <span class="settings-premium-icon">${icon('coin', 22)}</span>
+      <span class="setting-main">
+        <span class="setting-title">${t('settings.paidPlan')}</span>
+        <span class="setting-sub">${t('settings.paidPlanSub')}</span>
+      </span>
+      <span class="settings-premium-side">
+        <span class="setting-value">${escapeHtml(planStatus)}</span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </span>
+    </button>
 
     <a class="settings-premium-card" href="/family">
       <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
@@ -526,6 +542,7 @@ export async function render(root) {
 
   /* Money */
   /* Language */
+  root.querySelector('[data-open-premium]')?.addEventListener('click', () => openPremiumSheet({ root }));
   root.querySelector('[data-language]').addEventListener('click', () => openLanguageSheet(root));
 
   /* Notifications */

@@ -111,6 +111,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
 
     openSheet({
       title: sheetTitle,
+      className: 'entry-sheet',
       render: () => `
         <div class="sheet-head">
           <div>

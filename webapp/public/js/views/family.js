@@ -96,13 +96,18 @@ export async function render(root) {
   const summaryData = {
     families: fam.families, members: fam.members, transactions: fam.transactions, categories: base.categories,
   };
+  const plansRaw = await getMeta('plans_cache', []);
+  const plans = Array.isArray(plansRaw) ? plansRaw : [];
+  const familyPlan = plans.find((row) => row.code === 'family' && Number(row.price_minor) > 0)
+    || plans.find((row) => row.code !== 'free' && Number(row.price_minor) > 0)
+    || { price_minor: 19900, currency: 'BDT' };
   const families = activeFamilies(summaryData).filter((family) => (
     fam.members.some((member) => member.family_id === family.id
       && member.user_id === currentUserId && member.status === 'active')
   ));
 
   if (!families.length) {
-    renderNonMember({ root, base, entitlements });
+    renderNonMember({ root, base, entitlements, familyPlan });
     return;
   }
 
@@ -166,10 +171,9 @@ export async function render(root) {
 
 /* ------------------------------ non-member ------------------------------- */
 
-function renderNonMember({ root, base, entitlements }) {
+function renderNonMember({ root, base, entitlements, familyPlan }) {
   const wallets = live(base.wallets).filter((wallet) => String(wallet.currency || '').toUpperCase() !== 'MRT');
   const defaultCurrency = getSettings().currency || 'BDT';
-  const cur = entitlements || {};
   root.className = 'view view-family view-family-auth';
   root.innerHTML = `
     <div class="page-head family-head">
@@ -200,7 +204,7 @@ function renderNonMember({ root, base, entitlements }) {
           <div class="field">
             <label class="label" for="join-code">${t('family.joinCodeLabel')}</label>
             <input class="input family-code-input" id="join-code" inputmode="text" autocomplete="off"
-              maxlength="6" placeholder="${t('family.joinCodePlaceholder')}" aria-describedby="join-error" />
+              maxlength="7" placeholder="${t('family.joinCodePlaceholder')}" aria-describedby="join-error" />
           </div>
           <div class="field">
             <label class="label" for="join-wallet">${t('family.defaultWallet')}</label>
@@ -259,7 +263,10 @@ function renderNonMember({ root, base, entitlements }) {
             </div>
           </div>
           <div class="family-plan-box">
-            <span class="pill status-pill ${cur.status === 'expired' ? 'is-expired' : cur.status === 'grace' ? 'is-grace' : ''}">${escapeHtml(planLabel(cur))}</span>
+            <div class="family-plan-head">
+              <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+              <span class="family-plan-price">${escapeHtml(fmtMoney(Number(familyPlan.price_minor), { currency: familyPlan.currency || 'BDT' }))}<span>${escapeHtml(t('premium.perMonth'))}</span></span>
+            </div>
             <p class="field-hint">${t('family.upgradeBody')}</p>
           </div>
           <p class="field-hint">${t('family.askAdmin')}</p>
@@ -1130,7 +1137,7 @@ function openFamilyBudgetSheet({ family, root }) {
   });
 }
 
-async function openPremiumSheet({ root }) {
+export async function openPremiumSheet({ root }) {
   const loadInfo = async () => {
     let plans = await getMeta('plans_cache', []);
     let payment = await getMeta('payment_config', {});

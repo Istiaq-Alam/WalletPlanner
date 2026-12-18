@@ -566,3 +566,16 @@
 /* The classic skin has no colour of its own, so its structural tiles follow
    the accent too. The other skins keep their own look. */
 :root[data-skin='classic'] .tile-teal { background: var(--accent-primary); }
+
+/* Paid areas use a warm gold wash instead of the blue glass. */
+:root[data-skin='liquidglass'] .sheet.premium-full-sheet {
+  background-color: color-mix(in srgb, #e8b23a 18%, var(--surface-elevated));
+  background-image: linear-gradient(180deg, rgba(232, 178, 58, 0.22), rgba(255, 255, 255, 0) 62%), var(--glass-sheen);
+}
+
+:root[data-skin='liquidglass'] .card.family-upgrade-card,
+:root[data-skin='liquidglass'] .premium-plan-card {
+  background-color: color-mix(in srgb, #e8b23a 18%, var(--surface-card));
+  background-image: linear-gradient(160deg, rgba(232, 178, 58, 0.26), rgba(255, 255, 255, 0.04));
+  border-color: color-mix(in srgb, #d99b1f 36%, var(--border-subtle));
+}
