@@ -1329,7 +1329,10 @@ function exportFamilyExcel({ family, rows }) {
 function exportFamilyPdf({ family, rows }) {
   const report = window.open('', '_blank');
   if (!report) { toast(t('settings.pdfBlocked'), 'error'); return; }
-  const head = familyExportHeaders().map((value) => `<th>${escapeHtml(value)}</th>`).join('');
+  const head = [
+    t('settings.reportDate'), t('settings.reportType'), t('family.exportMember'),
+    t('family.exportCategory'), t('settings.reportAmount'), t('settings.reportNote'),
+  ].map((value, index) => `<th${index === 4 ? ' class="num"' : ''}>${escapeHtml(value)}</th>`).join('');
   const body = rows.map((row) => `<tr>
     <td>${escapeHtml(row.date)}</td>
     <td>${escapeHtml(row.type)}</td>
@@ -1352,7 +1355,7 @@ function exportFamilyPdf({ family, rows }) {
   </style></head><body>
   <h1>${escapeHtml(family.name)}</h1>
   <p class="meta">${escapeHtml(t('family.exportTitle'))} · ${escapeHtml(todayInputValue())} · ${escapeHtml(localizeDigits(String(rows.length)))}</p>
-  <table><thead><tr>${head.replace('<th>' + escapeHtml(t('settings.reportCurrency')) + '</th>', '')}</tr></thead><tbody>${body}</tbody></table>
+  <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
   </body></html>`);
   report.document.close();
   report.focus();
