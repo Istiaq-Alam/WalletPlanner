@@ -2166,6 +2166,9 @@ async function handleFamilyTransactionPatch(request, env, auth, familyId, txId) 
     );
   }
   await env.DB.batch(statements);
+  if (tx.receipt_key && tx.receipt_key !== receiptKey) {
+    await deleteReceiptObject(env, tx.receipt_key);
+  }
   const saved = await env.DB.prepare('SELECT * FROM family_transactions WHERE id = ?').bind(txId).first();
   return json({ data: { transaction: sanitizeFamilyTx(saved, auth.user.id) } });
 }
@@ -2201,15 +2204,15 @@ async function handleFamilyTransactionDelete(request, env, auth, familyId, txId)
     }
   }
   const now = nowMs();
-  await env.DB.batch([
-    env.DB.prepare(
-      'UPDATE family_transactions SET deleted_at = ?, updated_at = ? WHERE id = ? AND family_id = ? AND deleted_at IS NULL'
-    ).bind(now, now, txId, familyId),
-    env.DB.prepare(
-      'UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE family_tx_id = ? AND family_id = ? AND deleted_at IS NULL'
-    ).bind(now, now, txId, familyId),
-  ]);
-  return json({ data: { id: txId, deleted_at: now, warning } });
+  const { results: mirrored = [] } = await env.DB.prepare(
+    'SELECT * FROM transactions WHERE family_tx_id = ? AND family_id = ?'
+  ).bind(txId, familyId).all();
+  await env.DB.prepare('DELETE FROM family_transactions WHERE id = ? AND family_id = ?').bind(txId, familyId).run();
+  for (const row of mirrored || []) {
+    if (row?.user_id) await deleteRowPermanently(env, 'transactions', row, row.user_id, now);
+  }
+  if (tx.receipt_key) await deleteReceiptObject(env, tx.receipt_key);
+  return json({ data: { id: txId, deleted_at: now, deleted: true, warning } });
 }
 
 async function handleFamilyReassignWallet(request, env, auth, familyId, txId) {
@@ -2734,6 +2737,9 @@ async function handleSyncPost(request, env, userId) {
             await checkRules(env, table, saved, previous, userId, {
               explicitGoalLedger: explicitGoalLedger.has(saved.id),
             });
+            if (table === 'transactions' && previous?.receipt_key && saved?.receipt_key !== previous.receipt_key) {
+              await deleteReceiptObject(env, previous.receipt_key);
+            }
             applied.push({ table, op: 'upsert', id: saved.id });
           } catch (error) {
             if (error.code === 'external_ref_taken') {

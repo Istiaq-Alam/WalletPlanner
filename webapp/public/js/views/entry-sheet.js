@@ -6,7 +6,7 @@
  */
 
 import {
-  getAll, putRow, softDeleteRow, saveLocalFile, getLocalFile, getSettings,
+  getAll, putRow, softDeleteRow, saveLocalFile, deleteLocalFile, getLocalFile, getSettings,
   getFamilyState, getActiveUserId,
 } from '../db-offline.js';
 import { syncMrtCard, categoryIconKey } from '../mrt.js';
@@ -101,6 +101,14 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
     let receiptKey = transaction?.receipt_key || '';
     let objectUrl = null;
     let pendingBlob = null;
+    const removeOldReceipt = async () => {
+      const oldKey = transaction?.receipt_key || '';
+      if (!oldKey || oldKey === receiptKey) return;
+      try {
+        if (oldKey.startsWith('loc_')) await deleteLocalFile(oldKey);
+        else await deleteReceipt(oldKey);
+      } catch { /* ignore */ }
+    };
     const isEditing = Boolean(transaction || transfer);
     const editingFamily = Boolean(transaction?.family_id && transaction?.family_tx_id);
     const editingFamilyTransfer = editingFamily
@@ -989,6 +997,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
                 updates.category_name_snapshot = categories.find((row) => row.id === selectedCategory)?.name || null;
               }
               await queueFamilyUpdateForMirror({ transaction, updates });
+              await removeOldReceipt();
               window.dispatchEvent(new Event('wp:changed'));
               close();
               toast(t('family.entryUpdated'));
@@ -1017,6 +1026,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
             };
             await putRow('transactions', row);
             await syncMrtCard(transaction || null, row);
+            await removeOldReceipt();
             window.dispatchEvent(new Event('wp:changed'));
             close();
             toast(transaction ? t('entry.updated') : t('entry.added'));

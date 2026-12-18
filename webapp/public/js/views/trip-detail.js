@@ -11,12 +11,12 @@ import {
 import { t, localizeDigits } from '../i18n.js';
 import {
   getTripState, putTripLocalRow, removeTripLocalRow, cacheTripMessage, removeTripMessageLocal,
-  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, saveLocalFile, getLocalFile,
+  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, saveLocalFile, deleteLocalFile, getLocalFile,
   getActiveUserId, getActiveAccount,
 } from '../db-offline.js';
 import {
   request, isOnline, refreshTripDetail, refreshTripMessages, refreshTrips, syncNow,
-  uploadReceipt, flushTripChatOutbox, receiptObjectUrl as fetchReceiptObjectUrl,
+  uploadReceipt, deleteReceipt, flushTripChatOutbox, receiptObjectUrl as fetchReceiptObjectUrl,
 } from '../api.js';
 import {
   tripSummary, tripMembers, tripTransactions, sortTripMessages, canManageTrip, TRIP_CATEGORY_DEFAULTS,
@@ -818,6 +818,7 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
   const editing = Boolean(tx);
   const initialType = tx?.type || type;
   const defaultKey = tx?.category_key || (initialType === 'income' ? 'misc' : 'food');
+  const originalReceiptKey = tx?.receipt_key || null;
   let receiptKey = tx?.receipt_key || presetReceiptKey || null;
   const decimals = currencyName ? 2 : 2;
 
@@ -1031,6 +1032,12 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
           });
         } else {
           await queueTripTx({ trip_id: trip.id, type: 'tx_create', data });
+        }
+        if (originalReceiptKey && originalReceiptKey !== (receiptKey || null)) {
+          try {
+            if (originalReceiptKey.startsWith('loc_')) await deleteLocalFile(originalReceiptKey);
+            else if (isOnline()) await deleteReceipt(originalReceiptKey);
+          } catch { /* server also removes the old photo on update */ }
         }
         close();
         toast(editing ? t('trip.entryUpdated') : t('trip.entrySaved'));

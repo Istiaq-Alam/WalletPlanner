@@ -33,6 +33,12 @@ async function readJson(request) {
   }
 }
 
+async function deleteTripReceipt(env, key) {
+  const bucket = env && (env.BUCKET || env.FILES);
+  if (!bucket || !key || String(key).startsWith('loc_')) return;
+  try { await bucket.delete(key); } catch { /* ignore missing file */ }
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -907,6 +913,9 @@ async function handleTxPatch(request, env, auth, tripId, txId) {
     v.category_label, v.payment_mode, v.member_id, v.member_name_snapshot, v.note,
     v.receipt_key, v.tx_at, nowMs(), txId, tripId,
   ).run();
+  if (existing.receipt_key && existing.receipt_key !== v.receipt_key) {
+    await deleteTripReceipt(env, existing.receipt_key);
+  }
   const row = await env.DB.prepare('SELECT * FROM trip_transactions WHERE id = ?').bind(txId).first();
   await tripBroadcast(env, tripId, { type: 'tx_changed', reason: 'tx_updated' });
   return json({ data: { transaction: sanitizeTx(row) } });
@@ -922,9 +931,10 @@ async function handleTxDelete(env, auth, tripId, txId) {
     return fail(403, 'Only the creator or the trip head can delete this entry', 'forbidden');
   }
   const now = nowMs();
-  await env.DB.prepare('UPDATE trip_transactions SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(now, now, txId).run();
+  await env.DB.prepare('DELETE FROM trip_transactions WHERE id = ? AND trip_id = ?').bind(txId, tripId).run();
+  if (existing.receipt_key) await deleteTripReceipt(env, existing.receipt_key);
   await tripBroadcast(env, tripId, { type: 'tx_changed', reason: 'tx_deleted' });
-  return json({ data: { id: txId, deleted_at: now } });
+  return json({ data: { id: txId, deleted_at: now, deleted: true } });
 }
 
 async function handleMessagesGet(request, env, auth, tripId, url) {
