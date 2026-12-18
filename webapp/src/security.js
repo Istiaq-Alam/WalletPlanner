@@ -30,6 +30,8 @@ export function cspWithNonce(nonce) {
 
 /** Copy the security headers onto an answer, unless it already has them. */
 export function hardenResponse(response, url, { nonce } = {}) {
+  // WebSocket upgrades carry a special response; wrapping it loses the socket.
+  if (response.status === 101) return response;
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(name)) headers.set(name, value);

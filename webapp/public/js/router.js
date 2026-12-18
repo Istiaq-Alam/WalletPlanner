@@ -14,8 +14,21 @@ const ROUTES = {
   '/budgets': { view: () => import('./views/budgets.js'), title: 'titles.budgets' },
   '/analytics': { view: () => import('./views/analytics.js'), title: 'titles.insights' },
   '/family': { view: () => import('./views/family.js'), title: 'titles.family' },
+  '/trips': { view: () => import('./views/trips.js'), title: 'titles.trips' },
   '/settings': { view: () => import('./views/settings.js'), title: 'titles.settings' },
 };
+
+/** Match static routes plus the dynamic trip detail and join-link routes. */
+function matchRoute(path) {
+  if (ROUTES[path]) return ROUTES[path];
+  if (/^\/trip\/[^/]+$/.test(path)) {
+    return { view: () => import('./views/trip-detail.js'), title: 'titles.trip' };
+  }
+  if (/^\/trip\/join\/[^/]+$/.test(path)) {
+    return { view: () => import('./views/trips.js'), title: 'titles.trip' };
+  }
+  return null;
+}
 
 let current = null;
 let renderToken = 0;
@@ -97,7 +110,7 @@ export function startRouter() {
     // Only the six app routes belong to this router. Everything else (/info,
     // /help, the admin console) is a real document: let the browser load it.
     const path = url.pathname.replace(/\/+$/, '') || '/';
-    if (!ROUTES[path]) return;
+    if (!matchRoute(path)) return;
     event.preventDefault();
     navigate(url.pathname + url.search);
   });
@@ -112,7 +125,7 @@ export function startRouter() {
 
 export async function refresh() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  const route = ROUTES[path];
+  const route = matchRoute(path);
   if (!route) return;
   if (!signedIn()) {
     if (path === '/auth') return;
@@ -160,7 +173,7 @@ async function paintRoute(path) {
     return;
   }
 
-  const route = ROUTES[path];
+  const route = matchRoute(path);
   if (!route) {
     document.title = t('titles.notFound');
     const { render } = await import('./views/not-found.js');

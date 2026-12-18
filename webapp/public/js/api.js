@@ -33,6 +33,16 @@ import {
   applyFamilySyncBatch,
   applyFamilyMeta,
   pruneFamilyCache,
+  getTripTxQueue,
+  removeTripTxQueueItems,
+  updateTripTxQueueItem,
+  getTripChatOutbox,
+  removeTripChatOutboxItems,
+  updateTripChatOutboxItem,
+  applyTripSnapshot,
+  purgeTripLocal,
+  cacheTripMessage,
+  removeTripMessageLocal,
 } from './db-offline.js';
 
 const TABLE_ORDER = ['categories', 'wallets', 'transactions', 'transfers', 'budgets', 'budget_details', 'goals', 'goal_details', 'recurring_transactions', 'settings'];
@@ -212,6 +222,190 @@ async function drainFamilyQueue(stillActive) {
   return { drained: done.length, needFullPull };
 }
 
+/* ---------------- WalletTrip sync queues and snapshots ---------------- */
+
+async function uploadTripFile(blob, tripId, kind) {
+  const query = new URLSearchParams({ trip_id: tripId, trip_kind: kind === 'chat' ? 'chat' : 'receipts' });
+  const result = await request(`/api/files/upload?${query.toString()}`, {
+    method: 'POST', blob, timeout: 25_000,
+  });
+  return result?.data?.key || null;
+}
+
+async function dispatchTripTxAction(item) {
+  const tripId = encodeURIComponent(item.trip_id || '');
+  const data = item.data || {};
+  if (item.type === 'tx_create') {
+    return request(`/api/trips/${tripId}/transactions`, { method: 'POST', body: data, timeout: 25_000 });
+  }
+  if (item.type === 'tx_update') {
+    return request(`/api/trips/${tripId}/transactions/${encodeURIComponent(item.tx_id)}`, {
+      method: 'PATCH', body: data, timeout: 25_000,
+    });
+  }
+  if (item.type === 'tx_delete') {
+    return request(`/api/trips/${tripId}/transactions/${encodeURIComponent(item.tx_id)}`, {
+      method: 'DELETE', timeout: 25_000,
+    });
+  }
+  throw Object.assign(new Error('Unknown trip action'), { status: 422 });
+}
+
+async function drainTripTxQueue() {
+  const items = await getTripTxQueue();
+  if (!items.length) return { drained: 0 };
+  const done = [];
+  for (let item of items) {
+    try {
+      if ((item.type === 'tx_create' || item.type === 'tx_update')
+        && String(item.data?.receipt_key || '').startsWith('loc_')) {
+        const local = await getLocalFile(item.data.receipt_key);
+        let key = null;
+        if (local) {
+          key = await uploadTripFile(local.blob, item.trip_id, 'receipts');
+          if (key) await deleteLocalFile(local.id);
+        }
+        const nextData = { ...(item.data || {}), receipt_key: key };
+        await updateTripTxQueueItem(item.seq, { data: nextData });
+        item = { ...item, data: nextData };
+      }
+      await dispatchTripTxAction(item);
+      done.push(item.seq);
+    } catch (error) {
+      const status = Number(error?.status || 0);
+      if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
+        // Drop business errors; the next snapshot rolls back the optimistic row.
+        done.push(item.seq);
+        console.warn('Trip action rejected:', error.message);
+      } else {
+        await removeTripTxQueueItems(done);
+        throw error;
+      }
+    }
+  }
+  await removeTripTxQueueItems(done);
+  return { drained: done.length };
+}
+
+async function postTripMessage(item) {
+  const tripId = encodeURIComponent(item.trip_id || '');
+  const message = { ...(item.message || {}) };
+  if (String(message.receipt_key || '').startsWith('loc_')) {
+    const local = await getLocalFile(message.receipt_key);
+    let key = null;
+    if (local) {
+      key = await uploadTripFile(local.blob, item.trip_id, 'chat');
+      if (key) await deleteLocalFile(local.id);
+    }
+    message.receipt_key = key;
+  }
+  return request(`/api/trips/${tripId}/messages`, {
+    method: 'POST', timeout: 25_000,
+    body: {
+      id: message.id,
+      body: message.body || '',
+      reply_to_id: message.reply_to_id || null,
+      receipt_key: message.receipt_key || null,
+      client_ts: message.client_ts,
+    },
+  });
+}
+
+async function drainTripChatQueue({ tripId = null } = {}) {
+  const items = await getTripChatOutbox();
+  const scoped = items.filter((item) => !tripId || item.trip_id === tripId);
+  if (!scoped.length) return { drained: 0 };
+  const done = [];
+  let needRefresh = false;
+  for (const item of scoped) {
+    try {
+      const response = await postTripMessage(item);
+      const saved = response?.data?.message;
+      if (saved?.id) {
+        await cacheTripMessage({ ...(item.message || {}), ...saved, status: 'sent' });
+      }
+      done.push(item.seq);
+      needRefresh = true;
+    } catch (error) {
+      const status = Number(error?.status || 0);
+      if (status === 410 || status === 403 || status === 404) {
+        // Chat expired or membership changed: remove the queued message.
+        const id = item.message?.id;
+        if (id) await removeTripMessageLocal(id);
+        done.push(item.seq);
+        needRefresh = true;
+      } else {
+        await removeTripChatOutboxItems(done);
+        throw error;
+      }
+    }
+  }
+  await removeTripChatOutboxItems(done);
+  return { drained: done.length, needRefresh };
+}
+
+/** Flush queued offline chat messages now (called when the socket opens). */
+export async function flushTripChatOutbox(tripId = null) {
+  if (!isOnline() || !authToken()) return { drained: 0 };
+  try {
+    return await drainTripChatQueue({ tripId });
+  } catch (error) {
+    console.warn('Trip chat flush failed:', error.message);
+    return { drained: 0 };
+  }
+}
+
+/** Pull the full WalletTrip snapshot into IndexedDB. */
+export async function refreshTrips() {
+  if (!isOnline() || !authToken()) return null;
+  try {
+    const response = await request('/api/trips', { timeout: 25_000 });
+    const payload = response?.data || null;
+    if (!payload) return null;
+    await applyTripSnapshot(payload);
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/** Pull one trip (members, transactions, budgets, invites) and cache it. */
+export async function refreshTripDetail(tripId) {
+  if (!isOnline() || !authToken() || !tripId) return null;
+  try {
+    const response = await request(`/api/trips/${encodeURIComponent(tripId)}`, { timeout: 25_000 });
+    const payload = response?.data || null;
+    if (!payload) return null;
+    await applyTripSnapshot(payload);
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch chat history for a trip (REST fallback + offline cache). */
+export async function refreshTripMessages(tripId, { afterTs = 0 } = {}) {
+  if (!isOnline() || !authToken() || !tripId) return null;
+  try {
+    const query = new URLSearchParams({ limit: '200' });
+    if (afterTs) query.set('after_ts', String(afterTs));
+    const response = await request(`/api/trips/${encodeURIComponent(tripId)}/messages?${query.toString()}`);
+    return response?.data || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function markTripNotificationsRead(id = null) {
+  if (!isOnline() || !authToken()) return false;
+  try {
+    await request('/api/notifications/read', { method: 'POST', body: id ? { id } : {} });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function refreshEntitlements() {
   if (!isOnline() || !authToken()) return getMeta('entitlements', null);
   try {
@@ -288,6 +482,14 @@ export function syncNow({ force = false } = {}) {
         rescueCategoryEdit = true;
       }
       const familyDrain = await drainFamilyQueue(stillActive);
+      let tripDrain = { drained: 0 };
+      try {
+        tripDrain = await drainTripTxQueue();
+        const chatDrain = await drainTripChatQueue();
+        tripDrain.drained += chatDrain.drained;
+      } catch (error) {
+        console.warn('Trip queue will retry later:', error.message);
+      }
       const outbox = await getOutbox();
       if (outbox.length) {
         const ordered = outbox.slice().sort((a, b) => {
@@ -387,6 +589,7 @@ export function syncNow({ force = false } = {}) {
       await refreshEntitlements();
       await refreshPremiumCache();
       await refreshFamilyDetails();
+      await refreshTrips();
 
       if (!offered) {
         try {
@@ -400,7 +603,7 @@ export function syncNow({ force = false } = {}) {
       emitSync({ state: remaining ? 'pending' : 'synced', pending: remaining });
       // Tell the open screen to redraw from the rows just merged.
       if (getActiveUserId() === syncUserId) window.dispatchEvent(new CustomEvent('wp:synced'));
-      return { ok: true, pending: remaining, pulled: seen.size, pushed: outbox.length + familyDrain.drained };
+      return { ok: true, pending: remaining, pulled: seen.size, pushed: outbox.length + familyDrain.drained + tripDrain.drained };
     } catch (error) {
       const remaining = await outboxCount();
       emitSync({ state: 'error', pending: remaining, message: error.message });
@@ -449,8 +652,15 @@ async function pushLocalSnapshot(userId, seen) {
   return changes.length;
 }
 
-export async function uploadReceipt(blob) {
-  const result = await request('/api/files/upload', { method: 'POST', blob });
+export async function uploadReceipt(blob, { familyId = '', tripId = '', tripKind = '' } = {}) {
+  const query = new URLSearchParams();
+  if (familyId) query.set('family_id', familyId);
+  if (tripId) {
+    query.set('trip_id', tripId);
+    query.set('trip_kind', tripKind === 'chat' ? 'chat' : 'receipts');
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  const result = await request(`/api/files/upload${suffix}`, { method: 'POST', blob, timeout: 25_000 });
   return result?.data?.key || null;
 }
 

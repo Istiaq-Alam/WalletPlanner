@@ -3,7 +3,7 @@
  * background sync loop, and keep the topbar honest about offline state.
  */
 
-import { seedDefaults, getSettings, outboxCount, getMeta, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
+import { seedDefaults, getSettings, outboxCount, getMeta, setMeta, getTripState, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
 import { processAutomations } from './automation.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
@@ -207,6 +207,23 @@ async function boot() {
   // redraw what is on screen.
   window.addEventListener('wp:synced', async () => {
     await runAutomations();
+    try {
+      const tripState = await getTripState();
+      const unreadChat = (tripState.notifications || [])
+        .filter((row) => row.kind === 'chat_message' && !row.read_at)
+        .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+      const lastSeen = Number(await getMeta('trip_notif_seen_at', 0)) || 0;
+      if (!lastSeen) {
+        await setMeta('trip_notif_seen_at', Number(unreadChat[0]?.created_at || 0));
+      } else if (unreadChat.length && Number(unreadChat[0].created_at || 0) > lastSeen) {
+        const latest = unreadChat[0];
+        const actor = String(latest.body || '').split(':')[0].trim() || t('trip.title');
+        toast(t('trip.newChatToast', { name: actor }));
+        await setMeta('trip_notif_seen_at', Number(latest.created_at || 0));
+      }
+    } catch (error) {
+      console.warn('Trip notification check failed:', error.message);
+    }
     refresh();
   });
   window.addEventListener('wp:sync', paintSyncState);

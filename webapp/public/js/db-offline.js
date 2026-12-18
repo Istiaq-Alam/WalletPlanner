@@ -25,9 +25,15 @@ export const TABLES = [
 ];
 
 export const FAMILY_TABLES = ['families', 'family_members', 'family_transactions'];
+export const TRIP_TABLES = [
+  'trips', 'trip_category_budgets', 'trip_members', 'trip_transactions', 'trip_messages', 'trip_notifications',
+];
 const DB_PREFIX = 'wallet_planner_u_';
-const DB_VERSION = 5;
-const STORES = [...TABLES, ...FAMILY_TABLES, 'family_queue', 'outbox', 'meta', 'files'];
+const DB_VERSION = 6;
+const STORES = [
+  ...TABLES, ...FAMILY_TABLES, ...TRIP_TABLES,
+  'family_queue', 'trip_tx_queue', 'trip_chat_outbox', 'outbox', 'meta', 'files',
+];
 const ACTIVE_KEY = 'wp_active_user_id';
 const ACCOUNTS_KEY = 'wp_accounts';
 
@@ -128,7 +134,8 @@ function openDb() {
       const db = request.result;
       for (const store of STORES) {
         if (!db.objectStoreNames.contains(store)) {
-          const auto = store === 'outbox' || store === 'family_queue';
+          const auto = store === 'outbox' || store === 'family_queue'
+            || store === 'trip_tx_queue' || store === 'trip_chat_outbox';
           const keyPath = auto ? 'seq' : store === 'meta' ? 'key' : 'id';
           db.createObjectStore(store, { keyPath, autoIncrement: auto });
         }
@@ -142,6 +149,16 @@ function openDb() {
       const familyTxStore = transaction.objectStore('family_transactions');
       if (!familyTxStore.indexNames.contains('by_family_time')) familyTxStore.createIndex('by_family_time', ['family_id', 'transaction_at']);
       if (!familyTxStore.indexNames.contains('by_family')) familyTxStore.createIndex('by_family', 'family_id');
+      const tripMsgStore = transaction.objectStore('trip_messages');
+      if (!tripMsgStore.indexNames.contains('by_trip_time')) tripMsgStore.createIndex('by_trip_time', ['trip_id', 'client_ts']);
+      if (!tripMsgStore.indexNames.contains('by_trip')) tripMsgStore.createIndex('by_trip', 'trip_id');
+      for (const [name, field] of [
+        ['trip_members', 'trip_id'], ['trip_transactions', 'trip_id'],
+        ['trip_category_budgets', 'trip_id'], ['trip_notifications', 'trip_id'],
+      ]) {
+        const store = transaction.objectStore(name);
+        if (!store.indexNames.contains('by_trip')) store.createIndex('by_trip', field);
+      }
       // Drop old local soft-deleted tombstones so backups and the new snapshot
       // push cannot upload dead rows again.
       if (request.oldVersion > 0 && request.oldVersion < 4) {
@@ -308,7 +325,13 @@ export async function outboxCount() {
   if (db.objectStoreNames.contains('family_queue')) {
     family = await req(db.transaction('family_queue', 'readonly').objectStore('family_queue').count());
   }
-  return normal + family;
+  let trips = 0;
+  for (const name of ['trip_tx_queue', 'trip_chat_outbox']) {
+    if (db.objectStoreNames.contains(name)) {
+      trips += await req(db.transaction(name, 'readonly').objectStore(name).count());
+    }
+  }
+  return normal + family + trips;
 }
 
 export async function getMeta(key, fallback = null) {
@@ -504,6 +527,237 @@ export async function removeFamilyLocal(familyId) {
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
   });
+}
+
+/* ---------------- WalletTrip offline cache and queues ---------------- */
+
+async function queueAdd(storeName, entry) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, 'readwrite');
+    const request = transaction.objectStore(storeName).add({ ...entry, created_at: Date.now() });
+    let seq = null;
+    request.onsuccess = () => { seq = request.result; };
+    transaction.oncomplete = () => resolve(seq);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function queueList(storeName) {
+  const items = await getAll(storeName);
+  return items.sort((a, b) => a.seq - b.seq);
+}
+
+async function queuePatch(storeName, seq, patch) {
+  const db = await openDb();
+  const existing = await req(db.transaction(storeName, 'readonly').objectStore(storeName).get(seq));
+  if (!existing) return null;
+  const next = { ...existing, ...patch };
+  await tx(storeName, 'readwrite', (store) => store.put(next));
+  return next;
+}
+
+async function queueRemove(storeName, seqs) {
+  if (!seqs.length) return;
+  await tx(storeName, 'readwrite', (store) => {
+    for (const seq of seqs) store.delete(seq);
+  });
+}
+
+export function getTripTxQueue() { return queueList('trip_tx_queue'); }
+export function queueTripTx(entry) { return queueAdd('trip_tx_queue', entry); }
+export function updateTripTxQueueItem(seq, patch) { return queuePatch('trip_tx_queue', seq, patch); }
+export function removeTripTxQueueItems(seqs) { return queueRemove('trip_tx_queue', seqs); }
+export function getTripChatOutbox() { return queueList('trip_chat_outbox'); }
+export function queueTripChat(entry) { return queueAdd('trip_chat_outbox', entry); }
+export function updateTripChatOutboxItem(seq, patch) { return queuePatch('trip_chat_outbox', seq, patch); }
+export function removeTripChatOutboxItems(seqs) { return queueRemove('trip_chat_outbox', seqs); }
+
+export async function getTripState() {
+  const [trips, budgets, members, transactions, messages, notifications, txQueue, chatQueue, entitlements, quota] = await Promise.all([
+    getAll('trips'), getAll('trip_category_budgets'), getAll('trip_members'),
+    getAll('trip_transactions'), getAll('trip_messages'), getAll('trip_notifications'),
+    getTripTxQueue(), getTripChatOutbox(), getMeta('entitlements', null), getMeta('trip_quota_cache', null),
+  ]);
+  const live = (rows) => (rows || []).filter((row) => !row.deleted_at);
+  return {
+    trips: live(trips),
+    categoryBudgets: live(budgets),
+    members: live(members),
+    transactions: live(transactions),
+    messages: messages || [],
+    notifications: notifications || [],
+    txQueue,
+    chatQueue,
+    entitlements,
+    quota,
+  };
+}
+
+export async function putTripLocalRow(storeName, row) {
+  if (!row) return;
+  await tx(storeName, 'readwrite', (store) => store.put(row));
+}
+
+export async function removeTripLocalRow(storeName, id) {
+  if (!id) return;
+  await tx(storeName, 'readwrite', (store) => store.delete(id));
+}
+
+export async function cacheTripMessage(message) {
+  if (!message?.id) return;
+  await tx('trip_messages', 'readwrite', (store) => store.put(message));
+}
+
+export async function removeTripMessageLocal(id) {
+  if (!id) return;
+  await tx('trip_messages', 'readwrite', (store) => store.delete(id));
+}
+
+export async function cacheTripNotification(notification) {
+  if (!notification?.id) return;
+  await tx('trip_notifications', 'readwrite', (store) => store.put(notification));
+}
+
+/** Save a full /api/trips or /api/trips/:id snapshot, keeping pending local rows. */
+export async function applyTripSnapshot(payload) {
+  if (!payload || typeof payload !== 'object') return 0;
+  const db = await openDb();
+  const txQueue = await getTripTxQueue();
+  const chatQueue = await getTripChatOutbox();
+  const pendingTxIds = new Set(txQueue.map((item) => item.data?.id).filter(Boolean));
+  const pendingMsgIds = new Set(chatQueue.map((item) => item.message?.id).filter(Boolean));
+
+  const replaceScoped = (storeName, rows, scopeKey = null, scopeIds = null) => new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, 'readwrite');
+    const store = transaction.objectStore(storeName);
+    const incoming = new Map((rows || []).filter((row) => row?.id).map((row) => [row.id, row]));
+    const allReq = store.getAll();
+    allReq.onsuccess = () => {
+      for (const local of allReq.result || []) {
+        const inScope = scopeKey && scopeIds ? scopeIds.has(local[scopeKey]) : true;
+        if (!inScope) continue;
+        if (storeName === 'trip_transactions' && pendingTxIds.has(local.id)) continue;
+        if (storeName === 'trip_messages' && pendingMsgIds.has(local.id)) continue;
+        if (!incoming.has(local.id) || incoming.get(local.id).deleted_at) store.delete(local.id);
+      }
+      for (const row of incoming.values()) {
+        if (!row || row.deleted_at) continue;
+        if (storeName === 'trip_transactions' && pendingTxIds.has(row.id)) continue;
+        if (storeName === 'trip_messages' && pendingMsgIds.has(row.id)) continue;
+        store.put(row);
+      }
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+
+  // Whole-list snapshots (from GET /api/trips) also prune trips removed remotely.
+  if (Array.isArray(payload.trips)) {
+    const ids = new Set(payload.trips.map((trip) => trip.id));
+    const singleTrip = payload.trip ? payload.trip.id : null;
+    if (singleTrip) { ids.add(singleTrip); payload.trips = [...payload.trips, payload.trip]; }
+    await deleteStaleTripRows(db, ids, pendingTxIds, pendingMsgIds);
+  }
+  const scopeIds = Array.isArray(payload.trips)
+    ? new Set([...payload.trips.map((trip) => trip.id), ...(payload.trip ? [payload.trip.id] : [])])
+    : (payload.trip ? new Set([payload.trip.id]) : null);
+
+  const tripRows = payload.trip
+    ? [...(payload.trips || []).filter((t) => t.id !== payload.trip.id), payload.trip]
+    : payload.trips;
+  await replaceScoped('trips', tripRows, 'id', scopeIds);
+  await replaceScoped('trip_members', payload.members, 'trip_id', scopeIds);
+  await replaceScoped('trip_category_budgets', payload.category_budgets, 'trip_id', scopeIds);
+  await replaceScoped('trip_transactions', payload.transactions, 'trip_id', scopeIds);
+  if (Array.isArray(payload.messages)) await replaceScoped('trip_messages', payload.messages, 'trip_id', scopeIds);
+  if (Array.isArray(payload.notifications)) {
+    await replaceScoped('trip_notifications', payload.notifications, null, null);
+  }
+  if (payload.quota) await setMeta('trip_quota_cache', payload.quota);
+  if (payload.entitlements) await setMeta('entitlements', payload.entitlements);
+
+  // Deletion tombstones purge any cached trip copy immediately.
+  for (const tombstone of payload.deleted_trips || []) {
+    if (tombstone?.trip_id) await purgeTripLocal(tombstone.trip_id);
+  }
+  return 1;
+}
+
+async function deleteStaleTripRows(db, keepIds, pendingTxIds, pendingMsgIds) {
+  const stores = [
+    ['trips', false], ['trip_members', false], ['trip_category_budgets', false],
+    ['trip_transactions', true], ['trip_messages', true], ['trip_notifications', false],
+  ];
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(stores.map(([name]) => name), 'readwrite');
+    for (const [name, protectPending] of stores) {
+      const store = transaction.objectStore(name);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        for (const row of req.result || []) {
+          if (name === 'trips') {
+            if (!keepIds.has(row.id)) {
+              const tripId = row.id;
+              for (const [otherName] of stores.slice(1)) {
+                const other = transaction.objectStore(otherName);
+                const otherReq = other.getAll();
+                otherReq.onsuccess = () => {
+                  for (const child of otherReq.result || []) {
+                    if (child.trip_id === tripId) other.delete(child.id);
+                  }
+                };
+              }
+              store.delete(row.id);
+            }
+            continue;
+          }
+          if (!row.trip_id || keepIds.has(row.trip_id)) continue;
+          if (protectPending && name === 'trip_transactions' && pendingTxIds.has(row.id)) continue;
+          if (protectPending && name === 'trip_messages' && pendingMsgIds.has(row.id)) continue;
+          store.delete(row.id);
+        }
+      };
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+/** Delete every local row and queued item that belongs to one trip. */
+export async function purgeTripLocal(tripId) {
+  if (!tripId) return;
+  const db = await openDb();
+  const localKeys = new Set();
+  await new Promise((resolve, reject) => {
+    const names = ['trips', 'trip_members', 'trip_category_budgets', 'trip_transactions', 'trip_messages', 'trip_notifications', 'trip_tx_queue', 'trip_chat_outbox'];
+    const transaction = db.transaction(names, 'readwrite');
+    const tripStore = transaction.objectStore('trips');
+    tripStore.delete(tripId);
+    for (const name of names.slice(1)) {
+      const store = transaction.objectStore(name);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        for (const row of req.result || []) {
+          const rowTrip = row.trip_id || row.message?.trip_id || row.data?.trip_id || (name === 'trip_notifications' ? row.trip_id : null);
+          if (name === 'trips' || rowTrip !== tripId) continue;
+          for (const key of [row.receipt_key, row.data?.receipt_key, row.message?.receipt_key, row.local_key]) {
+            if (key && String(key).startsWith('loc_')) localKeys.add(key);
+          }
+          store.delete(row.id ?? row.seq);
+        }
+      };
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+  for (const key of localKeys) {
+    try { await deleteLocalFile(key); } catch { /* ignore */ }
+  }
 }
 
 /** Receipt blobs that still need an R2 upload. */

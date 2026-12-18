@@ -14,7 +14,7 @@ import {
 } from '../ui.js';
 import {
   getSettings, saveSettings, putRow, softDeleteRow, exportAll, importAll,
-  getAll, getActiveAccount, getFamilyState,
+  getAll, getActiveAccount, getFamilyState, getTripState, putTripLocalRow,
 } from '../db-offline.js';
 import {
   t, currentLanguage, languageMeta, setLanguage, SUPPORTED_LANGUAGES, localizeDigits,
@@ -22,7 +22,7 @@ import {
 } from '../i18n.js';
 import { APP_VERSION } from '../version.js';
 import { isNativeApp, runUpdateCheck } from '../updates.js';
-import { request, isOnline } from '../api.js';
+import { request, isOnline, markTripNotificationsRead } from '../api.js';
 import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { openPremiumSheet } from './family.js';
@@ -147,12 +147,22 @@ export function applyTheme() {
 export async function render(root) {
   const data = await loadAll();
   const famState = await getFamilyState();
+  const tripState = await getTripState();
   const entitlements = famState.entitlements;
+  const planKey = entitlements?.plan_code === 'family' ? 'plans.familyName'
+    : entitlements?.plan_code === 'trip' ? 'plans.tripName'
+      : entitlements?.plan_code === 'bundle' ? 'plans.bundleName' : '';
   const planText = !entitlements || entitlements.plan_code === 'free'
     ? t('plans.status.free')
     : entitlements.status === 'grace' ? t('plans.status.grace')
       : entitlements.status === 'expired' ? t('plans.status.expired')
-        : entitlements.plan_code === 'family' ? t('plans.familyName') : t('plans.plan2Name');
+        : (planKey ? t(planKey) : t('plans.plan2Name'));
+  const tripQuota = tripState.quota || {
+    used: Number(entitlements?.trips_used_this_month || 0),
+    max: Number(entitlements?.max_trips_per_month || 2),
+  };
+  const tripNotifications = (tripState.notifications || []).slice().sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+  const tripUnread = tripNotifications.filter((row) => !row.read_at).length;
   const paidActive = Boolean(entitlements && entitlements.plan_code !== 'free'
     && ['active', 'grace'].includes(entitlements.status));
   const planStatus = paidActive ? t('plans.status.paid') : t('plans.status.free');
@@ -224,6 +234,21 @@ export async function render(root) {
         </span>
         <span class="settings-premium-side">
           <span class="setting-value">${escapeHtml(planText)}</span>
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+        </span>
+      </a>
+
+      <a class="settings-premium-card" href="/trips">
+        <span class="settings-premium-icon">${icon('plane', 22)}</span>
+        <span class="setting-main">
+          <span class="settings-premium-title-row">
+            <span class="setting-title">${t('settings.walletTrip')}</span>
+            <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+          </span>
+          <span class="setting-sub">${t('settings.walletTripSub')}</span>
+        </span>
+        <span class="settings-premium-side">
+          <span class="setting-value">${escapeHtml(t('trip.quotaShort', { used: localizeDigits(String(tripQuota.used || 0)), max: localizeDigits(String(tripQuota.max || 2)) }))}</span>
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </span>
       </a>
@@ -410,6 +435,15 @@ export async function render(root) {
         </span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </button>
+      <button class="setting-row" type="button" data-trip-notifications>
+        <span class="setting-icon setting-icon-soft">${icon('plane', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.tripNotifications')}</span>
+          <span class="setting-sub">${escapeHtml(tripUnread ? t('settings.tripNotificationsUnread', { count: localizeDigits(String(tripUnread)) }) : t('settings.tripNotificationsSub'))}</span>
+        </span>
+        ${tripUnread ? `<span class="trip-unread-badge">${localizeDigits(String(tripUnread))}</span>` : ''}
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionAccount')}</p>
@@ -571,6 +605,9 @@ export async function render(root) {
   });
   root.querySelector('[data-notification-times]')?.addEventListener('click', () => {
     openNotificationTimesSheet(settings, root);
+  });
+  root.querySelector('[data-trip-notifications]')?.addEventListener('click', () => {
+    openTripNotificationsSheet({ root, notifications: tripNotifications });
   });
 
   /* Money */
@@ -2034,4 +2071,53 @@ async function clearData(root) {
   localStorage.removeItem('wp_onboarded');
   toast(t('settings.cleared'));
   setTimeout(() => window.location.assign('/?reset=1'), 600);
+}
+
+/** WalletTrip expiry and chat notifications list. */
+function openTripNotificationsSheet({ root, notifications }) {
+  const kindLabel = (kind) => t(`trip.notification.${kind || 'chat_message'}`);
+  openSheet({
+    title: t('settings.tripNotifications'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('settings.tripNotifications'))}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        ${notifications.length ? `<div class="trip-notification-list">
+          ${notifications.slice(0, 30).map((row) => `
+            <div class="trip-notification-row ${row.read_at ? '' : 'is-unread'}">
+              <span class="setting-icon setting-icon-soft">${icon(row.kind === 'chat_message' ? 'message' : 'bell', 18)}</span>
+              <div class="setting-main">
+                <span class="setting-title">${escapeHtml(row.title || kindLabel(row.kind))}</span>
+                <span class="setting-sub">${escapeHtml(row.body || '')}</span>
+                <span class="field-hint">${escapeHtml(fmtDate(row.created_at, 'long'))}</span>
+              </div>
+              ${row.trip_id ? `<button class="pill-action" type="button" data-open-trip="${escapeHtml(row.trip_id)}">${escapeHtml(t('trip.open'))}</button>` : ''}
+            </div>`).join('')}
+        </div>` : `<p class="field-hint">${escapeHtml(t('settings.tripNotificationsEmpty'))}</p>`}
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
+          ${notifications.some((row) => !row.read_at) ? `<button class="btn primary" type="button" data-mark-trip-read>${escapeHtml(t('settings.markAllRead'))}</button>` : ''}
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelectorAll('[data-open-trip]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const tripId = button.dataset.openTrip;
+          close();
+          import('../router.js').then(({ navigate }) => navigate(`/trip/${encodeURIComponent(tripId)}`));
+        });
+      });
+      sheet.querySelector('[data-mark-trip-read]')?.addEventListener('click', async () => {
+        const now = Date.now();
+        for (const row of notifications) {
+          if (!row.read_at) await putTripLocalRow('trip_notifications', { ...row, read_at: now });
+        }
+        await markTripNotificationsRead();
+        close();
+        render(root);
+      });
+    },
+  });
 }

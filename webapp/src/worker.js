@@ -47,6 +47,8 @@ import {
 import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
 import { hardenResponse } from './security.js';
 import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts, deleteFamilyReceipts } from './cleanup.js';
+import { handleTripsRequest, runTripCron, canAccessTripReceipt, tripEntitlements } from './trips.js';
+export { TripRoomDO } from './trip-room-do.js';
 import {
   mailStatus,
   consentUrl,
@@ -1278,6 +1280,10 @@ async function getUserEntitlements(env, userId, now = nowMs()) {
   };
 }
 
+async function userEntitlementsWithTrips(env, userId, now = nowMs()) {
+  return tripEntitlements({ getEntitlements: getUserEntitlements, env, userId, now });
+}
+
 async function familyWriteState(env, family) {
   if (!family || family.deleted_at) return { writable: false, entitlements: null };
   const entitlements = await getUserEntitlements(env, family.owner_user_id);
@@ -2252,7 +2258,7 @@ async function handlePlans(env, auth) {
     data: {
       plans: await publicPlans(env),
       payment: premiumPaymentConfig(env),
-      entitlements: await getUserEntitlements(env, auth.user.id),
+      entitlements: await userEntitlementsWithTrips(env, auth.user.id),
     },
   });
 }
@@ -2323,7 +2329,7 @@ async function handleFamilyRequest(request, env, path, auth) {
   const userId = auth.user.id;
 
   if (path === '/api/entitlements' && method === 'GET') {
-    return json({ data: await getUserEntitlements(env, userId) });
+    return json({ data: await userEntitlementsWithTrips(env, userId) });
   }
   if (path === '/api/plans' && method === 'GET') return handlePlans(env, auth);
   if (path === '/api/subscription/orders') return handleSubscriptionOrders(request, env, auth);
@@ -2756,6 +2762,11 @@ async function handleFiles(request, env, path, auth) {
     if (familyId && !(await canAccessFamilyReceipt(env, familyId, userId)) && !isAdmin) {
       return fail(403, 'You cannot upload a receipt for this family', 'forbidden');
     }
+    const tripId = uploadUrl.searchParams.get('trip_id') || '';
+    if (tripId && !(await canAccessTripReceipt(env, tripId, userId)) && !isAdmin) {
+      return fail(403, 'You cannot upload a file for this trip', 'forbidden');
+    }
+    const tripKind = uploadUrl.searchParams.get('trip_kind') === 'chat' ? 'chat' : 'receipts';
     const contentType = request.headers.get('content-type') || '';
     let bytes;
     let name = 'attachment';
@@ -2788,7 +2799,9 @@ async function handleFiles(request, env, path, auth) {
 
     const safeName = name.replace(/[^\w.\-]/g, '_').replace(/\.[^.]*$/, '').slice(0, 60) || 'attachment';
     const storedName = `${safeName}.${FILE_EXTENSION[sniffed]}`;
-    const prefix = familyId ? `receipts/family/${familyId}/` : `receipts/${userId}/`;
+    const prefix = tripId
+      ? `trips/${tripId}/${tripKind}/`
+      : familyId ? `receipts/family/${familyId}/` : `receipts/${userId}/`;
     const key = `${prefix}${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}-${storedName}`;
     await bucket.put(key, bytes, {
       httpMetadata: { contentType: sniffed },
@@ -2799,11 +2812,15 @@ async function handleFiles(request, env, path, auth) {
   if (path.startsWith('/api/files/') && request.method === 'GET') {
     const key = decodeURIComponent(path.slice('/api/files/'.length));
     if (!key) return fail(400, 'Missing file key', 'bad_request');
-    if (!key.startsWith('receipts/')) return fail(403, 'Only receipt files can be read', 'forbidden');
+    if (!key.startsWith('receipts/') && !key.startsWith('trips/')) return fail(403, 'Only receipt files can be read', 'forbidden');
     let allowed = key.startsWith(`receipts/${userId}/`) || isAdmin;
     if (!allowed) {
       const familyMatch = key.match(/^receipts\/family\/([^/]+)\//);
       if (familyMatch) allowed = await canAccessFamilyReceipt(env, familyMatch[1], userId);
+    }
+    if (!allowed) {
+      const tripMatch = key.match(/^trips\/([^/]+)\/(?:receipts|chat)\//);
+      if (tripMatch) allowed = await canAccessTripReceipt(env, tripMatch[1], userId);
     }
     if (!allowed) {
       return fail(403, 'You cannot open this file', 'forbidden');
@@ -2832,13 +2849,17 @@ async function handleFiles(request, env, path, auth) {
   if (path.startsWith('/api/files/') && request.method === 'DELETE') {
     const key = decodeURIComponent(path.slice('/api/files/'.length));
     if (!key) return fail(400, 'Missing file key', 'bad_request');
-    if (!key.startsWith('receipts/')) {
+    if (!key.startsWith('receipts/') && !key.startsWith('trips/')) {
       return fail(403, 'Only receipt files can be deleted', 'forbidden');
     }
     let allowed = key.startsWith(`receipts/${userId}/`) || isAdmin;
     if (!allowed) {
       const familyMatch = key.match(/^receipts\/family\/([^/]+)\//);
       if (familyMatch) allowed = await canAccessFamilyReceipt(env, familyMatch[1], userId);
+    }
+    if (!allowed) {
+      const tripMatch = key.match(/^trips\/([^/]+)\/(?:receipts|chat)\//);
+      if (tripMatch) allowed = await canAccessTripReceipt(env, tripMatch[1], userId);
     }
     if (!allowed) {
       return fail(403, 'You cannot delete this file', 'forbidden');
@@ -3536,6 +3557,12 @@ async function handle(request, env, ctx) {
     return json({ data: await monthlySummary(env, year, month, income, userId) });
   }
 
+  if (path === '/api/trips' || path.startsWith('/api/trips/')
+    || ((path === '/api/notifications' && method === 'GET')
+      || (path === '/api/notifications/read' && method === 'POST'))) {
+    return handleTripsRequest(request, env, path, auth, { getEntitlements: getUserEntitlements });
+  }
+
   if (path.startsWith('/api/notifications')) {
     const handled = await handleNotificationRoutes(request, env, path, auth);
     if (handled) return handled;
@@ -3615,6 +3642,13 @@ async function handle(request, env, ctx) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    try {
+      await runTripCron(env);
+    } catch (error) {
+      console.error('Trip cron failed:', error?.message || error);
+    }
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {

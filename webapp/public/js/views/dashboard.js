@@ -13,9 +13,10 @@ import {
   currencyInfo, walletCurrency,
 } from '../ui.js';
 import {
-  getAll, putRow, softDeleteRow, getSettings, getFamilyState, getActiveUserId,
+  getAll, putRow, softDeleteRow, getSettings, getFamilyState, getActiveUserId, getTripState,
 } from '../db-offline.js';
 import { activeFamilies, familySummary, isFamilyWritable } from '../family-store.js';
+import { tripSummary } from '../trip-store.js';
 import { processAutomations } from '../automation.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet, openTransactionDetail, openTransferDetail } from './entry-sheet.js';
@@ -191,6 +192,12 @@ export async function render(root, { keepMetro = false } = {}) {
     !activeFamily || (item.action || item)?.family_id === activeFamily.id
   )).length;
   const familyWritable = activeFamily ? isFamilyWritable(activeFamily, famState.entitlements) : false;
+  const tripState = await getTripState();
+  const activeTrip = (tripState.trips || [])
+    .filter((trip) => (tripState.members || []).some((member) => member.trip_id === trip.id && member.user_id === currentUserId))
+    .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0))[0] || null;
+  const tripSum = activeTrip ? tripSummary(activeTrip, tripState.members, tripState.categoryBudgets, tripState.transactions) : null;
+  const tripUnread = (tripState.notifications || []).filter((row) => !row.read_at).length;
   const { start, end } = monthBounds(month.year, month.month);
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
@@ -315,6 +322,31 @@ export async function render(root, { keepMetro = false } = {}) {
             <a class="btn sm" href="/family" data-route="/family">${t('family.open')}</a>
           </div>
         </section>` : ''}
+
+      ${activeTrip ? `
+        <section class="card family-strip trip-strip" aria-label="${escapeHtml(t('trip.title'))}">
+          <a class="family-strip-main pressable" href="/trip/${escapeHtml(activeTrip.id)}" data-route="/trip/${escapeHtml(activeTrip.id)}">
+            <span class="tile tile-teal">${icon('plane', 22)}</span>
+            <span class="strip-main">
+              <span class="strip-title">${escapeHtml(activeTrip.name)}${tripUnread ? ` <span class="family-badge">${icon('bell', 11)} ${localizeDigits(String(tripUnread))}</span>` : ''}</span>
+              <span class="strip-sub">${escapeHtml(t('trip.dashboardSub', {
+                remaining: fmtMoneyShort(tripSum?.netRemainingMinor || 0, activeTrip.currency),
+                members: localizeDigits(String(tripSum?.actualMembers || 0)),
+              }))}</span>
+            </span>
+          </a>
+          <div class="family-strip-actions">
+            <a class="btn sm" href="/trips" data-route="/trips">${escapeHtml(t('trip.allTrips'))}</a>
+          </div>
+        </section>` : `
+        <a class="budget-strip card pressable trip-strip-empty" href="/trips" data-route="/trips" aria-label="${escapeHtml(t('trip.title'))}">
+          <span class="tile tile-teal">${icon('plane', 22)}</span>
+          <span class="strip-main">
+            <span class="strip-title">${escapeHtml(t('trip.title'))}</span>
+            <span class="strip-sub">${escapeHtml(t('trip.dashboardPrompt'))}</span>
+          </span>
+          <span class="strip-end">${escapeHtml(t('trip.open'))} ${icon('chevronRight', 16)}</span>
+        </a>`}
 
       <div class="tour-goals" data-tour="goals-section">
         <div class="section-head">

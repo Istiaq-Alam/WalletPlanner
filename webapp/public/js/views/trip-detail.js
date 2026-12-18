@@ -1,0 +1,1202 @@
+/**
+ * WalletTrip detail: ledger, insights, live group chat and members/settings.
+ * Every write is cached locally first and flushed through the trip queues, so
+ * the screen keeps working offline. Chat merges by id and sorts by client_ts.
+ */
+
+import {
+  escapeHtml, icon, toast, openSheet, closeSheet, setBusy, fmtMoney, fmtDate,
+  parseAmountToMinor, currencyName, todayInputValue, inputValueToMs, receiptObjectUrl,
+} from '../ui.js';
+import { t, localizeDigits } from '../i18n.js';
+import {
+  getTripState, putTripLocalRow, removeTripLocalRow, cacheTripMessage, removeTripMessageLocal,
+  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, saveLocalFile, getLocalFile,
+  getActiveUserId,
+} from '../db-offline.js';
+import {
+  request, isOnline, refreshTripDetail, refreshTripMessages, refreshTrips, syncNow,
+  uploadReceipt, flushTripChatOutbox, receiptObjectUrl as fetchReceiptObjectUrl,
+} from '../api.js';
+import {
+  tripSummary, tripMembers, tripTransactions, sortTripMessages, canManageTrip, TRIP_CATEGORY_DEFAULTS,
+} from '../trip-store.js';
+import { connectTripChat, disconnectTripChat, sendTripFrame, tripSocketStatus } from '../trip-ws.js';
+import { exportTripPdf, exportTripExcel } from '../trip-report.js';
+import { navigate } from '../router.js';
+
+const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(16).slice(2)}`);
+
+let currentTripId = null;
+let activeTab = 'ledger';
+let ledgerType = 'expense';
+let chatDraft = '';
+let replyToId = null;
+let replyPreview = '';
+let presence = { online: new Set(), lastSeen: {} };
+let wsHandler = null;
+let wsStatusHandler = null;
+let onboardingShownFor = '';
+let paintFn = null;
+let repaintTimer = null;
+
+function tripIdFromPath() {
+  const match = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/);
+  if (!match || match[1] === 'join') return '';
+  return decodeURIComponent(match[1]);
+}
+
+function money(minor, currency) {
+  return fmtMoney(Number(minor) || 0, { currency });
+}
+
+function timeLabel(ms) {
+  if (!ms) return '';
+  try {
+    return new Date(Number(ms)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+function lastSeenLabel(ms) {
+  if (!ms) return t('trip.offline');
+  const diff = Date.now() - Number(ms);
+  if (diff < 60_000) return t('trip.justNow');
+  if (diff < 3_600_000) return t('trip.minutesAgo', { count: localizeDigits(String(Math.round(diff / 60_000))) });
+  if (diff < 86_400_000) return t('trip.hoursAgo', { count: localizeDigits(String(Math.round(diff / 3_600_000))) });
+  return `${t('trip.lastSeen')} ${fmtDate(ms, 'short')}`;
+}
+
+function scheduleRepaint() {
+  if (repaintTimer) return;
+  repaintTimer = setTimeout(() => {
+    repaintTimer = null;
+    paintFn?.();
+  }, 60);
+}
+
+async function hydratePhotos(root) {
+  for (const node of root.querySelectorAll('[data-photo-key]')) {
+    const key = node.dataset.photoKey;
+    if (!key) continue;
+    try {
+      let url = null;
+      if (key.startsWith('loc_')) {
+        const local = await getLocalFile(key);
+        if (local?.blob) url = URL.createObjectURL(local.blob);
+      } else {
+        url = await fetchReceiptObjectUrl(key);
+      }
+      if (url) {
+        node.innerHTML = `<img src="${url}" alt="${escapeHtml(t('trip.receiptPhoto'))}" loading="lazy" />`;
+      }
+    } catch { /* keep placeholder */ }
+  }
+}
+
+/* ---------------------------- data + paint shell --------------------------- */
+
+async function loadContext(tripId) {
+  const state = await getTripState();
+  const trip = (state.trips || []).find((row) => row.id === tripId) || null;
+  return {
+    trip,
+    members: state.members || [],
+    categoryBudgets: state.categoryBudgets || [],
+    transactions: state.transactions || [],
+    messages: (state.messages || []).filter((row) => row.trip_id === tripId),
+    notifications: (state.notifications || []).filter((row) => row.trip_id === tripId),
+    entitlements: state.entitlements || null,
+    userId: getActiveUserId(),
+  };
+}
+
+export async function render(root) {
+  const tripId = tripIdFromPath();
+  if (!tripId) { navigate('/trips'); return; }
+  if (tripId !== currentTripId) {
+    currentTripId = tripId;
+    activeTab = 'ledger';
+    ledgerType = 'expense';
+    chatDraft = '';
+    replyToId = null;
+    replyPreview = '';
+    presence = { online: new Set(), lastSeen: {} };
+    onboardingShownFor = '';
+  }
+  let ctx = await loadContext(tripId);
+  if (!ctx.trip && isOnline()) {
+    await refreshTrips();
+    ctx = await loadContext(tripId);
+    if (ctx.trip) await refreshTripDetail(tripId);
+  }
+  if (!ctx.trip) {
+    root.className = 'view view-trip-detail';
+    root.innerHTML = `<div class="empty"><div class="empty-icon">${icon('plane', 24)}</div>
+      <h3>${escapeHtml(t('trip.notFound'))}</h3><p>${escapeHtml(t('trip.notFoundBody'))}</p>
+      <button class="btn primary" type="button" data-trip-back>${escapeHtml(t('trip.backToTrips'))}</button></div>`;
+    root.querySelector('[data-trip-back]')?.addEventListener('click', () => navigate('/trips'));
+    return;
+  }
+
+  const paint = async () => {
+    ctx = await loadContext(tripId);
+    if (!ctx.trip) { if (window.location.pathname.startsWith('/trip/')) navigate('/trips'); return; }
+    paintFn = () => paint();
+    paintView(root, ctx);
+    hydratePhotos(root);
+  };
+  paintFn = () => paint();
+  await paint();
+
+  if (isOnline()) {
+    refreshTripDetail(tripId).then(async () => {
+      const msgData = await refreshTripMessages(tripId);
+      for (const message of msgData?.messages || []) await cacheTripMessage(message);
+      if (msgData?.chat_expired) { /* next repaint shows expired banner */ }
+      await paint();
+    }).catch(() => {});
+  }
+
+  // Live chat socket.
+  if (wsHandler) window.removeEventListener('wp:trip-event', wsHandler);
+  wsHandler = async (event) => {
+    const detail = event.detail || {};
+    if (detail.tripId !== currentTripId) return;
+    const frame = detail.frame || {};
+    if (frame.type === 'presence_snapshot') {
+      presence.online = new Set(frame.online || []);
+      presence.lastSeen = { ...(frame.last_seen || {}) };
+      scheduleRepaint();
+      return;
+    }
+    if (frame.type === 'presence_update') {
+      presence.online = new Set(frame.online || []);
+      if (frame.user_id && frame.last_seen_at) presence.lastSeen[frame.user_id] = frame.last_seen_at;
+      else if (frame.user_id && frame.offline) presence.lastSeen[frame.user_id] = frame.last_seen_at || Date.now();
+      scheduleRepaint();
+      return;
+    }
+    if (frame.type === 'chat_new' && frame.message) {
+      const myId = getActiveUserId();
+      await cacheTripMessage({ ...frame.message, status: 'sent' });
+      if (frame.message.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
+      if (frame.message.sender_user_id !== myId) {
+        const hasOpenChat = activeTab === 'chat';
+        if (!hasOpenChat) toast(t('trip.newChatToast', { name: frame.message.sender_name_snapshot || t('trip.memberFallback') }));
+      }
+      scheduleRepaint();
+      return;
+    }
+    if (frame.type === 'chat_ack' && frame.id) {
+      const local = ctx.messages.find((row) => row.id === frame.id);
+      await cacheTripMessage({ ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' });
+      scheduleRepaint();
+      return;
+    }
+    if (frame.type === 'chat_deleted' && frame.id) {
+      await removeTripMessageLocal(frame.id);
+      scheduleRepaint();
+      return;
+    }
+    if (frame.type === 'chat_expired') { await paint(); return; }
+    if (frame.type === 'trip_deleted') {
+      toast(t('trip.deletedByHead'));
+      navigate('/trips');
+      return;
+    }
+    if (frame.type === 'tx_changed') {
+      refreshTripDetail(currentTripId).then(() => scheduleRepaint()).catch(() => scheduleRepaint());
+    }
+  };
+  window.addEventListener('wp:trip-event', wsHandler);
+  if (wsStatusHandler) window.removeEventListener('wp:trip-ws-status', wsStatusHandler);
+  wsStatusHandler = (event) => {
+    if (event.detail?.tripId !== currentTripId) return;
+    const dot = root.querySelector('[data-chat-status]');
+    if (dot) dot.textContent = event.detail.status === 'open' ? t('trip.live') : t('trip.reconnecting');
+  };
+  window.addEventListener('wp:trip-ws-status', wsStatusHandler);
+  connectTripChat(tripId);
+
+  // First-open confirmation modal.
+  const myMember = ctx.members.find((row) => row.trip_id === tripId && row.user_id === ctx.userId);
+  if (myMember && !myMember.confirmed_at && onboardingShownFor !== tripId) {
+    onboardingShownFor = tripId;
+    openOnboardingSheet({ root, trip: ctx.trip, member: myMember, onDone: paint });
+  }
+
+}
+
+// Disconnect live chat when navigating away from a trip.
+if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
+  window.__wpTripRouteListener = true;
+  window.addEventListener('wp:route-rendered', (event) => {
+    const path = event.detail?.path || window.location.pathname;
+    if (!/^\/trip\/[^/]+$/.test(path) || path.startsWith('/trip/join')) {
+      currentTripId = null;
+      disconnectTripChat();
+      if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
+      if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
+    }
+  });
+}
+
+/* --------------------------------- paint ---------------------------------- */
+
+function paintView(root, ctx) {
+  const { trip, members, categoryBudgets, transactions, entitlements, userId } = ctx;
+  const myMember = members.find((row) => row.trip_id === trip.id && row.user_id === userId);
+  const manager = canManageTrip(myMember);
+  const expired = trip.status === 'chat_expired';
+  const validUntil = Number(trip.valid_until || 0);
+  const summary = tripSummary(trip, members, categoryBudgets, transactions);
+  const currency = trip.currency || 'BDT';
+  root.className = 'view view-trip-detail';
+  root.innerHTML = `
+    <div class="page-head trip-detail-head">
+      <button class="settings-back" type="button" data-trip-back aria-label="${escapeHtml(t('settings.backAria'))}">${icon('arrowLeft', 20)}</button>
+      <div class="page-head-main">
+        <h1 class="page-title">${escapeHtml(trip.name)}</h1>
+        <p class="page-sub">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</p>
+      </div>
+      ${expired ? `<span class="trip-status is-expired">${escapeHtml(t('trip.statusExpired'))}</span>` : (validUntil && validUntil < Date.now() + 3 * 86400000 ? `<span class="trip-status is-warn">${escapeHtml(t('trip.expiringSoon'))}</span>` : '')}
+    </div>
+
+    ${expired ? `<div class="card trip-expired-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.chatExpiredBanner'))}</span></div>` : ''}
+
+    <div class="segmented segmented-wide trip-tabs" role="tablist" aria-label="${escapeHtml(t('trip.tabsAria'))}">
+      ${[['ledger', t('trip.tabLedger'), 'ledger'], ['insights', t('trip.tabInsights'), 'chart'], ['chat', t('trip.tabChat'), 'message'], ['members', t('trip.tabMembers'), 'users']].map(([id, label, ic]) => `
+        <button class="seg" type="button" role="tab" data-trip-tab="${id}" aria-pressed="${activeTab === id}">${icon(ic, 15)} ${escapeHtml(label)}</button>`).join('')}
+    </div>
+
+    <div class="trip-tab-body">
+      ${activeTab === 'ledger' ? ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) : ''}
+      ${activeTab === 'insights' ? insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) : ''}
+      ${activeTab === 'chat' ? chatHtml({ trip, members, myMember, userId, expired }) : ''}
+      ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) : ''}
+    </div>`;
+
+  const back = root.querySelector('[data-trip-back]');
+  back?.addEventListener('click', () => navigate('/trips'));
+  root.querySelectorAll('[data-trip-tab]').forEach((button) => {
+    button.addEventListener('click', () => {
+      activeTab = button.dataset.tripTab;
+      paintView(root, ctx);
+      hydratePhotos(root);
+    });
+  });
+
+  if (activeTab === 'ledger') wireLedger(root, ctx);
+  else if (activeTab === 'insights') wireInsights(root, ctx);
+  else if (activeTab === 'chat') wireChat(root, ctx);
+  else if (activeTab === 'members') wireMembers(root, ctx);
+}
+
+/* --------------------------------- ledger --------------------------------- */
+
+function ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) {
+  const list = (ledgerType === 'income' ? summary.income : summary.expense).slice().reverse();
+  const memberMap = new Map(tripMembers(trip.id, members).map((m) => [m.id, m]));
+  return `
+    <div class="trip-ledger-head">
+      <div class="segmented trip-ledger-switch" role="tablist" aria-label="${escapeHtml(t('trip.tabLedger'))}">
+        <button class="seg" type="button" role="tab" data-ledger-type="income" aria-pressed="${ledgerType === 'income'}">${escapeHtml(t('trip.income'))} · ${escapeHtml(money(summary.totalIncomeMinor, currency))}</button>
+        <button class="seg" type="button" role="tab" data-ledger-type="expense" aria-pressed="${ledgerType === 'expense'}">${escapeHtml(t('trip.expense'))} · ${escapeHtml(money(summary.totalExpenseMinor, currency))}</button>
+      </div>
+      <button class="btn sm primary" type="button" data-trip-add="${ledgerType}">${icon('plus', 15)} ${escapeHtml(ledgerType === 'income' ? t('trip.addIncome') : t('trip.addExpense'))}</button>
+    </div>
+
+    <div class="trip-summary-strip">
+      <span><small>${escapeHtml(t('trip.netRemaining'))}</small><strong>${escapeHtml(money(summary.netRemainingMinor, currency))}</strong></span>
+      <span><small>${escapeHtml(t('trip.perPersonCost'))}</small><strong>${escapeHtml(money(summary.perPersonCostMinor, currency))}</strong></span>
+      <span><small>${escapeHtml(t('trip.remainingPerPerson'))}</small><strong>${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</strong></span>
+    </div>
+
+    ${list.length ? `<div class="trip-tx-list">${list.map((tx) => {
+      const member = memberMap.get(tx.member_id);
+      const mine = tx.created_by_user_id === userId;
+      const canEdit = manager || mine;
+      const amountLabel = ledgerType === 'expense' && Number(tx.quantity || 1) !== 1
+        ? `${localizeDigits(String(tx.quantity))} × ${money(tx.unit_amount_minor, currency)} = ${money(tx.total_amount_minor, currency)}`
+        : money(tx.total_amount_minor, currency);
+      return `
+        <article class="card trip-tx ${tx._pending ? 'is-pending' : ''}">
+          <div class="trip-tx-main">
+            <span class="tile ${ledgerType === 'income' ? 'tile-teal' : 'tile-blue'}">${icon(ledgerType === 'income' ? 'coin' : 'receipt', 18)}</span>
+            <div class="trip-tx-info">
+              <strong>${escapeHtml(ledgerType === 'income' ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title)}</strong>
+              <span class="field-hint">${escapeHtml(fmtDate(tx.tx_at, 'short'))} · <span class="trip-mode-badge ${tx.payment_mode === 'card' ? 'is-card' : ''}">${escapeHtml(tx.payment_mode === 'card' ? t('trip.card') : t('trip.cash'))}</span>${ledgerType === 'expense' && tx.category_label ? ` · ${escapeHtml(t('trip.cat.' + tx.category_key) || tx.category_label)}` : ''}${tx.member_name_snapshot && ledgerType === 'expense' ? ` · ${escapeHtml(t('trip.paidBy', { name: tx.member_name_snapshot }))}` : ''}</span>
+              ${tx.note ? `<span class="field-hint">${escapeHtml(tx.note)}</span>` : ''}
+            </div>
+            <div class="trip-tx-amount">
+              <strong>${escapeHtml(ledgerType === 'income' ? '+' : '−')}${escapeHtml(amountLabel)}</strong>
+              ${tx._pending ? `<span class="trip-pending-tag">${icon('clock', 12)} ${escapeHtml(t('trip.pendingSync'))}</span>` : ''}
+            </div>
+          </div>
+          ${tx.receipt_key ? `<div class="trip-tx-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 20)}</div>` : ''}
+          ${canEdit ? `<div class="trip-tx-actions">
+            <button class="pill-action" type="button" data-trip-edit-tx="${escapeHtml(tx.id)}">${icon('edit', 14)} ${escapeHtml(t('common.edit'))}</button>
+            <button class="pill-action danger-text" type="button" data-trip-delete-tx="${escapeHtml(tx.id)}">${icon('trash', 14)} ${escapeHtml(t('common.delete'))}</button>
+          </div>` : ''}
+        </article>`;
+    }).join('')}</div>` : `<div class="empty"><div class="empty-icon">${icon(ledgerType === 'income' ? 'coin' : 'receipt', 24)}</div>
+      <h3>${escapeHtml(t(ledgerType === 'income' ? 'trip.incomeEmptyTitle' : 'trip.expenseEmptyTitle'))}</h3>
+      <p>${escapeHtml(t(ledgerType === 'income' ? 'trip.incomeEmptyBody' : 'trip.expenseEmptyBody'))}</p></div>`}`;
+}
+
+function wireLedger(root, ctx) {
+  root.querySelectorAll('[data-ledger-type]').forEach((button) => {
+    button.addEventListener('click', () => {
+      ledgerType = button.dataset.ledgerType;
+      paintView(root, ctx);
+      hydratePhotos(root);
+    });
+  });
+  root.querySelectorAll('[data-trip-add]').forEach((button) => {
+    const type = button.dataset.tripAdd;
+    button.addEventListener('click', () => openTxSheet({ root, ctx, type }));
+  });
+  root.querySelectorAll('[data-trip-edit-tx]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const tx = ctx.transactions.find((row) => row.id === button.dataset.tripEditTx);
+      if (tx) openTxSheet({ root, ctx, type: tx.type, tx });
+    });
+  });
+  root.querySelectorAll('[data-trip-delete-tx]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const txId = button.dataset.tripDeleteTx;
+      const tx = ctx.transactions.find((row) => row.id === txId);
+      if (!tx) return;
+      await removeTripLocalRow('trip_transactions', txId);
+      await queueTripTx({ trip_id: ctx.trip.id, type: 'tx_delete', tx_id: txId, data: { id: txId } });
+      toast(t('trip.entryDeleted'));
+      scheduleRepaint();
+      if (isOnline()) syncNow().then(scheduleRepaint).catch(() => {});
+    });
+  });
+}
+
+function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey = null }) {
+  const trip = ctx.trip;
+  const currency = trip.currency || 'BDT';
+  const memberList = tripMembers(trip.id, ctx.members);
+  const categories = TRIP_CATEGORY_DEFAULTS;
+  const editing = Boolean(tx);
+  const initialType = tx?.type || type;
+  const defaultKey = tx?.category_key || (initialType === 'income' ? 'misc' : 'food');
+  let receiptKey = tx?.receipt_key || presetReceiptKey || null;
+  const decimals = currencyName ? 2 : 2;
+
+  openSheet({
+    title: editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')))}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+      </div>
+      <div class="sheet-body">
+        <form class="family-form" id="trip-tx-form" novalidate>
+          <div class="field">
+            <span class="label">${escapeHtml(t('trip.entryType'))}</span>
+            <div class="chips" id="tx-type-chips">
+              <button class="chip" type="button" data-tx-type="expense" aria-pressed="${initialType === 'expense'}">${escapeHtml(t('trip.expense'))}</button>
+              <button class="chip" type="button" data-tx-type="income" aria-pressed="${initialType === 'income'}">${escapeHtml(t('trip.income'))}</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="tt-title" id="tt-title-label">${escapeHtml(initialType === 'income' ? t('trip.memberName') : t('trip.itemTitle'))}</label>
+            <input class="input" id="tt-title" maxlength="120" autocomplete="off" value="${escapeHtml(tx?.title || '')}" placeholder="${escapeHtml(initialType === 'income' ? t('trip.memberNamePlaceholder') : t('trip.itemTitlePlaceholder'))}" />
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label class="label" for="tt-unit">${escapeHtml(t('trip.unitAmount'))}</label>
+              <input class="input" id="tt-unit" inputmode="decimal" autocomplete="off" value="${tx ? (Number(tx.unit_amount_minor) / 10 ** decimals) : ''}" placeholder="0" />
+            </div>
+            <div class="field">
+              <label class="label" for="tt-qty">${escapeHtml(t('trip.qty'))}</label>
+              <input class="input" id="tt-qty" inputmode="decimal" autocomplete="off" value="${escapeHtml(String(tx?.quantity ?? 1))}" />
+            </div>
+          </div>
+          <p class="field-hint" id="tt-total-hint">${escapeHtml(t('trip.total'))}: ${escapeHtml(money(tx?.total_amount_minor || 0, currency))}</p>
+          <div class="form-row">
+            <div class="field">
+              <label class="label" for="tt-category">${escapeHtml(t('trip.reportCategory'))}</label>
+              <select class="select" id="tt-category">
+                ${categories.map((cat) => `<option value="${cat.key}" ${cat.key === defaultKey ? 'selected' : ''}>${escapeHtml(t(`trip.cat.${cat.key}`))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="tt-mode">${escapeHtml(t('trip.paymentMode'))}</label>
+              <select class="select" id="tt-mode">
+                <option value="cash" ${(tx?.payment_mode || 'cash') === 'cash' ? 'selected' : ''}>${escapeHtml(t('trip.cash'))}</option>
+                <option value="card" ${tx?.payment_mode === 'card' ? 'selected' : ''}>${escapeHtml(t('trip.card'))}</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="tt-member">${escapeHtml(initialType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional'))}</label>
+            <select class="select" id="tt-member">
+              <option value="">${escapeHtml(t('trip.noMember'))}</option>
+              ${memberList.map((member) => `<option value="${escapeHtml(member.id)}" ${tx?.member_id === member.id ? 'selected' : ''}>${escapeHtml(member.display_name)}${Number(member.is_guest) ? ` (${escapeHtml(t('trip.guest'))})` : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="tt-note">${escapeHtml(t('trip.note'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
+            <input class="input" id="tt-note" maxlength="300" autocomplete="off" value="${escapeHtml(tx?.note || '')}" />
+          </div>
+          <div class="field">
+            <label class="label" for="tt-receipt">${escapeHtml(t('trip.receiptPhoto'))}</label>
+            <input class="input" id="tt-receipt" type="file" accept="image/png,image/jpeg,image/webp" />
+            <div class="trip-receipt-preview" id="tt-receipt-preview" ${receiptKey ? '' : 'hidden'} data-photo-key="${escapeHtml(receiptKey || '')}">${icon('image', 20)}</div>
+          </div>
+          <p class="field-error" id="tt-error" role="alert" hidden></p>
+          <button class="btn primary block" id="tt-submit" type="submit">${icon('check', 18)} ${escapeHtml(editing ? t('common.save') : t('trip.saveEntry'))}</button>
+        </form>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      let entryType = initialType;
+      const updateTypeUi = () => {
+        sheet.querySelectorAll('[data-tx-type]').forEach((chip) => chip.setAttribute('aria-pressed', String(chip.dataset.txType === entryType)));
+        sheet.querySelector('#tt-title-label').textContent = entryType === 'income' ? t('trip.memberName') : t('trip.itemTitle');
+        sheet.querySelector('#tt-title').placeholder = entryType === 'income' ? t('trip.memberNamePlaceholder') : t('trip.itemTitlePlaceholder');
+        sheet.querySelector('#tt-member').closest('.field').querySelector('label').textContent = entryType === 'income' ? t('trip.paidByLabel') : t('trip.paidByOptional');
+      };
+      sheet.querySelectorAll('[data-tx-type]').forEach((chip) => {
+        chip.addEventListener('click', () => { entryType = chip.dataset.txType; updateTypeUi(); });
+      });
+      const unitInput = sheet.querySelector('#tt-unit');
+      const qtyInput = sheet.querySelector('#tt-qty');
+      const totalHint = sheet.querySelector('#tt-total-hint');
+      const recalcTotal = () => {
+        const unit = parseAmountToMinor(unitInput.value || '0', currency);
+        const qty = Number(qtyInput.value) || 0;
+        totalHint.textContent = `${t('trip.total')}: ${money(Math.round(unit * qty), currency)}`;
+      };
+      unitInput.addEventListener('input', recalcTotal);
+      qtyInput.addEventListener('input', recalcTotal);
+      const preview = sheet.querySelector('#tt-receipt-preview');
+      if (receiptKey) {
+        (async () => {
+          try {
+            const url = receiptKey.startsWith('loc_')
+              ? URL.createObjectURL((await getLocalFile(receiptKey))?.blob)
+              : await fetchReceiptObjectUrl(receiptKey);
+            if (url) preview.innerHTML = `<img src="${url}" alt="" />`;
+          } catch { /* ignore */ }
+        })();
+      }
+      sheet.querySelector('#tt-receipt').addEventListener('change', async (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+          if (isOnline()) {
+            receiptKey = await uploadReceipt(file, { tripId: trip.id, tripKind: 'receipts' });
+          } else {
+            receiptKey = await saveLocalFile(file);
+          }
+          preview.hidden = !receiptKey;
+          preview.dataset.photoKey = receiptKey || '';
+          if (receiptKey && receiptKey.startsWith('loc_')) {
+            preview.innerHTML = `<img src="${URL.createObjectURL(file)}" alt="" />`;
+          } else if (receiptKey) {
+            const url = await fetchReceiptObjectUrl(receiptKey);
+            if (url) preview.innerHTML = `<img src="${url}" alt="" />`;
+          }
+          toast(t('trip.receiptAttached'));
+        } catch (error) {
+          toast(error.message || t('trip.receiptFailed'), 'error');
+        }
+      });
+
+      const form = sheet.querySelector('#trip-tx-form');
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const errorBox = sheet.querySelector('#tt-error');
+        errorBox.hidden = true;
+        const showError = (message) => { errorBox.textContent = message; errorBox.hidden = false; };
+        const title = sheet.querySelector('#tt-title').value.trim();
+        const unit = parseAmountToMinor(unitInput.value || '0', currency);
+        const quantity = Number(qtyInput.value || '1');
+        const categoryKey = sheet.querySelector('#tt-category').value;
+        const paymentMode = sheet.querySelector('#tt-mode').value;
+        const memberId = sheet.querySelector('#tt-member').value || null;
+        const member = memberList.find((row) => row.id === memberId);
+        const note = sheet.querySelector('#tt-note').value.trim();
+        if (!title) { showError(t('trip.titleRequired')); return; }
+        if (!Number.isFinite(unit) || unit <= 0) { showError(t('trip.amountRequired')); return; }
+        if (!Number.isFinite(quantity) || quantity <= 0) { showError(t('trip.qtyRequired')); return; }
+        const total = Math.round(unit * quantity);
+        const myMember = ctx.members.find((row) => row.trip_id === trip.id && row.user_id === getActiveUserId());
+        const id = tx?.id || `ttx_${UUID().replace(/-/g, '').slice(0, 20)}`;
+        const data = {
+          id, trip_id: trip.id, type: entryType, title,
+          unit_amount_minor: unit, quantity, total_amount_minor: total,
+          category_key: categoryKey, category_label: categories.find((row) => row.key === categoryKey)?.label || categoryKey,
+          payment_mode: paymentMode, member_id: memberId,
+          member_name_snapshot: entryType === 'income' ? (member?.display_name || title) : (member?.display_name || null),
+          note: note || null, receipt_key: receiptKey || null,
+          tx_at: tx?.tx_at || Date.now(),
+          created_by_user_id: tx?.created_by_user_id || getActiveUserId(),
+          _pending: true,
+        };
+        await putTripLocalRow('trip_transactions', data);
+        if (editing) {
+          await queueTripTx({
+            trip_id: trip.id, type: 'tx_update', tx_id: id,
+            data: {
+              type: data.type, title: data.title, unit_amount_minor: data.unit_amount_minor,
+              quantity: data.quantity, category_key: data.category_key, category_label: data.category_label,
+              payment_mode: data.payment_mode, member_id: data.member_id,
+              member_name_snapshot: data.member_name_snapshot, note: data.note,
+              receipt_key: data.receipt_key, tx_at: data.tx_at,
+            },
+          });
+        } else {
+          await queueTripTx({ trip_id: trip.id, type: 'tx_create', data });
+        }
+        close();
+        toast(editing ? t('trip.entryUpdated') : t('trip.entrySaved'));
+        scheduleRepaint();
+        if (isOnline()) {
+          syncNow().then(async () => { await refreshTripDetail(trip.id); scheduleRepaint(); }).catch(() => {});
+        }
+      });
+    },
+  });
+}
+
+/* -------------------------------- insights -------------------------------- */
+
+function insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) {
+  const personalCash = Number(myMember?.personal_cash_minor || 0);
+  return `
+    <section class="card trip-kpi-grid">
+      <div><small>${escapeHtml(t('trip.reportTotalBudget'))}</small><strong>${escapeHtml(money(summary.totalBudgetMinor, currency))}</strong></div>
+      <div><small>${escapeHtml(t('trip.reportTotalIncome'))}</small><strong>${escapeHtml(money(summary.totalIncomeMinor, currency))}</strong></div>
+      <div><small>${escapeHtml(t('trip.reportTotalExpense'))}</small><strong>${escapeHtml(money(summary.totalExpenseMinor, currency))}</strong></div>
+      <div><small>${escapeHtml(t('trip.reportVariance'))}</small><strong>${escapeHtml(money(summary.budgetVarianceMinor, currency))}</strong></div>
+    </section>
+
+    <div class="trip-pool-grid">
+      <section class="card trip-pool-card">
+        <div class="family-card-head"><span class="tile tile-teal">${icon('cash', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cashPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cashIn'))} − ${escapeHtml(t('trip.cashOut'))}</p></div></div>
+        <div class="trip-pool-rows">
+          <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cashSummary.in, currency))}</strong></span>
+          <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cashSummary.out, currency))}</strong></span>
+          <span class="is-total"><small>${escapeHtml(t('trip.inHand'))}</small><strong>${escapeHtml(money(summary.cashSummary.remaining, currency))}</strong></span>
+        </div>
+      </section>
+      <section class="card trip-pool-card">
+        <div class="family-card-head"><span class="tile tile-blue">${icon('card', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cardPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cardSub'))}</p></div></div>
+        <div class="trip-pool-rows">
+          <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cardSummary.in, currency))}</strong></span>
+          <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cardSummary.out, currency))}</strong></span>
+          <span class="is-total"><small>${escapeHtml(t('trip.reportRemaining'))}</small><strong>${escapeHtml(money(summary.cardSummary.remaining, currency))}</strong></span>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.reportCategory'))}</h2></div>
+      ${summary.categoryBreakdown.length ? `<div class="trip-cat-list">${summary.categoryBreakdown.map((cat) => {
+        const ratio = cat.budgetMinor > 0 ? Math.min(cat.actualMinor / cat.budgetMinor, 1) : 0;
+        return `<div class="trip-cat-row">
+          <div class="trip-cat-head"><strong>${escapeHtml(t(`trip.cat.${cat.key}`) || cat.label)}</strong><span>${escapeHtml(money(cat.actualMinor, currency))}${cat.budgetMinor > 0 ? ` / ${escapeHtml(money(cat.budgetMinor, currency))}` : ''}</span></div>
+          <div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%"></span></div>
+        </div>`;
+      }).join('')}</div>` : `<p class="field-hint">${escapeHtml(t('trip.noCategorySpend'))}</p>`}
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">${escapeHtml(t('trip.settlementTitle'))}</h2>
+          <p class="chart-sub">${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))} · ${escapeHtml(t('trip.standardFee'))}: ${escapeHtml(money(summary.standardFeeMinor, currency))}</p>
+        </div>
+      </div>
+      <div class="trip-settlement-list">
+        ${summary.settlements.map((row) => {
+          const diff = row.balanceMinor;
+          return `<div class="trip-settlement-row">
+            <div class="trip-member-main">
+              <strong>${escapeHtml(row.displayName)}</strong>
+              <span class="field-hint">${escapeHtml(t('trip.paid'))}: ${escapeHtml(money(row.paidMinor, currency))} · ${escapeHtml(t(`trip.payment.${row.paymentStatus}`))}</span>
+            </div>
+            <span class="trip-settle-amount ${diff > 0 ? 'is-refund' : diff < 0 ? 'is-due' : ''}">${escapeHtml(diff > 0 ? `${t('trip.reportRefund')} ${money(diff, currency)}` : diff < 0 ? `${t('trip.reportDue')} ${money(-diff, currency)}` : t('trip.reportSettled'))}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>
+
+    <section class="card trip-private-card">
+      <div class="family-card-head">
+        <span class="tile tile-teal">${icon('lock', 20)}</span>
+        <div>
+          <h2 class="card-title">${escapeHtml(t('trip.myPersonalCash'))}</h2>
+          <p class="chart-sub">${escapeHtml(t('trip.privateCashHint'))}</p>
+        </div>
+      </div>
+      <div class="trip-private-row">
+        <strong>${escapeHtml(money(personalCash, currency))}</strong>
+        <button class="btn sm" type="button" data-trip-edit-cash>${icon('edit', 15)} ${escapeHtml(t('common.edit'))}</button>
+      </div>
+    </section>`;
+}
+
+function wireInsights(root, ctx) {
+  root.querySelector('[data-trip-edit-cash]')?.addEventListener('click', () => {
+    const myMember = ctx.members.find((row) => row.trip_id === ctx.trip.id && row.user_id === getActiveUserId());
+    if (!myMember) return;
+    const currency = ctx.trip.currency || 'BDT';
+    openSheet({
+      title: t('trip.myPersonalCash'),
+      render: () => `
+        <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.myPersonalCash'))}</h2>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+        </div>
+        <div class="sheet-body">
+          <p class="sheet-hint">${escapeHtml(t('trip.privateCashHint'))}</p>
+          <form class="family-form" id="trip-cash-form" novalidate>
+            <div class="field"><label class="label" for="trip-cash-input">${escapeHtml(t('trip.personalCashAmount'))}</label>
+              <input class="input" id="trip-cash-input" inputmode="decimal" value="${(Number(myMember.personal_cash_minor || 0) / 100).toFixed(2)}" /></div>
+            <p class="field-error" id="trip-cash-error" role="alert" hidden></p>
+            <button class="btn primary block" type="submit">${icon('check', 18)} ${escapeHtml(t('common.save'))}</button>
+          </form>
+        </div>`,
+      mount: (sheet, close) => {
+        sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+        sheet.querySelector('#trip-cash-form').addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const errorBox = sheet.querySelector('#trip-cash-error');
+          errorBox.hidden = true;
+          const minor = parseAmountToMinor(sheet.querySelector('#trip-cash-input').value || '0', currency);
+          if (!Number.isSafeInteger(minor) || minor < 0) { errorBox.textContent = t('trip.budgetInvalid'); errorBox.hidden = false; return; }
+          if (!isOnline()) { errorBox.textContent = t('trip.needsOnline'); errorBox.hidden = false; return; }
+          const button = sheet.querySelector('button[type="submit"]');
+          setBusy(button, true);
+          try {
+            await request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/me`, { method: 'PATCH', body: { personal_cash_minor: minor } });
+            await putTripLocalRow('trip_members', { ...myMember, personal_cash_minor: minor });
+            close();
+            toast(t('trip.personalCashSaved'));
+            scheduleRepaint();
+          } catch (error) { errorBox.textContent = error.message; errorBox.hidden = false; setBusy(button, false); }
+        });
+      },
+    });
+  });
+}
+
+/* ---------------------------------- chat ---------------------------------- */
+
+function chatHtml({ trip, members, myMember, userId, expired }) {
+  const memberList = tripMembers(trip.id, members);
+  const onlineCount = memberList.filter((member) => member.user_id && presence.online.has(member.user_id)).length;
+  return `
+    <section class="card trip-presence-card">
+      <div class="trip-presence-head">
+        <span class="trip-live-dot ${tripSocketStatus() === 'open' ? 'is-live' : ''}"></span>
+        <span data-chat-status>${escapeHtml(tripSocketStatus() === 'open' ? t('trip.live') : t('trip.reconnecting'))}</span>
+        <span class="field-hint">· ${escapeHtml(t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) }))}</span>
+      </div>
+      <div class="trip-presence-strip">
+        ${memberList.map((member) => {
+          const isOnline = member.user_id && presence.online.has(member.user_id);
+          const seen = presence.lastSeen[member.user_id] || member.last_seen_at;
+          return `<span class="trip-presence-chip" title="${escapeHtml(isOnline ? t('trip.online') : lastSeenLabel(seen))}">
+            <span class="presence-dot ${isOnline ? 'is-online' : ''}" aria-hidden="true"></span>
+            <span>${escapeHtml(member.display_name)}</span>
+            ${member.payment_status === 'pending' ? `<span class="trip-pending-dot" title="${escapeHtml(t('trip.payment.pending'))}"></span>` : ''}
+          </span>`;
+        }).join('')}
+      </div>
+    </section>
+
+    ${expired ? `<div class="card trip-chat-expired">${icon('clock', 20)} <p>${escapeHtml(t('trip.chatExpiredBanner'))}</p></div>` : `
+      <section class="trip-chat card">
+        <div class="trip-chat-scroll" id="trip-chat-scroll"></div>
+        <div class="trip-chat-reply" id="trip-chat-reply" ${replyToId ? '' : 'hidden'}>
+          <span>${icon('repeat', 13)} ${escapeHtml(replyPreview)}</span>
+          <button type="button" class="icon-btn" data-reply-cancel aria-label="${escapeHtml(t('common.close'))}">${icon('close', 14)}</button>
+        </div>
+        <form class="trip-chat-composer" id="trip-chat-form">
+          <button class="icon-btn" type="button" data-chat-photo-btn aria-label="${escapeHtml(t('trip.addPhoto'))}">${icon('image', 20)}</button>
+          <input type="file" id="trip-chat-photo" accept="image/png,image/jpeg,image/webp" hidden />
+          <textarea class="input trip-chat-input" id="trip-chat-input" rows="1" maxlength="4000" placeholder="${escapeHtml(t('trip.chatPlaceholder'))}">${escapeHtml(chatDraft)}</textarea>
+          <button class="icon-btn trip-chat-send" type="submit" aria-label="${escapeHtml(t('trip.send'))}">${icon('send', 20)}</button>
+        </form>
+      </section>`}`;
+}
+
+function wireChat(root, ctx) {
+  const scroll = root.querySelector('#trip-chat-scroll');
+  const { trip, members, userId } = ctx;
+  const memberList = tripMembers(trip.id, members);
+  const stored = ctx.messages.slice().sort((a, b) => {
+    const ct = Number(a.client_ts || 0) - Number(b.client_ts || 0);
+    if (ct) return ct;
+    const st = Number(a.server_ts || 0) - Number(b.server_ts || 0);
+    return st || String(a.id).localeCompare(String(b.id));
+  });
+  if (scroll) {
+    scroll.innerHTML = stored.length ? stored.filter((m) => !m.deleted_at).map((msg) => {
+      const own = msg.sender_user_id === userId;
+      const sender = msg.sender_name_snapshot || memberList.find((m) => m.user_id === msg.sender_user_id)?.display_name || t('trip.memberFallback');
+      const pending = msg.status === 'pending' || msg._pending;
+      return `
+        <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}">
+          <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
+          ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
+          ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
+          ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+            ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+          <div class="trip-msg-actions">
+            <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
+            ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
+          </div>
+        </div>`;
+    }).join('') : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
+    hydratePhotos(scroll);
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  const input = root.querySelector('#trip-chat-input');
+  input?.addEventListener('input', () => {
+    chatDraft = input.value;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
+  });
+
+  root.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
+    replyToId = null; replyPreview = ''; scheduleRepaint();
+  });
+  root.querySelectorAll('[data-reply-to]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const msg = stored.find((m) => m.id === button.dataset.replyTo);
+      if (!msg) return;
+      replyToId = msg.id;
+      replyPreview = msg.body ? `${msg.sender_name_snapshot}: ${msg.body.slice(0, 80)}` : `${msg.sender_name_snapshot}: ${t('trip.replyPhoto')}`;
+      scheduleRepaint();
+    });
+  });
+  root.querySelectorAll('[data-delete-msg]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const msgId = button.dataset.deleteMsg;
+      await removeTripMessageLocal(msgId);
+      if (isOnline()) {
+        request(`/api/trips/${encodeURIComponent(trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      toast(t('trip.messageDeleted'));
+      scheduleRepaint();
+    });
+  });
+  root.querySelectorAll('[data-log-expense]').forEach((button) => {
+    button.addEventListener('click', () => {
+      openTxSheet({ root, ctx, type: 'expense', presetReceiptKey: button.dataset.logExpense });
+    });
+  });
+
+  const photoInput = root.querySelector('#trip-chat-photo');
+  root.querySelector('[data-chat-photo-btn]')?.addEventListener('click', () => photoInput?.click());
+  photoInput?.addEventListener('change', async () => {
+    const file = photoInput.files?.[0];
+    if (!file) return;
+    let key = null;
+    try {
+      if (isOnline()) key = await uploadReceipt(file, { tripId: trip.id, tripKind: 'chat' });
+      else key = await saveLocalFile(file);
+    } catch {
+      key = await saveLocalFile(file);
+    }
+    if (!key) return;
+    await sendChatMessage({ body: '', receipt_key: key });
+    photoInput.value = '';
+  });
+
+  const form = root.querySelector('#trip-chat-form');
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const body = String(input?.value || '').trim();
+    if (!body) return;
+    await sendChatMessage({ body });
+  });
+
+  async function sendChatMessage({ body, receipt_key = null }) {
+    const myId = getActiveUserId();
+    const me = memberList.find((m) => m.user_id === myId);
+    const now = Date.now();
+    const msgId = UUID();
+    const message = {
+      id: msgId, trip_id: trip.id, sender_user_id: myId,
+      sender_name_snapshot: me?.display_name || t('trip.memberFallback'),
+      body: body || null, reply_to_id: replyToId || null,
+      reply_preview_snapshot: replyToId ? replyPreview : null,
+      receipt_key: receipt_key || null,
+      client_ts: now, server_ts: 0, created_at: now, deleted_at: null, status: 'pending',
+    };
+    await cacheTripMessage(message);
+    await queueTripChat({ trip_id: trip.id, message });
+    chatDraft = '';
+    replyToId = null;
+    replyPreview = '';
+    if (input) input.value = '';
+    scheduleRepaint();
+    if (isOnline()) {
+      const onlineNow = sendTripFrame({ type: 'chat_send', ...message });
+      if (!onlineNow) {
+        flushTripChatOutbox(trip.id).then(() => { refreshTripMessages(trip.id).then(async (data) => {
+          for (const m of data?.messages || []) await cacheTripMessage(m);
+          scheduleRepaint();
+        }).catch(() => {}); }).catch(() => {});
+      } else {
+        // Server WS frame will ack; also flush REST once in case socket is read-only.
+        setTimeout(() => { if (!isOnline()) return; }, 100);
+      }
+    }
+  }
+}
+
+/* --------------------------------- members -------------------------------- */
+
+function membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) {
+  const memberList = tripMembers(trip.id, members);
+  const invite = (trip.invites || [])[0];
+  const manager_ = manager;
+  const link = invite ? `${window.location.origin}/trip/join/${invite.invite_code}` : '';
+  return `
+    ${manager_ ? `
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.inviteTitle'))}</h2></div>
+      <p class="chart-sub">${escapeHtml(t('trip.inviteHint'))}</p>
+      ${invite ? `
+        <div class="trip-invite-box">
+          <div class="family-code-display">${escapeHtml(invite.invite_code)}</div>
+          <div class="trip-invite-actions">
+            <button class="btn sm" type="button" data-trip-copy-code>${icon('copy', 15)} ${escapeHtml(t('trip.copyCode'))}</button>
+            <button class="btn sm" type="button" data-trip-copy-link>${icon('copy', 15)} ${escapeHtml(t('trip.copyLink'))}</button>
+          </div>
+          <p class="field-hint">${escapeHtml(t('trip.expiresOn', { date: fmtDate(invite.expires_at, 'long') }))}</p>
+        </div>` : ''}
+      <div class="trip-invite-actions">
+        <button class="btn sm primary" type="button" data-trip-new-invite>${icon('plus', 15)} ${escapeHtml(t('trip.newInvite'))}</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.addGuestTitle'))}</h2></div>
+      <p class="chart-sub">${escapeHtml(t('trip.addGuestHint'))}</p>
+      <form class="trip-guest-form" id="trip-guest-form">
+        <input class="input" id="trip-guest-name" maxlength="80" placeholder="${escapeHtml(t('trip.guestName'))}" autocomplete="off" />
+        <button class="btn sm" type="submit">${icon('plus', 15)} ${escapeHtml(t('trip.addGuest'))}</button>
+      </form>
+    </section>` : ''}
+
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.membersTitle'))}</h2><span class="count">${localizeDigits(String(memberList.length))}</span></div>
+      <div class="trip-member-list">
+        ${memberList.map((member) => {
+          const isMe = member.user_id === getActiveUserId();
+          const canEditPayment = manager_ || member.payment_status !== 'done';
+          return `<div class="trip-member-row">
+            <div class="trip-member-main">
+              <strong>${escapeHtml(member.display_name)}${isMe ? ` · ${escapeHtml(t('trip.you'))}` : ''}</strong>
+              <span class="field-hint">${escapeHtml(member.role === 'head' ? t('trip.roleHead') : member.role === 'co_admin' ? t('trip.roleCoAdmin') : t('trip.roleMember'))} · ${escapeHtml(t(`trip.payment.${member.payment_status}`))}${member.is_guest ? ` · ${escapeHtml(t('trip.guest'))}` : ''}</span>
+            </div>
+            <div class="trip-member-actions">
+              ${manager_ && member.role !== 'head' ? `
+                <button class="pill-action" type="button" data-trip-member-payment="${escapeHtml(member.id)}" data-next="${member.payment_status === 'done' ? 'pending' : member.payment_status === 'claimed' ? 'done' : 'done'}">${escapeHtml(member.payment_status === 'done' ? t('trip.markPending') : t('trip.markPaid'))}</button>
+                <button class="pill-action" type="button" data-trip-member-role="${escapeHtml(member.id)}" data-next="${member.role === 'co_admin' ? 'member' : 'co_admin'}">${escapeHtml(member.role === 'co_admin' ? t('trip.makeMember') : t('trip.makeCoAdmin'))}</button>
+                <button class="pill-action danger-text" type="button" data-trip-member-remove="${escapeHtml(member.id)}">${icon('trash', 13)}</button>
+              ` : ''}
+              ${isMe && member.payment_status !== 'done' ? `<button class="pill-action" type="button" data-trip-claim>${escapeHtml(member.payment_status === 'claimed' ? t('trip.payment.claimed') : t('trip.claimPaid'))}</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.settingsTitle'))}</h2></div>
+      <div class="trip-setting-rows">
+        ${manager_ ? `<div class="trip-setting-row">
+          <div><strong>${escapeHtml(t('trip.extendValidity'))}</strong><span class="field-hint">${escapeHtml(t('trip.currentValidity', { date: fmtDate(validUntil, 'long') }))}</span></div>
+          <button class="btn sm" type="button" data-trip-extend>${icon('calendar', 15)} ${escapeHtml(t('common.edit'))}</button>
+        </div>` : `<div class="trip-setting-row"><div><strong>${escapeHtml(t('trip.validUntil'))}</strong><span class="field-hint">${escapeHtml(fmtDate(validUntil, 'long'))}</span></div></div>`}
+        <div class="trip-setting-row">
+          <div><strong>${escapeHtml(t('trip.exportTitle'))}</strong><span class="field-hint">${escapeHtml(t('trip.exportHint'))}</span></div>
+          <div class="trip-export-actions">
+            <button class="btn sm" type="button" data-trip-export="pdf">${icon('file', 15)} PDF</button>
+            <button class="btn sm" type="button" data-trip-export="xls">${icon('download', 15)} Excel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    ${manager_ ? `<section class="card trip-danger-card">
+      <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.dangerTitle'))}</h2></div>
+      <p class="chart-sub">${escapeHtml(t('trip.dangerHint'))}</p>
+      <button class="btn danger block" type="button" data-trip-delete>${icon('trash', 16)} ${escapeHtml(t('trip.deleteTrip'))}</button>
+    </section>` : ''}`;
+}
+
+function wireMembers(root, ctx) {
+  const { trip, members, currency } = ctx;
+  const myMember = members.find((row) => row.trip_id === trip.id && row.user_id === getActiveUserId());
+  const manager = canManageTrip(myMember);
+  const invite = (trip.invites || [])[0];
+  const copy = async (text, successKey) => {
+    try { await navigator.clipboard.writeText(text); toast(t(successKey)); } catch { toast(text); }
+  };
+  root.querySelector('[data-trip-copy-code]')?.addEventListener('click', () => copy(invite?.invite_code || '', 'trip.codeCopied'));
+  root.querySelector('[data-trip-copy-link]')?.addEventListener('click', () => copy(invite ? `${window.location.origin}/trip/join/${invite.invite_code}` : '', 'trip.linkCopied'));
+  root.querySelector('[data-trip-new-invite]')?.addEventListener('click', async () => {
+    if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+    try {
+      await request(`/api/trips/${encodeURIComponent(trip.id)}/invites`, { method: 'POST', body: {} });
+      toast(t('trip.inviteCreated'));
+      await refreshTripDetail(trip.id);
+      scheduleRepaint();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  root.querySelector('#trip-guest-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = root.querySelector('#trip-guest-name');
+    const name = input.value.trim();
+    if (!name) return;
+    if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+    try {
+      await request(`/api/trips/${encodeURIComponent(trip.id)}/members`, { method: 'POST', body: { display_name: name } });
+      input.value = '';
+      toast(t('trip.guestAdded'));
+      await refreshTripDetail(trip.id);
+      scheduleRepaint();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  root.querySelectorAll('[data-trip-member-payment]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+      try {
+        await request(`/api/trips/${encodeURIComponent(trip.id)}/members/${encodeURIComponent(button.dataset.tripMemberPayment)}`, {
+          method: 'PATCH', body: { payment_status: button.dataset.next },
+        });
+        await refreshTripDetail(trip.id);
+        scheduleRepaint();
+      } catch (error) { toast(error.message, 'error'); }
+    });
+  });
+  root.querySelectorAll('[data-trip-member-role]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+      try {
+        await request(`/api/trips/${encodeURIComponent(trip.id)}/members/${encodeURIComponent(button.dataset.tripMemberRole)}`, {
+          method: 'PATCH', body: { role: button.dataset.next },
+        });
+        await refreshTripDetail(trip.id);
+        scheduleRepaint();
+      } catch (error) { toast(error.message, 'error'); }
+    });
+  });
+  root.querySelectorAll('[data-trip-member-remove]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+      try {
+        await request(`/api/trips/${encodeURIComponent(trip.id)}/members/${encodeURIComponent(button.dataset.tripMemberRemove)}`, { method: 'DELETE' });
+        toast(t('trip.memberRemoved'));
+        await refreshTripDetail(trip.id);
+        scheduleRepaint();
+      } catch (error) { toast(error.message, 'error'); }
+    });
+  });
+  root.querySelector('[data-trip-claim]')?.addEventListener('click', async () => {
+    if (!myMember) return;
+    if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+    try {
+      const next = myMember.payment_status === 'claimed' ? 'pending' : 'claimed';
+      await request(`/api/trips/${encodeURIComponent(trip.id)}/me`, { method: 'PATCH', body: { payment_status: next } });
+      toast(t(next === 'claimed' ? 'trip.claimSent' : 'trip.claimCancelled'));
+      await refreshTripDetail(trip.id);
+      scheduleRepaint();
+    } catch (error) { toast(error.message, 'error'); }
+  });
+  root.querySelector('[data-trip-extend]')?.addEventListener('click', () => {
+    if (!manager) return;
+    const current = new Date(Number(trip.valid_until || Date.now())).toISOString().slice(0, 10);
+    openSheet({
+      title: t('trip.extendValidity'),
+      render: () => `
+        <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.extendValidity'))}</h2>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+        </div>
+        <div class="sheet-body">
+          <p class="sheet-hint">${escapeHtml(t('trip.extendHint'))}</p>
+          <form class="family-form" id="trip-extend-form">
+            <div class="field"><label class="label" for="trip-extend-date">${escapeHtml(t('trip.validUntil'))}</label>
+              <input class="input" id="trip-extend-date" type="date" value="${current}" /></div>
+            <p class="field-error" id="trip-extend-error" role="alert" hidden></p>
+            <button class="btn primary block" type="submit">${icon('check', 18)} ${escapeHtml(t('common.save'))}</button>
+          </form>
+        </div>`,
+      mount: (sheet, close) => {
+        sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+        sheet.querySelector('#trip-extend-form').addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const errorBox = sheet.querySelector('#trip-extend-error');
+          errorBox.hidden = true;
+          const value = sheet.querySelector('#trip-extend-date').value;
+          if (!value) { errorBox.textContent = t('trip.validRequired'); errorBox.hidden = false; return; }
+          if (!isOnline()) { errorBox.textContent = t('trip.needsOnline'); errorBox.hidden = false; return; }
+          const validUntil = inputValueToMs(value) + 24 * 60 * 60 * 1000 - 1;
+          const button = sheet.querySelector('button[type="submit"]');
+          setBusy(button, true);
+          try {
+            await request(`/api/trips/${encodeURIComponent(trip.id)}`, { method: 'PATCH', body: { valid_until: validUntil } });
+            close();
+            toast(t('trip.validityUpdated'));
+            await refreshTripDetail(trip.id);
+            scheduleRepaint();
+          } catch (error) { errorBox.textContent = error.message; errorBox.hidden = false; setBusy(button, false); }
+        });
+      },
+    });
+  });
+  root.querySelectorAll('[data-trip-export]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const dataState = ctx;
+      const summary = tripSummary(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+      try {
+        if (button.dataset.tripExport === 'pdf') {
+          const ok = exportTripPdf(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+          toast(ok ? t('trip.pdfReady') : t('settings.pdfBlocked'), ok ? 'info' : 'error');
+        } else {
+          exportTripExcel(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+          toast(t('trip.excelDownloaded'));
+        }
+      } catch (error) {
+        console.error('Trip export failed', error);
+        toast(t('trip.exportFailed'), 'error');
+      }
+    });
+  });
+  root.querySelector('[data-trip-delete]')?.addEventListener('click', () => openDeleteTripSheet({ root, ctx }));
+}
+
+/* ------------------------------ onboarding + delete ------------------------ */
+
+function openOnboardingSheet({ root, trip, member, onDone }) {
+  const currency = trip.currency || 'BDT';
+  const paymentOptions = [['pending', t('trip.payment.pending')], ['claimed', t('trip.payment.claimed')]];
+  openSheet({
+    title: t('trip.onboardingTitle'),
+    dismissible: false,
+    render: () => `
+      <div class="sheet-head"><div><p class="field-hint">${escapeHtml(trip.name)}</p><h2 class="sheet-title">${escapeHtml(t('trip.onboardingTitle'))}</h2></div></div>
+      <div class="sheet-body">
+        <p class="sheet-hint">${escapeHtml(t('trip.onboardingHint'))}</p>
+        <form class="family-form" id="trip-onboard-form" novalidate>
+          <div class="field">
+            <label class="label" for="trip-onboard-name">${escapeHtml(t('trip.displayName'))}</label>
+            <input class="input" id="trip-onboard-name" maxlength="80" value="${escapeHtml(member.display_name || '')}" autocomplete="off" />
+          </div>
+          <div class="field">
+            <span class="label">${escapeHtml(t('trip.paymentStatus'))}</span>
+            <div class="chips" id="trip-onboard-payment">
+              ${paymentOptions.map(([value, label]) => `<button class="chip" type="button" data-pay="${value}" aria-pressed="${value === (member.payment_status === 'claimed' ? 'claimed' : 'pending')}">${escapeHtml(label)}</button>`).join('')}
+            </div>
+            <p class="field-hint">${escapeHtml(t('trip.paymentClaimHint'))}</p>
+          </div>
+          <div class="field">
+            <label class="label" for="trip-onboard-cash">${icon('lock', 13)} ${escapeHtml(t('trip.personalCashAmount'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
+            <input class="input" id="trip-onboard-cash" inputmode="decimal" value="${(Number(member.personal_cash_minor || 0) / 100).toFixed(2)}" />
+            <p class="field-hint">${escapeHtml(t('trip.privateCashHint'))}</p>
+          </div>
+          <p class="field-error" id="trip-onboard-error" role="alert" hidden></p>
+          <button class="btn primary block" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.confirmJoin'))}</button>
+        </form>
+      </div>`,
+    mount: (sheet, close) => {
+      let paymentStatus = member.payment_status === 'claimed' ? 'claimed' : 'pending';
+      sheet.querySelectorAll('[data-pay]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          paymentStatus = chip.dataset.pay;
+          sheet.querySelectorAll('[data-pay]').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.pay === paymentStatus)));
+        });
+      });
+      sheet.querySelector('#trip-onboard-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const errorBox = sheet.querySelector('#trip-onboard-error');
+        errorBox.hidden = true;
+        const displayName = sheet.querySelector('#trip-onboard-name').value.trim();
+        const cashMinor = parseAmountToMinor(sheet.querySelector('#trip-onboard-cash').value || '0', currency);
+        if (!displayName) { errorBox.textContent = t('trip.displayNameRequired'); errorBox.hidden = false; return; }
+        if (!Number.isSafeInteger(cashMinor) || cashMinor < 0) { errorBox.textContent = t('trip.budgetInvalid'); errorBox.hidden = false; return; }
+        if (!isOnline()) { errorBox.textContent = t('trip.needsOnline'); errorBox.hidden = false; return; }
+        const button = sheet.querySelector('button[type="submit"]');
+        setBusy(button, true);
+        try {
+          await request(`/api/trips/${encodeURIComponent(trip.id)}/me`, {
+            method: 'PATCH', body: { display_name: displayName, payment_status: paymentStatus, personal_cash_minor: cashMinor },
+          });
+          await putTripLocalRow('trip_members', { ...member, display_name: displayName, payment_status: paymentStatus, personal_cash_minor: cashMinor, confirmed_at: Date.now() });
+          close();
+          toast(t('trip.welcomeTrip'));
+          if (onDone) onDone();
+        } catch (error) {
+          errorBox.textContent = error.message || t('trip.onboardFailed');
+          errorBox.hidden = false;
+          setBusy(button, false);
+        }
+      });
+    },
+  });
+}
+
+function openDeleteTripSheet({ root, ctx }) {
+  const { trip } = ctx;
+  openSheet({
+    title: t('trip.deleteTitle'),
+    className: 'is-confirm',
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.deleteTitle'))}</h2></div>
+      <div class="sheet-body">
+        <p class="sheet-message">${escapeHtml(t('trip.deleteWarning', { name: trip.name }))}</p>
+        <form class="family-form" id="trip-delete-form" novalidate>
+          <div class="field">
+            <label class="label" for="trip-delete-confirm">${escapeHtml(t('trip.deleteTypeName', { name: trip.name }))}</label>
+            <input class="input" id="trip-delete-confirm" autocomplete="off" placeholder="${escapeHtml(trip.name)}" />
+          </div>
+          <p class="field-error" id="trip-delete-error" role="alert" hidden></p>
+          <div class="sheet-actions">
+            <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+            <button class="btn danger" type="submit" id="trip-delete-submit">${escapeHtml(t('trip.deleteForever'))}</button>
+          </div>
+        </form>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      sheet.querySelector('#trip-delete-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const errorBox = sheet.querySelector('#trip-delete-error');
+        errorBox.hidden = true;
+        const typed = sheet.querySelector('#trip-delete-confirm').value.trim();
+        if (typed !== trip.name) { errorBox.textContent = t('trip.deleteNameMismatch'); errorBox.hidden = false; return; }
+        if (!isOnline()) { errorBox.textContent = t('trip.needsOnline'); errorBox.hidden = false; return; }
+        const button = sheet.querySelector('#trip-delete-submit');
+        setBusy(button, true, t('trip.deleting'));
+        try {
+          await request(`/api/trips/${encodeURIComponent(trip.id)}`, { method: 'DELETE', body: { confirmName: typed }, timeout: 30_000 });
+          close();
+          toast(t('trip.deleted'));
+          await refreshTrips();
+          navigate('/trips');
+        } catch (error) {
+          errorBox.textContent = error.message || t('trip.deleteFailed');
+          errorBox.hidden = false;
+          setBusy(button, false);
+        }
+      });
+    },
+  });
+}
