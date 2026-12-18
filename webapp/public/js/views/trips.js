@@ -45,9 +45,9 @@ function tripCardHtml(trip, data) {
           <span class="trip-status ${expired ? 'is-expired' : 'is-active'}">${escapeHtml(expired ? t('trip.statusExpired') : t('trip.statusActive'))}</span>
         </div>
         <div class="trip-card-stats">
-          <span><small>${t('trip.budgetLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalBudgetMinor, { currency }))}</strong></span>
-          <span><small>${t('trip.spentLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalExpenseMinor, { currency }))}</strong></span>
-          <span><small>${t('trip.remainingLabel')}</small><strong>${escapeHtml(fmtMoney(summary.netRemainingMinor, { currency }))}</strong></span>
+          <span><small>${t('trip.budgetLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalBudgetMinor, { currency, decimals: 0 }))}</strong></span>
+          <span><small>${t('trip.spentLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalExpenseMinor, { currency, decimals: 0 }))}</strong></span>
+          <span><small>${t('trip.remainingLabel')}</small><strong>${escapeHtml(fmtMoney(summary.netRemainingMinor, { currency, decimals: 0 }))}</strong></span>
         </div>
       </a>
       ${isHead ? `<button class="icon-btn trip-card-edit" type="button" data-trip-edit="${escapeHtml(trip.id)}" aria-label="${escapeHtml(t('trip.editTrip'))}" title="${escapeHtml(t('trip.editTrip'))}">${icon('edit', 17)}</button>` : ''}
@@ -229,33 +229,42 @@ export function openJoinTripSheet({ root, code = '', autoSubmit = false }) {
   });
 }
 
-export function openCreateTripSheet({ root, entitlements, quota }) {
-  const defaultCurrency = 'BDT';
+export function openCreateTripSheet({ root, entitlements, quota, trip = null, categoryBudgets = [], onSaved = null }) {
+  const editing = !!trip;
+  const defaultCurrency = trip?.currency || 'BDT';
   const categories = TRIP_CATEGORY_DEFAULTS;
   const max = Number(quota?.max ?? entitlements?.max_trips_per_month ?? 2);
   const used = Number(quota?.used ?? entitlements?.trips_used_this_month ?? 0);
   const remaining = Math.max(max - used, 0);
   const currencyOptions = TRIP_CURRENCIES.includes(defaultCurrency)
     ? TRIP_CURRENCIES : [defaultCurrency, ...TRIP_CURRENCIES];
+  const minorToInput = (minor, currency) => {
+    const decimals = currency === 'JPY' || currency === 'KRW' ? 0 : 2;
+    return (Number(minor || 0) / 10 ** decimals).toFixed(decimals).replace(/\.00$/, '');
+  };
+  const budgetByKey = new Map((categoryBudgets || []).map((row) => [row.category_key, row.budget_minor]));
+  const validValue = editing && trip.valid_until
+    ? new Date(Number(trip.valid_until)).toISOString().slice(0, 10)
+    : todayInputValue(Date.now() + 7 * 86400000);
 
   openSheet({
-    title: t('trip.createTitle'),
+    title: editing ? t('trip.editTitle') : t('trip.createTitle'),
     fullscreen: true,
     className: 'trip-create-sheet',
     render: () => `
       <div class="sheet-head">
         <div>
-          <p class="field-hint">${escapeHtml(t('trip.quota', { used: localizeDigits(String(used)), max: localizeDigits(String(max)) }))}</p>
-          <h2 class="sheet-title">${escapeHtml(t('trip.createTitle'))}</h2>
+          ${editing ? '' : `<p class="field-hint">${escapeHtml(t('trip.quota', { used: localizeDigits(String(used)), max: localizeDigits(String(max)) }))}</p>`}
+          <h2 class="sheet-title">${escapeHtml(editing ? t('trip.editTitle') : t('trip.createTitle'))}</h2>
         </div>
         <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
-        <p class="sheet-hint">${escapeHtml(t('trip.createHint', { remaining: localizeDigits(String(remaining)) }))}</p>
+        ${editing ? '' : `<p class="sheet-hint">${escapeHtml(t('trip.createHint', { remaining: localizeDigits(String(remaining)) }))}</p>`}
         <form class="family-form trip-create-form" id="trip-create-form" novalidate>
           <div class="field">
             <label class="label" for="trip-name">${escapeHtml(t('trip.nameLabel'))}</label>
-            <input class="input" id="trip-name" maxlength="80" autocomplete="off" placeholder="${escapeHtml(t('trip.namePlaceholder'))}" />
+            <input class="input" id="trip-name" maxlength="80" autocomplete="off" placeholder="${escapeHtml(t('trip.namePlaceholder'))}" value="${escapeHtml(trip?.name || '')}" />
           </div>
           <div class="form-row">
             <div class="field">
@@ -266,32 +275,32 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
             </div>
             <div class="field">
               <label class="label" for="trip-planned">${escapeHtml(t('trip.plannedMembers'))}</label>
-              <input class="input" id="trip-planned" inputmode="numeric" min="1" max="500" value="10" />
+              <input class="input" id="trip-planned" inputmode="numeric" min="1" max="500" value="${escapeHtml(String(trip?.planned_members || 10))}" />
             </div>
           </div>
           <div class="form-row">
             <div class="field">
               <label class="label" for="trip-start">${escapeHtml(t('trip.startDate'))}</label>
-              <input class="input" id="trip-start" type="date" value="${todayInputValue()}" />
+              <input class="input" id="trip-start" type="date" value="${escapeHtml(trip?.start_date || todayInputValue())}" />
             </div>
             <div class="field">
               <label class="label" for="trip-end">${escapeHtml(t('trip.endDate'))}</label>
-              <input class="input" id="trip-end" type="date" value="${todayInputValue()}" />
+              <input class="input" id="trip-end" type="date" value="${escapeHtml(trip?.end_date || todayInputValue())}" />
             </div>
           </div>
           <div class="field">
             <label class="label" for="trip-valid">${escapeHtml(t('trip.validUntil'))}</label>
-            <input class="input" id="trip-valid" type="date" value="${todayInputValue(Date.now() + 7 * 86400000)}" />
+            <input class="input" id="trip-valid" type="date" value="${escapeHtml(validValue)}" />
             <p class="field-hint">${escapeHtml(t('trip.validHint'))}</p>
           </div>
           <div class="form-row">
             <div class="field">
               <label class="label" for="trip-total-budget">${escapeHtml(t('trip.totalBudget'))}</label>
-              <input class="input" id="trip-total-budget" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <input class="input" id="trip-total-budget" inputmode="decimal" autocomplete="off" placeholder="0" value="${editing ? escapeHtml(minorToInput(trip.total_budget_minor, defaultCurrency)) : ''}" />
             </div>
             <div class="field">
               <label class="label" for="trip-per-head">${escapeHtml(t('trip.perHeadBudget'))}</label>
-              <input class="input" id="trip-per-head" inputmode="decimal" autocomplete="off" placeholder="0" />
+              <input class="input" id="trip-per-head" inputmode="decimal" autocomplete="off" placeholder="0" value="${editing ? escapeHtml(minorToInput(trip.per_head_budget_minor, defaultCurrency)) : ''}" />
               <p class="field-hint">${escapeHtml(t('trip.perHeadHint'))}</p>
             </div>
           </div>
@@ -301,18 +310,18 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
               ${categories.map((cat) => `
                 <div class="field">
                   <label class="label" for="tcb-${cat.key}">${escapeHtml(t(`trip.cat.${cat.key}`))}</label>
-                  <input class="input" id="tcb-${cat.key}" data-cat-key="${cat.key}" inputmode="decimal" autocomplete="off" placeholder="0" />
+                  <input class="input" id="tcb-${cat.key}" data-cat-key="${cat.key}" inputmode="decimal" autocomplete="off" placeholder="0" value="${budgetByKey.has(cat.key) ? escapeHtml(minorToInput(budgetByKey.get(cat.key), defaultCurrency)) : ''}" />
                 </div>`).join('')}
             </div>
           </details>
           <div class="field">
             <label class="label" for="trip-footer">${escapeHtml(t('trip.footerNote'))} <span class="field-hint">${escapeHtml(t('dashboard.optional'))}</span></label>
-            <input class="input" id="trip-footer" maxlength="200" value="অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না" />
+            <input class="input" id="trip-footer" maxlength="200" value="${escapeHtml(editing ? (trip.report_footer_note || '') : 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না')}" />
           </div>
           <p class="field-error" id="trip-create-error" role="alert" hidden></p>
           <div class="trip-create-actions">
             <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
-            <button class="btn primary" id="trip-create-submit" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.createButton'))}</button>
+            <button class="btn primary" id="trip-create-submit" type="submit">${icon('check', 18)} ${escapeHtml(editing ? t('trip.updateButton') : t('trip.createButton'))}</button>
           </div>
         </form>
       </div>`,
@@ -324,7 +333,7 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
       const totalInput = sheet.querySelector('#trip-total-budget');
       const perHeadInput = sheet.querySelector('#trip-per-head');
       const errorBox = sheet.querySelector('#trip-create-error');
-      let perHeadTouched = false;
+      let perHeadTouched = editing;
       const recalcPerHead = () => {
         if (perHeadTouched) return;
         const currency = currencySelect.value;
@@ -378,10 +387,10 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
           }
         });
         const button = sheet.querySelector('#trip-create-submit');
-        setBusy(button, true, t('trip.creating'));
+        setBusy(button, true, editing ? t('trip.updating') : t('trip.creating'));
         try {
-          const response = await request('/api/trips', {
-            method: 'POST',
+          const response = await request(editing ? `/api/trips/${encodeURIComponent(trip.id)}` : '/api/trips', {
+            method: editing ? 'PATCH' : 'POST',
             body: {
               name, currency, start_date: startDate, end_date: endDate, valid_until: validUntil,
               planned_members: planned, total_budget_minor: totalMinor,
@@ -392,6 +401,14 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
             timeout: 30_000,
           });
           const payload = response?.data || {};
+          if (editing && payload.trip?.id) {
+            await applyTripSnapshot(payload);
+            close();
+            toast(t('trip.updated'));
+            window.dispatchEvent(new Event('wp:changed'));
+            if (typeof onSaved === 'function') await onSaved(payload);
+            return;
+          }
           if (payload.trip?.id) {
             await applyTripSnapshot({ ...payload, trips: undefined });
             close();
@@ -400,9 +417,9 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
             navigate(`/trip/${payload.trip.id}`);
             return;
           }
-          throw new Error(t('trip.createFailed'));
+          throw new Error(t(editing ? 'trip.updateFailed' : 'trip.createFailed'));
         } catch (error) {
-          showError(error.message || t('trip.createFailed'));
+          showError(error.message || t(editing ? 'trip.updateFailed' : 'trip.createFailed'));
           setBusy(button, false);
         }
       });

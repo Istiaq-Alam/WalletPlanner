@@ -92,16 +92,17 @@ export function fmtWalletMoney(minor, currency = null) {
 }
 
 /** minor units (cents) -> display string. `currency` overrides the base currency. */
-export function fmtMoney(minor, { compact = false, currency = null } = {}) {
+export function fmtMoney(minor, { compact = false, currency = null, decimals = null } = {}) {
   const settings = getSettings();
   const info = currencyInfo(currency || settings.currency);
   const value = (Number(minor) || 0) / 10 ** info.decimals;
+  const digits = decimals === null ? (compact ? 0 : info.decimals) : Math.max(0, Math.min(6, Number(decimals) || 0));
   if (currentLanguage() === 'bn') {
     // Bangla digits, and the symbol of the chosen currency in front.
     const sign = value < 0 ? '-' : '';
     const body = new Intl.NumberFormat(numberLocale(), {
-      minimumFractionDigits: compact ? 0 : info.decimals,
-      maximumFractionDigits: compact ? 0 : info.decimals,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
       notation: compact ? 'compact' : 'standard',
     }).format(Math.abs(value));
     return `${sign}${info.symbol}${localizeDigits(body)}`;
@@ -110,12 +111,12 @@ export function fmtMoney(minor, { compact = false, currency = null } = {}) {
     return new Intl.NumberFormat(currency ? info.locale : (settings.locale || info.locale), {
       style: 'currency',
       currency: info.code,
-      minimumFractionDigits: compact ? 0 : info.decimals,
-      maximumFractionDigits: compact ? 0 : info.decimals,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
       notation: compact ? 'compact' : 'standard',
     }).format(value);
   } catch {
-    return `${info.symbol}${value.toFixed(info.decimals)}`;
+    return `${info.symbol}${value.toFixed(digits)}`;
   }
 }
 

@@ -5816,6 +5816,27 @@ a,
   gap: 12px;
 }
 
+.trip-card-wrap {
+  position: relative;
+}
+
+.trip-card-wrap.has-edit .trip-card-head {
+  padding-right: 44px;
+}
+
+.trip-card-edit {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: var(--text-secondary);
+}
+
 .trip-card {
   display: grid;
   gap: 12px;
