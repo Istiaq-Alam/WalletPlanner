@@ -22,6 +22,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/skins.css" />
+  <script type="module" src="/js/ui.js"></script>
   <script nonce="${nonce}">
     (function () {
       try {
@@ -111,6 +112,27 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
     .panel-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
     .panel-head .count { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
     .panel-body { padding: 6px 0; }
+
+    /* Paid plan requests: pending first, with payment details and actions. */
+    .plan-requests { border-color: color-mix(in srgb, var(--accent-primary) 32%, var(--border-subtle)); }
+    .plan-requests.has-pending .panel-head { background: color-mix(in srgb, var(--accent-primary) 9%, var(--surface-card)); }
+    .plan-request-row { display: flex; align-items: flex-start; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--divider); font-size: 13px; }
+    .plan-request-row:last-child { border-bottom: 0; }
+    .plan-request-row.is-pending { background: color-mix(in srgb, var(--accent-primary) 5%, transparent); }
+    .plan-request-main { flex: 1; min-width: 0; display: grid; gap: 7px; }
+    .plan-request-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+    .plan-request-top strong { font-size: 14px; overflow-wrap: anywhere; }
+    .plan-request-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 12px; }
+    .plan-request-meta span { display: grid; gap: 1px; min-width: 0; font-size: 12px; color: var(--text-primary); overflow-wrap: anywhere; }
+    .plan-request-meta small { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); }
+    .plan-request-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 0 0 auto; }
+    .plan-request-actions .btn { min-height: 38px; }
+    .pay-method { text-transform: capitalize; }
+    @media (max-width: 640px) {
+      .plan-request-row { flex-direction: column; padding: 13px 14px; }
+      .plan-request-actions { width: 100%; }
+      .plan-request-actions .btn { flex: 1 1 auto; min-height: 44px; }
+    }
 
     .u-row {
       display: grid; grid-template-columns: 40px minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) auto;
@@ -773,6 +795,39 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         }
         button.disabled = false;
       });
+    }
+
+    function planRequestCard(order, showUser = false) {
+      const pending = order.status === 'pending';
+      const method = String(order.payment_method || '').toLowerCase();
+      const methodLabel = method === 'bkash' ? 'bKash' : method === 'nagad' ? 'Nagad' : method === 'bank' ? 'Bank' : (order.payment_method || '—');
+      const statusClass = order.status === 'approved' ? 'pill-on' : order.status === 'rejected' ? 'pill-off' : pending ? 'pill-admin' : 'pill-user';
+      const actions = pending
+        ? \`<div class="plan-request-actions">
+            <button class="btn sm primary" type="button" data-order-action="approve" data-user-action="approve" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Approve</button>
+            <button class="btn sm" type="button" data-order-action="reject" data-user-action="reject" data-user-order="\${escapeHtml(order.id)}" data-order-id="\${escapeHtml(order.id)}">Reject</button>
+          </div>\`
+        : '';
+      return \`
+        <div class="plan-request-row \${pending ? 'is-pending' : ''}">
+          <div class="plan-request-main">
+            <div class="plan-request-top">
+              <strong>\${escapeHtml(order.name_en || order.plan_code || 'Plan')}</strong>
+              <span class="pill \${statusClass}">\${escapeHtml(order.status || 'pending')}</span>
+              <span class="pill pill-user pay-method">\${escapeHtml(methodLabel)}</span>
+              <span style="font-size:12px;color:var(--text-tertiary)">\${escapeHtml(when(order.created_at))}</span>
+            </div>
+            \${showUser ? \`<div style="font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere">\${escapeHtml(order.user_email || order.user_name || order.user_id || '')}</div>\` : ''}
+            <div class="plan-request-meta">
+              <span><small>Amount & duration</small>\${escapeHtml(money(order.amount_minor, order.currency || 'BDT'))} · \${Number(order.duration_days || 30)} days</span>
+              <span><small>\${escapeHtml(method === 'bank' ? 'Sender account' : methodLabel + ' number')}</small>\${escapeHtml(order.sender_number || '—')}</span>
+              <span><small>Transaction ID</small>\${escapeHtml(order.transaction_id || '—')}</span>
+              <span><small>Request ID</small>\${escapeHtml(order.id || '—')}</span>
+              \${order.admin_note ? \`<span><small>Admin note</small>\${escapeHtml(order.admin_note)}</span>\` : ''}
+            </div>
+          </div>
+          \${actions}
+        </div>\`;
     }
 
     async function renderOverview() {
