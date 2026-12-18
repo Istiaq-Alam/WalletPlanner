@@ -22,6 +22,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/app.css" />
   <link rel="stylesheet" href="/css/skins.css" />
+  <link rel="stylesheet" href="/css/performance.css" />
   <script type="module" src="/js/ui.js"></script>
   <script nonce="${nonce}">
     (function () {
@@ -34,6 +35,16 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         var skin = raw.skin;
         if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
         document.documentElement.dataset.skin = skin;
+        var savedPerf = localStorage.getItem('wp_perf_mode');
+        var perf = savedPerf === 'low' || savedPerf === 'high' ? savedPerf : 'high';
+        if (savedPerf !== 'low' && savedPerf !== 'high') {
+          var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+          var mem = Number(navigator.deviceMemory || 0), cores = Number(navigator.hardwareConcurrency || 0);
+          var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+          if ((conn && conn.saveData) || /^(slow-2g|2g)$/.test(String(conn && conn.effectiveType || ''))
+            || (mem && mem <= 2) || (cores && cores <= 2) || (coarse && mem && cores && mem <= 4 && cores <= 4)) perf = 'low';
+        }
+        document.documentElement.dataset.perf = perf;
       } catch (e) { /* defaults are fine */ }
     })();
   </script>

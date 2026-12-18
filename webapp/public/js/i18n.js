@@ -103,6 +103,14 @@ export function setLanguage(code) {
   if (!meta) return false;
   saveSettings({ lang: meta.code });
   document.documentElement.lang = meta.code;
+  // The Bangla web font loads only when Bangla is selected; English has none.
+  if (meta.code === 'bn' && !document.querySelector('link[data-hind-font]')) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.dataset.hindFont = '1';
+    link.href = 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap';
+    document.head.appendChild(link);
+  }
   document.documentElement.dir = meta.dir;
   applyTranslations(document);
   window.dispatchEvent(new CustomEvent('wp:lang-changed', { detail: { lang: meta.code } }));

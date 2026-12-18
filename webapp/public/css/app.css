@@ -5184,7 +5184,13 @@ a,
   border-radius: 12px;
 }
 
-.family-strip .strip-main { overflow: hidden; }
+.family-strip .strip-main {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1px;
+  overflow: hidden;
+}
 .family-strip .strip-title,
 .family-strip .strip-sub {
   overflow: hidden;

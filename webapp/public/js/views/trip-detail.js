@@ -465,7 +465,7 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
     title: editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')),
     render: () => `
       <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(editing ? t('trip.editEntry') : (initialType === 'income' ? t('trip.addIncome') : t('trip.addExpense')))}</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <form class="family-form" id="trip-tx-form" novalidate>
@@ -729,7 +729,7 @@ function wireInsights(root, ctx) {
       title: t('trip.myPersonalCash'),
       render: () => `
         <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.myPersonalCash'))}</h2>
-          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
         </div>
         <div class="sheet-body">
           <p class="sheet-hint">${escapeHtml(t('trip.privateCashHint'))}</p>
@@ -1148,7 +1148,7 @@ function wireMembers(root, ctx) {
       title: t('trip.extendValidity'),
       render: () => `
         <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.extendValidity'))}</h2>
-          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
         </div>
         <div class="sheet-body">
           <p class="sheet-hint">${escapeHtml(t('trip.extendHint'))}</p>

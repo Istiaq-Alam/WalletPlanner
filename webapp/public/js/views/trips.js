@@ -225,7 +225,7 @@ export function openCreateTripSheet({ root, entitlements, quota }) {
           <p class="field-hint">${escapeHtml(t('trip.quota', { used: localizeDigits(String(used)), max: localizeDigits(String(max)) }))}</p>
           <h2 class="sheet-title">${escapeHtml(t('trip.createTitle'))}</h2>
         </div>
-        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
       </div>
       <div class="sheet-body">
         <p class="sheet-hint">${escapeHtml(t('trip.createHint', { remaining: localizeDigits(String(remaining)) }))}</p>
