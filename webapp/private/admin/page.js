@@ -842,6 +842,10 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       const subscriptions = subs.subscriptions || [];
       const orders = subs.orders || [];
       const pendingOrders = orders.filter((order) => order.status === 'pending');
+      const requestOrders = orders.slice().sort((a, b) => (
+        (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)
+        || Number(b.created_at || 0) - Number(a.created_at || 0)
+      ));
 
       setHtml(\`
         <div class="admin-head">
@@ -855,6 +859,13 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
           \${statCard({ label: 'Tracked volume', value: money(overview.volume_minor), sub: 'income plus expense' })}
           \${statCard({ label: 'Recent sign-ups', value: String(overview.recent_signups.length), sub: 'last five accounts' })}
         </div>
+
+        <section class="panel plan-requests \${pendingOrders.length ? 'has-pending' : ''}">
+          <div class="panel-head"><h2>Plan requests</h2><span class="count">\${pendingOrders.length} pending · \${orders.length} total</span></div>
+          <div class="panel-body">
+            \${requestOrders.length ? requestOrders.slice(0, 60).map((order) => planRequestCard(order, true)).join('') : '<div class="empty-state">No plan requests yet. New payment requests from users will appear here.</div>'}
+          </div>
+        </section>
 
         <section class="panel">
           <div class="panel-head">
@@ -907,21 +918,6 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         </section>
 
         <section class="panel">
-          <div class="panel-head"><h2>Subscription orders</h2><span class="count">\${pendingOrders.length} pending · \${orders.length} total</span></div>
-          <div class="panel-body">
-            \${orders.length ? orders.slice(0, 30).map((order) => \`
-              <div class="list-row">
-                <span class="grow">
-                  <div>\${escapeHtml(order.user_email || order.user_name || order.user_id)} · \${escapeHtml(order.name_en || order.plan_code)} · \${Number(order.duration_days)} days</div>
-                  <div class="muted">\${escapeHtml(order.payment_method)} · \${escapeHtml(money(order.amount_minor, order.currency || 'BDT'))} · sender \${escapeHtml(order.sender_number || '')} · trx \${escapeHtml(order.transaction_id || '')} · \${escapeHtml(when(order.created_at))}</div>
-                </span>
-                <span class="pill \${order.status === 'approved' ? 'pill-on' : order.status === 'rejected' ? 'pill-off' : 'pill-user'}">\${escapeHtml(order.status)}</span>
-                \${order.status === 'pending' ? \`<button class="btn sm primary" type="button" data-order-action="approve" data-order-id="\${escapeHtml(order.id)}">Approve</button><button class="btn sm" type="button" data-order-action="reject" data-order-id="\${escapeHtml(order.id)}">Reject</button>\` : ''}
-              </div>\`).join('') : '<div class="empty-state">No subscription orders yet.</div>'}
-          </div>
-        </section>
-
-        <section class="panel">
           <div class="panel-head"><h2>Active subscriptions</h2><span class="count">\${subscriptions.length} records</span></div>
           <div class="panel-body">
             \${subscriptions.length ? subscriptions.slice(0, 30).map((sub) => \`
@@ -967,7 +963,10 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       const grantPlans = plans.filter((plan) => plan.code !== 'free');
       if (!grantPlans.length) grantPlans.push({ code: 'family', name_en: 'WalletFamily' });
       const userSubs = subs.subscriptions || [];
-      const userOrders = subs.orders || [];
+      const userOrders = (subs.orders || []).slice().sort((a, b) => (
+        (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)
+        || Number(b.created_at || 0) - Number(a.created_at || 0)
+      ));
       const activeSub = userSubs.find((sub) => sub.effective_status === 'active' || sub.effective_status === 'grace') || userSubs[0] || null;
 
       setHtml(\`
@@ -1033,12 +1032,13 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
               <button class="btn sm primary" type="button" data-sub-grant>Grant / Extend</button>
               <button class="btn sm danger" type="button" data-sub-revoke \${activeSub ? '' : 'disabled'}>Revoke</button>
             </div>
-            \${userOrders.length ? \`<div style="display:grid;gap:6px">
-              \${userOrders.slice(0, 5).map((order) => \`<div class="muted" style="font-size:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-                <span>\${escapeHtml(order.status)} · \${escapeHtml(order.plan_code)} · \${Number(order.duration_days)} days · \${escapeHtml(money(order.amount_minor, order.currency || 'BDT'))} · trx \${escapeHtml(order.transaction_id || '')}</span>
-                \${order.status === 'pending' ? \`<button class="btn sm primary" type="button" data-user-order="\${escapeHtml(order.id)}" data-user-action="approve">Approve</button><button class="btn sm" type="button" data-user-order="\${escapeHtml(order.id)}" data-user-action="reject">Reject</button>\` : ''}
-              </div>\`).join('')}
-            </div>\` : ''}
+          </div>
+        </section>
+
+        <section class="panel plan-requests \${userOrders.some((order) => order.status === 'pending') ? 'has-pending' : ''}">
+          <div class="panel-head"><h2>Plan & payment requests</h2><span class="count">\${userOrders.filter((order) => order.status === 'pending').length} pending · \${userOrders.length} total</span></div>
+          <div class="panel-body">
+            \${userOrders.length ? userOrders.map((order) => planRequestCard(order, false)).join('') : '<div class="empty-state">No plan requests from this user yet.</div>'}
           </div>
         </section>
 

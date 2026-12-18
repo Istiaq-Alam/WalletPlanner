@@ -748,20 +748,19 @@ export function startSyncLoop() {
   if (started) return;
   started = true;
 
-  const safeSync = (force = false) => {
-    if (document.visibilityState !== 'visible') return;
-    // Lite mode syncs less often automatically; the sync button still forces it.
-    if (!force && isLowEnd() && Date.now() - lastAutoSync < 170_000) return;
-    lastAutoSync = Date.now();
-    syncNow({ force });
-  };
   let lastAutoSync = 0;
-  window.addEventListener('online', () => safeSync());
+  // Automatic syncs run every 60 s. Lite mode slows them to about 3 minutes.
+  // Local edits and the sync button always sync at once.
+  const safeSync = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (isLowEnd() && Date.now() - lastAutoSync < 170_000) return;
+    lastAutoSync = Date.now();
+    syncNow();
+  };
+  window.addEventListener('online', safeSync);
   window.addEventListener('offline', () => emitSync({ state: 'offline', pending: 0 }));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') safeSync();
-  });
-  window.addEventListener('wp:changed', () => { safeSync(true); });
+  document.addEventListener('visibilitychange', safeSync);
+  window.addEventListener('wp:changed', () => { lastAutoSync = Date.now(); syncNow(); });
   // Queued changes that could not go up (offline, server down) retry sooner
   // than the regular interval.
   window.addEventListener('wp:sync', (event) => {

@@ -6,7 +6,7 @@
 
 import {
   escapeHtml, icon, toast, openSheet, closeSheet, setBusy, fmtMoney, fmtDate,
-  parseAmountToMinor, currencyName, todayInputValue, inputValueToMs, receiptObjectUrl,
+  parseAmountToMinor, currencyName, todayInputValue, inputValueToMs,
 } from '../ui.js';
 import { t, localizeDigits } from '../i18n.js';
 import {
