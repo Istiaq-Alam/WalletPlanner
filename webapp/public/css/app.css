@@ -2424,17 +2424,19 @@ a.setting-row { text-decoration: none; }
 
 /* Confirm dialogs stay small and tight: a title, one line of text, two keys. */
 .sheet.is-confirm {
-  max-width: 384px;
-  padding-bottom: calc(var(--safe-bottom) + 2px);
+  max-width: 400px;
+  padding-bottom: calc(var(--safe-bottom) + 12px);
 }
 
-.sheet.is-confirm .sheet-head { padding: 16px 18px 2px; }
+.sheet.is-confirm .sheet-head { padding: 16px 18px 4px; }
+
+.sheet.is-confirm .sheet-title { font-size: var(--fs-md); line-height: 1.3; }
 
 .sheet-message {
   margin: 0;
   padding: 0 18px;
   font-size: var(--fs-sm);
-  line-height: 1.55;
+  line-height: 1.45;
   color: var(--text-secondary);
 }
 

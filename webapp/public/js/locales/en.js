@@ -843,7 +843,7 @@ export default {
     pdfReady: 'Family PDF is ready to print or save.',
     deleteFamily: 'Delete family',
     deleteFamilyTitle: 'Delete family?',
-    deleteFamilyMessage: 'This deletes the family, every family transaction and all member links. Download the family data first if you want a copy. This cannot be undone.',
+    deleteFamilyMessage: 'This deletes the family and all its transactions for every member. This cannot be undone.',
     deletedFamily: 'Family deleted.',
     joinSubtitle: 'Share household money without double counting.',
     introLabel: 'Family wallet',
