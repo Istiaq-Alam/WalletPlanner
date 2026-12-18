@@ -503,26 +503,130 @@ async function handleTripMePatch(request, env, auth, tripId) {
   return json({ data: { member: sanitizeMember(saved, auth.user.id) } });
 }
 
+async function sendTripInviteEmail(env, { toEmail, recipientName, inviterName, trip, code, joinUrl, authUrl, expiresAt, accountExists }) {
+  const safeTrip = esc(trip.name);
+  const safeInviter = esc(inviterName || 'The trip head');
+  const safeName = esc(recipientName || toEmail.split('@')[0]);
+  const safeCode = esc(code);
+  const safeJoinUrl = esc(joinUrl);
+  const safeAuthUrl = esc(authUrl);
+  const expiryText = esc(new Date(expiresAt).toISOString().slice(0, 10));
+  const subject = accountExists
+    ? `${inviterName || 'The trip head'} invited you to join ${trip.name} on WalletPlanner`
+    : `You are invited to ${trip.name} on WalletPlanner — install and join`;
+  const intro = accountExists
+    ? `<p style="color:#334155;line-height:1.6">Hi ${safeName}, you already have a WalletPlanner account. Sign in and open the invite link, or enter the code in WalletTrip → Join with code.</p>`
+    : `<p style="color:#334155;line-height:1.6">Hi ${safeName}, you do not have a WalletPlanner account yet. Create a free account, install the app, then join the trip.</p>`;
+  const installSteps = accountExists ? '' : `
+    <div style="margin:18px 0;padding:14px 16px;border-radius:12px;background:#F6F8F7;color:#334155;line-height:1.6">
+      <strong style="display:block;margin-bottom:6px;color:#0f172a">How to install WalletPlanner</strong>
+      <ol style="margin:0;padding-left:18px">
+        <li>Open the account link on your phone and create your free account with this email.</li>
+        <li>Install the app on your home screen: Android Chrome menu → Install app (or Add to Home screen); iPhone Safari Share → Add to Home Screen.</li>
+        <li>Sign in. The invite link opens WalletTrip, or enter the code below.</li>
+      </ol>
+    </div>`;
+  const actionUrl = accountExists ? safeJoinUrl : safeAuthUrl;
+  const actionLabel = accountExists ? 'Open WalletTrip invite' : 'Create account and join';
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#0f172a">
+      <h2 style="margin:0 0 10px;color:#078A6E">Join ${safeTrip} on WalletPlanner</h2>
+      <p style="color:#334155;line-height:1.6;margin:0 0 12px"><strong>${safeInviter}</strong> invited you to join the trip <strong>${safeTrip}</strong> (${esc(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${esc(trip.end_date)}` : ''}).</p>
+      ${intro}
+      <div style="margin:18px 0;padding:16px;border-radius:12px;background:#EAF8F4;border:1px solid #BDE8DC;text-align:center">
+        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#0f6f5c;margin-bottom:4px">Invite code</div>
+        <div style="font-size:28px;font-weight:800;letter-spacing:0.18em;color:#078A6E">${safeCode}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:6px">Expires on ${expiryText}</div>
+      </div>
+      ${installSteps}
+      <p style="margin:18px 0"><a href="${actionUrl}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#078A6E;color:#ffffff;text-decoration:none;font-weight:700">${actionLabel}</a></p>
+      <p style="color:#64748b;font-size:13px;line-height:1.5;margin:0">Or open this link in your browser:<br /><a href="${safeJoinUrl}" style="color:#078A6E">${safeJoinUrl}</a></p>
+      <p style="color:#64748b;font-size:12px;line-height:1.5;margin-top:18px">If you were not expecting this invite, you can ignore this email.</p>
+    </div>`;
+  return sendMail(env, { to: toEmail, subject, html });
+}
+
 async function handleTripInviteCreate(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   if (!isManager(member)) return fail(403, 'Only the trip head can create invites', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
   const body = await readJson(request);
+  const rawEmail = String(body.email || body.target_email || '').trim().toLowerCase();
+  if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    return fail(422, 'Enter a valid email address', 'invalid_email');
+  }
+  const targetEmail = rawEmail ? rawEmail.slice(0, 200) : null;
+  let targetUser = null;
+  if (targetEmail) {
+    targetUser = await env.DB.prepare(
+      'SELECT id, email, name FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL LIMIT 1'
+    ).bind(targetEmail).first();
+    if (targetUser?.id) {
+      const existingMember = await getTripMember(env, tripId, targetUser.id);
+      if (existingMember) {
+        return fail(409, 'This email is already a member of this trip', 'already_member');
+      }
+    }
+  }
   const now = nowMs();
   const code = newInviteCode();
   const inviteId = newId('tinv');
+  const expiresAt = now + TRIP_INVITE_TTL_MS;
   await env.DB.prepare(
     `INSERT INTO trip_invites (id, trip_id, created_by_user_id, invite_code, target_email, status, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
-  ).bind(
-    inviteId, tripId, auth.user.id, code,
-    body.target_email ? String(body.target_email).trim().toLowerCase().slice(0, 200) : null,
-    now + TRIP_INVITE_TTL_MS, now,
-  ).run();
+  ).bind(inviteId, tripId, auth.user.id, code, targetEmail, expiresAt, now).run();
   const invite = await env.DB.prepare('SELECT * FROM trip_invites WHERE id = ?').bind(inviteId).first();
+  let emailSent = false;
+  let emailError = '';
+  if (targetEmail) {
+    const origin = new URL(request.url).origin;
+    const joinPath = `/trip/join/${code}`;
+    const joinUrl = `${origin}${joinPath}`;
+    const authUrl = `${origin}/auth?next=${encodeURIComponent(joinPath)}`;
+    try {
+      await sendTripInviteEmail(env, {
+        toEmail: targetEmail,
+        recipientName: targetUser?.name || '',
+        inviterName: member.display_name || '',
+        trip,
+        code,
+        joinUrl,
+        authUrl,
+        expiresAt,
+        accountExists: Boolean(targetUser),
+      });
+      emailSent = true;
+    } catch (error) {
+      emailError = error?.message || 'Email send failed';
+      console.warn('Trip invite email failed:', emailError);
+    }
+    if (targetUser?.id) {
+      try {
+        await insertNotification(env, {
+          userId: targetUser.id,
+          tripId,
+          kind: 'trip_invite',
+          title: `Trip invite: ${trip.name}`,
+          body: `${member.display_name || 'Trip head'} invited you to join. Open WalletTrip and use invite code ${code}.`,
+          now,
+        });
+      } catch (error) {
+        console.warn('Trip invite notification failed:', error?.message || error);
+      }
+    }
+  }
   return json({
-    data: { invite, join_path: `/trip/join/${code}`, trip_name: trip.name },
+    data: {
+      invite,
+      join_path: `/trip/join/${code}`,
+      trip_name: trip.name,
+      target_email: targetEmail,
+      account_exists: Boolean(targetUser),
+      email_sent: emailSent,
+      email_error: emailSent ? '' : emailError,
+    },
   }, 201);
 }
 

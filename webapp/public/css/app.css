@@ -6432,3 +6432,38 @@ a,
     animation: none;
   }
 }
+
+/* WalletTrip email invite form */
+.trip-email-invite-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.trip-email-invite-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.trip-email-invite-row .input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.trip-email-invite-row .btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.trip-email-invite-form .field-error { margin: 0; }
+
+@media (max-width: 420px) {
+  .trip-email-invite-row { flex-direction: column; }
+  .trip-email-invite-row .btn { width: 100%; justify-content: center; }
+}

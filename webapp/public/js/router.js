@@ -129,6 +129,8 @@ export async function refresh() {
   if (!route) return;
   if (!signedIn()) {
     if (path === '/auth') return;
+    const next = `${window.location.pathname}${window.location.search}`;
+    if (next && next !== '/auth') history.replaceState({}, '', `/auth?next=${encodeURIComponent(next)}`);
     const { render } = await import('./views/auth.js');
     await render(document.getElementById('view'));
     return;
@@ -154,7 +156,11 @@ async function paintRoute(path) {
 
   if (!signedIn()) {
     document.body.classList.remove('is-onboarding');
-    if (path !== '/auth') history.replaceState({}, '', '/auth');
+    if (path !== '/auth') {
+      const next = `${window.location.pathname}${window.location.search}`;
+      const target = next && next !== '/auth' ? `/auth?next=${encodeURIComponent(next)}` : '/auth';
+      history.replaceState({}, '', target);
+    }
     current = '/auth';
     document.title = t('titles.signIn');
     const { render } = await import('./views/auth.js');
