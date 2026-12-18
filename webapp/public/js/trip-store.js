@@ -90,6 +90,7 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
   const expense = rows.filter((tx) => tx.type === 'expense');
 
   let totalIncomeMinor = 0;
+  let recordedIncomeMinor = 0;
   let totalExpenseMinor = 0;
   const pools = {
     cash: { in: 0, out: 0, remaining: 0 },
@@ -109,6 +110,7 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
     const mode = tx.payment_mode === 'card' ? 'card' : 'cash';
     if (tx.type === 'income') {
       totalIncomeMinor += amount;
+      recordedIncomeMinor += amount;
       pools[mode].in += amount;
     } else {
       totalExpenseMinor += amount;
@@ -140,6 +142,17 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
   const standardFeeMinor = perHeadBudgetMinor > 0
     ? perHeadBudgetMinor
     : Math.round(totalIncomeMinor / activeHeadcount);
+  // Tour income = per-head registration fee of members whose payment is
+  // confirmed (status "done"). Expenses are paid from this tour balance.
+  const confirmedMembersCount = tripMembersList
+    .filter((member) => member.payment_status === 'done').length;
+  const tourBalanceMinor = confirmedMembersCount * standardFeeMinor;
+  totalIncomeMinor = Math.max(tourBalanceMinor, recordedIncomeMinor);
+  // Ledger income already went into the cash/card pools; add the part of the
+  // tour balance that comes from confirmed fees so expenses use it as a source.
+  pools.cash.in += totalIncomeMinor - recordedIncomeMinor;
+  pools.cash.remaining = pools.cash.in - pools.cash.out;
+  pools.card.remaining = pools.card.in - pools.card.out;
   const netRemainingMinor = totalIncomeMinor - totalExpenseMinor;
   const perPersonRemainingStandardMinor = standardFeeMinor - perPersonCostMinor;
 
@@ -164,9 +177,11 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
   }
 
   const settlements = tripMembersList.map((member) => {
-    const paidMinor = paidByMember.get(member.id)
+    const recordedPaidMinor = paidByMember.get(member.id)
       ?? paidByMember.get(`name:${incomeTitleForMember(member).toLowerCase()}`)
       ?? 0;
+    // A member marked as paid has given at least the tour registration fee.
+    const paidMinor = Math.max(recordedPaidMinor, member.payment_status === 'done' ? standardFeeMinor : 0);
     const modes = modeByMember.get(member.id)
       || modeByMember.get(`name:${incomeTitleForMember(member).toLowerCase()}`)
       || { cash: 0, card: 0 };
@@ -200,6 +215,7 @@ export function tripSummary(trip, members = [], categoryBudgets = [], transactio
     totalBudgetMinor,
     perHeadBudgetMinor,
     standardFeeMinor,
+    tourBalanceMinor,
     plannedMembers: Number(trip?.planned_members || headcount),
     actualMembers: tripMembersList.length,
     activeHeadcount,
