@@ -7,6 +7,7 @@
 import { loadAll } from '../store.js';
 import {
   getFamilyState, getMeta, setMeta, getActiveAccount, getActiveUserId, getLocalFile, getSettings,
+  getFamilyQueue, removeFamilyQueueItems,
 } from '../db-offline.js';
 import {
   activeFamilies, familyMembersById, familySummary, canCreateFamily, isFamilyWritable,
@@ -123,33 +124,59 @@ export async function render(root) {
   const invites = Array.isArray(invitesCache[family.id]) ? invitesCache[family.id] : [];
 
   root.className = 'view view-family';
+  const switchHtml = families.length > 1 ? `
+      <div class="field family-switch-field">
+        <label class="label" for="family-switch">${t('family.switchFamily')}</label>
+        <select class="select" id="family-switch">
+          ${families.map((row) => `<option value="${escapeHtml(row.id)}" ${row.id === family.id ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}
+        </select>
+      </div>` : '';
+  const pendingHtml = pendingCount ? `<p class="family-pending-note" role="status">${icon('cloudOff', 16)}
+      <span>${escapeHtml(t('family.pendingSync', { count: localizeDigits(pendingCount) }))}</span></p>` : '';
+
+  if (!writable) {
+    const isOwner = family.role === 'owner';
+    root.innerHTML = `
+      <div class="page-head family-head">
+        <div class="page-head-main">
+          <h1 class="page-title">${t('family.title')}</h1>
+          <p class="page-sub">${escapeHtml(t('family.subtitle', { name: family.name }))}</p>
+        </div>
+      </div>
+      ${switchHtml}
+      ${pendingHtml}
+      <section class="card family-locked-card" role="status">
+        <span class="family-locked-icon">${icon('lock', 26)}</span>
+        <h2>${escapeHtml(t('family.lockedTitle'))}</h2>
+        <p>${escapeHtml(t(isOwner ? 'family.lockedBodyOwner' : 'family.lockedBodyMember'))}</p>
+        <div class="family-locked-actions">
+          ${isOwner ? `<button class="btn primary block" type="button" data-family-premium>${icon('sparkles', 16)} ${escapeHtml(t('family.lockedRenew'))}</button>` : ''}
+          <button class="btn block" type="button" data-family-export>${icon('download', 16)} ${escapeHtml(t('family.exportButton'))}</button>
+          ${isOwner
+            ? `<button class="btn danger block" type="button" data-family-delete-family>${icon('trash', 16)} ${escapeHtml(t('family.deleteFamily'))}</button>`
+            : `<button class="btn danger block" type="button" data-family-leave>${icon('arrowLeft', 15)} ${escapeHtml(t('family.leave'))}</button>`}
+        </div>
+      </section>`;
+    wireLockedFamily(root, { base, fam, families, family, members, currentUserId });
+    return;
+  }
+
   root.innerHTML = `
     <div class="page-head family-head">
       <div class="page-head-main">
         <h1 class="page-title">${t('family.title')}</h1>
         <p class="page-sub">${escapeHtml(t('family.subtitle', { name: family.name }))}</p>
       </div>
-      ${writable ? `<div class="family-head-actions">
+      <div class="family-head-actions">
+        <button class="btn sm" type="button" data-family-export>${icon('download', 16)} ${t('settings.export')}</button>
         <button class="btn sm" type="button" data-family-entry>${icon('plus', 16)} ${t('family.addEntry')}</button>
         <button class="btn sm primary" type="button" data-family-transfer>${icon('walletArrow', 16)} ${t('family.transfer')}</button>
-      </div>` : ''}
+      </div>
     </div>
 
-    ${families.length > 1 ? `
-      <div class="field family-switch-field">
-        <label class="label" for="family-switch">${t('family.switchFamily')}</label>
-        <select class="select" id="family-switch">
-          ${families.map((row) => `<option value="${escapeHtml(row.id)}" ${row.id === family.id ? 'selected' : ''}>${escapeHtml(row.name)}</option>`).join('')}
-        </select>
-      </div>` : ''}
+    ${switchHtml}
 
-    ${pendingCount ? `<p class="family-pending-note" role="status">${icon('cloudOff', 16)}
-      <span>${escapeHtml(t('family.pendingSync', { count: localizeDigits(pendingCount) }))}</span></p>` : ''}
-
-    ${!writable ? `<div class="family-archive" role="status">
-      ${icon('alert', 18)}
-      <div><strong>${t('family.readonlyTitle')}</strong><span>${t('family.readonlyBody')}</span></div>
-    </div>` : ''}
+    ${pendingHtml}
 
     <div class="segmented segmented-wide family-tabs" role="tablist" aria-label="${escapeHtml(t('family.tabsAria'))}">
       ${[['feed', t('family.tabFeed')], ['insights', t('family.tabInsights')], ['members', t('family.tabMembers')]].map(([id, label]) => `
@@ -715,6 +742,67 @@ function membersHtml({ family, members, me, entitlements, invites, currentUserId
 
 /* -------------------------------- wiring --------------------------------- */
 
+function wireLockedFamily(root, ctx) {
+  const { base, fam, family, members, currentUserId } = ctx;
+  root.querySelector('#family-switch')?.addEventListener('change', (event) => {
+    state.familyId = event.target.value;
+    render(root);
+  });
+  root.querySelectorAll('[data-family-premium]').forEach((button) => {
+    button.addEventListener('click', () => openPremiumSheet({ root }));
+  });
+  root.querySelectorAll('[data-family-export]').forEach((button) => {
+    button.addEventListener('click', () => openFamilyExportSheet({ family, fam, base, members }));
+  });
+  root.querySelectorAll('[data-family-delete-family]').forEach((button) => {
+    button.addEventListener('click', () => deleteFamilyFlow({ root, family }));
+  });
+  root.querySelectorAll('[data-family-leave]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const { confirmSheet } = await import('../ui.js');
+      const ok = await confirmSheet({
+        title: t('family.leaveTitle'), message: t('family.leaveMessage'),
+        confirmLabel: t('family.leave'), danger: true,
+      });
+      if (!ok) return;
+      try {
+        await queueFamilyMemberUpdate({
+          familyId: family.id, memberUserId: currentUserId, data: { leave: true, status: 'left' },
+        });
+        toast(t(isOnline() ? 'family.left' : 'family.leftQueued'));
+        window.dispatchEvent(new Event('wp:changed'));
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    });
+  });
+}
+
+async function deleteFamilyFlow({ root, family }) {
+  const { confirmSheet } = await import('../ui.js');
+  const ok = await confirmSheet({
+    title: t('family.deleteFamilyTitle'), message: t('family.deleteFamilyMessage'),
+    confirmLabel: t('family.deleteFamily'), danger: true,
+  });
+  if (!ok) return;
+  if (!isOnline()) { toast(t('family.needsOnline'), 'error'); return; }
+  try {
+    await request(`/api/family/${encodeURIComponent(family.id)}`, { method: 'DELETE' });
+    const queue = await getFamilyQueue();
+    const seqs = queue
+      .filter((item) => (item.action || item)?.family_id === family.id)
+      .map((item) => item.seq);
+    if (seqs.length) await removeFamilyQueueItems(seqs);
+    if (state.familyId === family.id) state.familyId = null;
+    state.tab = 'feed';
+    await syncNow();
+    toast(t('family.deletedFamily'));
+    window.dispatchEvent(new Event('wp:changed'));
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
 function wireFamily(root, ctx) {
   const { base, fam, families, family, members, me, entitlements, invites, currentUserId, writable } = ctx;
   const allWallets = live(base.wallets);
@@ -796,6 +884,9 @@ function wireFamily(root, ctx) {
   root.querySelector('[data-family-budget]')?.addEventListener('click', () => openFamilyBudgetSheet({ family, root }));
   root.querySelectorAll('[data-family-premium]').forEach((button) => {
     button.addEventListener('click', () => openPremiumSheet({ root }));
+  });
+  root.querySelectorAll('[data-family-export]').forEach((button) => {
+    button.addEventListener('click', () => openFamilyExportSheet({ family, fam, base, members }));
   });
 
   root.querySelector('[data-family-invite]')?.addEventListener('click', () => openFamilyInviteSheet({
@@ -1132,6 +1223,178 @@ function openFamilyBudgetSheet({ family, root }) {
           errorBox.hidden = false;
           setBusy(button, false);
         }
+      });
+    },
+  });
+}
+
+/* ------------------------------- export ---------------------------------- */
+
+function downloadFamilyFile(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function familyExportRows({ family, fam, members, base }) {
+  const categories = new Map((base.categories || []).map((category) => [category.id, category]));
+  const currency = family.currency || 'BDT';
+  const decimals = currencyInfo(currency).decimals;
+  const rows = live(fam.transactions)
+    .filter((tx) => tx.family_id === family.id)
+    .sort((a, b) => Number(a.transaction_at) - Number(b.transaction_at));
+  return rows.map((tx) => {
+    const actor = tx.actor_name_snapshot
+      || memberName(members.find((member) => member.user_id === tx.actor_user_id));
+    const counterparty = tx.counterparty_name_snapshot
+      || memberName(members.find((member) => member.user_id === tx.counterparty_user_id));
+    const isTransfer = tx.kind === 'transfer';
+    const category = categories.get(tx.category_id) || null;
+    const categoryLabel = isTransfer
+      ? `${actor} → ${counterparty}`
+      : (tx.category_name_snapshot || (category ? translateCategoryName(category) : t('transactions.uncategorised')));
+    return {
+      date: new Date(Number(tx.transaction_at)).toISOString().slice(0, 10),
+      type: isTransfer ? t('family.transferBadge') : tx.kind === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
+      member: actor,
+      category: categoryLabel,
+      amount: ((Number(tx.amount_minor) || 0) / 10 ** decimals).toFixed(decimals),
+      currency,
+      note: tx.note || '',
+    };
+  });
+}
+
+function familyExportHeaders() {
+  return [
+    t('settings.reportDate'), t('settings.reportType'), t('family.exportMember'),
+    t('family.exportCategory'), t('settings.reportAmount'), t('settings.reportCurrency'),
+    t('settings.reportNote'),
+  ];
+}
+
+function familyExportLine(row) {
+  return [row.date, row.type, row.member, row.category, row.amount, row.currency, row.note];
+}
+
+function exportFamilyCsv(rows) {
+  const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const lines = [familyExportHeaders().map(csvCell).join(',')];
+  for (const row of rows) lines.push(familyExportLine(row).map(csvCell).join(','));
+  downloadFamilyFile(
+    `${t('family.exportFilePrefix')}-${todayInputValue()}.csv`,
+    '\ufeff' + lines.join('\r\n'),
+    'text/csv;charset=utf-8',
+  );
+  toast(t('family.csvDownloaded'));
+}
+
+function exportFamilyExcel({ family, rows }) {
+  const cell = (value, style = 'body', numeric = false) => `<Cell ss:StyleID="${style}"><Data ss:Type="${numeric ? 'Number' : 'String'}">${escapeHtml(String(value ?? ''))}</Data></Cell>`;
+  const line = (values) => `<Row>${values.join('')}</Row>`;
+  const head = line(familyExportHeaders().map((value) => cell(value, 'head')));
+  const body = rows.map((row) => line([
+    cell(row.date), cell(row.type), cell(row.member), cell(row.category),
+    cell(row.amount, 'body', true), cell(row.currency), cell(row.note),
+  ])).join('\n   ');
+  const xml = `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="title"><Font ss:Bold="1" ss:Size="14"/></Style>
+  <Style ss:ID="head"><Font ss:Bold="1"/><Interior ss:Color="#FBF0D9" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="body"/>
+ </Styles>
+ <Worksheet ss:Name="WalletFamily">
+  <Table>
+   ${line([cell(`${family.name} — ${t('family.exportTitle')}`, 'title')])}
+   ${head}
+   ${body}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+  downloadFamilyFile(
+    `${t('family.exportFilePrefix')}-${todayInputValue()}.xls`,
+    xml, 'application/vnd.ms-excel',
+  );
+  toast(t('family.excelDownloaded'));
+}
+
+function exportFamilyPdf({ family, rows }) {
+  const report = window.open('', '_blank');
+  if (!report) { toast(t('settings.pdfBlocked'), 'error'); return; }
+  const head = familyExportHeaders().map((value) => `<th>${escapeHtml(value)}</th>`).join('');
+  const body = rows.map((row) => `<tr>
+    <td>${escapeHtml(row.date)}</td>
+    <td>${escapeHtml(row.type)}</td>
+    <td>${escapeHtml(row.member)}</td>
+    <td>${escapeHtml(row.category)}</td>
+    <td class="num">${escapeHtml(row.currency + ' ' + row.amount)}</td>
+    <td>${escapeHtml(row.note)}</td>
+  </tr>`).join('');
+  report.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(family.name)} — ${escapeHtml(t('family.exportTitle'))}</title>
+  <style>
+    body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #1E2422; padding: 28px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.meta { color: #64706B; margin: 0 0 18px; }
+    table { width: 100%; border-collapse: collapse; }
+    tr { page-break-inside: avoid; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #E8ECEA; }
+    th { background: #FBF0D9; color: #8A5A00; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    @media print { body { padding: 0; } }
+  </style></head><body>
+  <h1>${escapeHtml(family.name)}</h1>
+  <p class="meta">${escapeHtml(t('family.exportTitle'))} · ${escapeHtml(todayInputValue())} · ${escapeHtml(localizeDigits(String(rows.length)))}</p>
+  <table><thead><tr>${head.replace('<th>' + escapeHtml(t('settings.reportCurrency')) + '</th>', '')}</tr></thead><tbody>${body}</tbody></table>
+  </body></html>`);
+  report.document.close();
+  report.focus();
+  setTimeout(() => report.print(), 350);
+  toast(t('family.pdfReady'));
+}
+
+function openFamilyExportSheet({ family, fam, base, members }) {
+  const rows = familyExportRows({ family, fam, members, base });
+  const data = { family, rows };
+  const option = (format, title, sub, color) => `
+    <button class="export-option" type="button" data-format="${format}">
+      <span class="setting-icon setting-icon-${color}">${icon('file', 20)}</span>
+      <span class="setting-main"><span class="setting-title">${title}</span><span class="setting-sub">${sub}</span></span>
+      <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+    </button>`;
+  openSheet({
+    title: t('family.exportTitle'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('family.exportTitle'))}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <p class="sheet-hint">${escapeHtml(t('family.exportHint'))}</p>
+        ${rows.length ? `<div class="export-list">
+          ${option('csv', 'CSV', t('settings.csvSub'), 'mint')}
+          ${option('xls', t('settings.excelName'), t('settings.excelSub'), 'blue')}
+          ${option('pdf', t('settings.pdfName'), t('settings.pdfSub'), 'plum')}
+        </div>` : `<p class="field-hint">${escapeHtml(t('family.exportEmpty'))}</p>`}
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${t('common.cancel')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelectorAll('[data-format]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const format = button.dataset.format;
+          close();
+          if (format === 'csv') exportFamilyCsv(data.rows);
+          else if (format === 'xls') exportFamilyExcel(data);
+          else exportFamilyPdf(data);
+        });
       });
     },
   });

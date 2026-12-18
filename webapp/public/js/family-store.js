@@ -35,12 +35,24 @@ export function canCreateFamily(entitlements) {
   if (!entitlements || typeof entitlements !== 'object') return false;
   const status = entitlements.status;
   const active = status === 'active' || status === 'grace';
-  return Boolean(active && entitlements.features?.wallet_family);
+  if (!active || !entitlements.features?.wallet_family) return false;
+  const now = Date.now();
+  const graceUntil = Number(entitlements.grace_until || 0);
+  const expiresAt = Number(entitlements.expires_at || 0);
+  if (graceUntil && now > graceUntil) return false;
+  if (!graceUntil && expiresAt && now > expiresAt) return false;
+  return true;
 }
 
 export function isFamilyWritable(family, entitlements) {
   if (!family || family.deleted_at) return false;
   if (family.status && family.status !== 'active') return false;
+  const now = Date.now();
+  const ownerGrace = Number(family.owner_entitlement_grace_until || 0);
+  const ownerExpires = Number(family.owner_entitlement_expires_at || 0);
+  if (ownerGrace && now > ownerGrace) return false;
+  if (!ownerGrace && ownerExpires && now > ownerExpires) return false;
+  if (family.role === 'owner' && entitlements && !canCreateFamily(entitlements)) return false;
   if (family.can_write !== undefined && family.can_write !== null) {
     return Boolean(Number(family.can_write));
   }

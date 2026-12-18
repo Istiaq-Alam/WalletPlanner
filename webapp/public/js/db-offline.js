@@ -417,6 +417,36 @@ export async function applyFamilySyncBatch(batch) {
   return applied;
 }
 
+/** Refresh plan flags on cached families without touching their records. */
+export async function applyFamilyMeta(families) {
+  if (!Array.isArray(families)) return;
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction('families', 'readwrite');
+    const store = transaction.objectStore('families');
+    for (const family of families) {
+      if (!family?.id) continue;
+      const req = store.get(family.id);
+      req.onsuccess = () => {
+        const local = req.result;
+        if (!local) return;
+        store.put({
+          ...local,
+          can_write: family.can_write,
+          status: family.status ?? local.status,
+          owner_entitlement_status: family.owner_entitlement_status ?? local.owner_entitlement_status,
+          owner_plan_code: family.owner_plan_code ?? local.owner_plan_code,
+          owner_entitlement_expires_at: family.owner_entitlement_expires_at ?? null,
+          owner_entitlement_grace_until: family.owner_entitlement_grace_until ?? null,
+        });
+      };
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 /** Drop cached family data for families the user no longer belongs to. */
 export async function pruneFamilyCache(activeFamilyIds) {
   if (!Array.isArray(activeFamilyIds)) return;

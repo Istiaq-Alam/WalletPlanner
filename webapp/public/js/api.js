@@ -31,6 +31,7 @@ import {
   removeFamilyQueueItems,
   updateFamilyQueueItem,
   applyFamilySyncBatch,
+  applyFamilyMeta,
   pruneFamilyCache,
 } from './db-offline.js';
 
@@ -248,6 +249,7 @@ async function refreshFamilyDetails() {
     const cache = {};
     for (const family of families) cache[family.id] = Array.isArray(family.invites) ? family.invites : [];
     await setMeta('family_invites_cache', cache);
+    await applyFamilyMeta(families);
   } catch { /* offline or older server: keep cached invites */ }
 }
 

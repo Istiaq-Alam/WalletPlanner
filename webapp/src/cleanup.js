@@ -51,6 +51,22 @@ export async function deleteUserReceipts(env, userId, extraKeys = []) {
   return deleteReceiptKeys(bucket, [...keys]);
 }
 
+/** Delete every R2 receipt object under one family's prefix. */
+export async function deleteFamilyReceipts(env, familyId) {
+  const bucket = env && (env.BUCKET || env.FILES);
+  if (!bucket || !familyId) return 0;
+  const keys = [];
+  let cursor;
+  for (;;) {
+    const listed = await bucket.list({ prefix: `receipts/family/${familyId}/`, cursor, limit: 1000 });
+    for (const object of listed.objects || []) keys.push(object.key);
+    if (!listed.truncated || !listed.cursor) break;
+    cursor = listed.cursor;
+  }
+  if (!keys.length) return 0;
+  return deleteReceiptKeys(bucket, keys);
+}
+
 /** Delete one R2 object and ignore a missing file. */
 export async function deleteReceiptObject(env, key) {
   const bucket = env && (env.BUCKET || env.FILES);

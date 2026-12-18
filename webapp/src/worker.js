@@ -46,7 +46,7 @@ import {
 } from './auth.js';
 import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
 import { hardenResponse } from './security.js';
-import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts } from './cleanup.js';
+import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts, deleteFamilyReceipts } from './cleanup.js';
 import {
   mailStatus,
   consentUrl,
@@ -1482,6 +1482,8 @@ async function familySyncDelta(env, userId, familySince, familyIdCursor) {
       can_write: family.status === 'active' && ownerEnt.writable ? 1 : 0,
       owner_entitlement_status: ownerEnt.status,
       owner_plan_code: ownerEnt.plan_code,
+      owner_entitlement_expires_at: ownerEnt.expires_at ?? null,
+      owner_entitlement_grace_until: ownerEnt.grace_until ?? null,
     });
   }
 
@@ -1548,6 +1550,8 @@ async function familyListPayload(env, userId) {
       can_write: write.writable ? 1 : 0,
       owner_entitlement_status: write.entitlements?.status || 'free',
       owner_plan_code: write.entitlements?.plan_code || 'free',
+      owner_entitlement_expires_at: write.entitlements?.expires_at ?? null,
+      owner_entitlement_grace_until: write.entitlements?.grace_until ?? null,
       members,
       invites,
     });
@@ -1614,6 +1618,31 @@ async function handleFamilyCreate(request, env, auth) {
       member,
     },
   }, 201);
+}
+
+async function handleFamilyDelete(env, auth, familyId) {
+  const family = await getFamilyById(env, familyId);
+  if (!family) return fail(404, 'Family not found', 'not_found');
+  const caller = await getFamilyMember(env, familyId, auth.user.id);
+  if (!caller || caller.status !== 'active' || caller.role !== 'owner') {
+    return fail(403, 'Only the family owner can delete the family', 'forbidden');
+  }
+  const now = nowMs();
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE family_id = ? AND deleted_at IS NULL'
+    ).bind(now, now, familyId),
+    env.DB.prepare('DELETE FROM family_transactions WHERE family_id = ?').bind(familyId),
+    env.DB.prepare('DELETE FROM family_invites WHERE family_id = ?').bind(familyId),
+    env.DB.prepare('DELETE FROM family_members WHERE family_id = ?').bind(familyId),
+    env.DB.prepare('DELETE FROM families WHERE id = ?').bind(familyId),
+  ]);
+  try {
+    await deleteFamilyReceipts(env, familyId);
+  } catch (error) {
+    console.error('Family receipt cleanup failed:', error?.message || error);
+  }
+  return json({ data: { deleted: true, id: familyId } });
 }
 
 async function handleFamilyInviteCreate(request, env, auth, familyId) {
@@ -2335,6 +2364,9 @@ async function handleFamilyRequest(request, env, path, auth) {
     return handleFamilyTransactionDelete(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
   }
   match = path.match(/^\/api\/family\/([^/]+)$/);
+  if (match && method === 'DELETE') {
+    return handleFamilyDelete(env, auth, decodeURIComponent(match[1]));
+  }
   if (match && method === 'PATCH') {
     const familyId = decodeURIComponent(match[1]);
     const family = await getFamilyById(env, familyId);
