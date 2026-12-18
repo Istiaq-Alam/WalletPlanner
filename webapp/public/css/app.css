@@ -7383,39 +7383,28 @@ body.is-onboarding .global-chat-head { display: none !important; }
   text-align: center;
 }
 
-/* Tour transaction card: amount and icon-only actions on the right side */
+/* Tour transaction card: text as before, compact stacked icon actions on the right */
 .trip-tx-main { align-items: flex-start; }
-.trip-tx-side {
-  margin-left: auto;
-  display: grid;
-  justify-items: end;
-  align-content: flex-start;
-  gap: 6px;
-  flex: 0 0 auto;
-  max-width: 46%;
-}
-.trip-tx-side .trip-tx-amount {
-  max-width: 100%;
-  justify-items: end;
-  text-align: right;
-}
+.trip-tx-info { text-align: left; }
+.trip-tx-amount { justify-items: end; text-align: right; }
 .trip-tx-actions {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 4px;
-  flex-wrap: nowrap;
+  flex: 0 0 auto;
+  align-self: center;
 }
 .trip-tx-icon-btn {
-  width: 40px;
-  height: 40px;
-  min-height: 0;
+  width: 32px;
+  height: 32px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-muted);
   color: var(--text-secondary);
   cursor: pointer;
@@ -7424,11 +7413,6 @@ body.is-onboarding .global-chat-head { display: none !important; }
 .trip-tx-icon-btn.danger-text { color: var(--danger-color, #ef4444); }
 
 @media (max-width: 420px) {
-  .trip-tx-main { flex-wrap: nowrap; }
-  .trip-tx-side { max-width: 46%; }
-  .trip-tx-side .trip-tx-amount {
-    max-width: 100%;
-    justify-items: end;
-    text-align: right;
-  }
+  .trip-tx-main { flex-wrap: wrap; }
+  .trip-tx-amount { max-width: 100%; justify-items: start; text-align: left; }
 }
