@@ -121,6 +121,12 @@ async function hydratePhotoNode(node) {
     }
     if (url) {
       node.innerHTML = `<img src="${url}" alt="${escapeHtml(t('trip.receiptPhoto'))}" loading="lazy" decoding="async" />`;
+      const chatScroll = node.closest?.('#trip-chat-scroll');
+      const img = node.querySelector('img');
+      if (chatScroll && img) {
+        img.addEventListener('load', () => scrollChatToBottom(chatScroll), { once: true });
+      }
+      if (chatScroll) scrollChatToBottom(chatScroll);
     }
   } catch { /* keep placeholder */ }
 }
@@ -201,9 +207,15 @@ function chatMessageHtml(msg, memberList, userId) {
 /** Add one live chat message without rebuilding the whole trip screen. */
 function scrollChatToBottom(scroll) {
   if (!scroll) return;
-  scroll.scrollTop = scroll.scrollHeight;
-  // Run once more after layout so the newest message is fully visible.
-  requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
+  const jump = () => { scroll.scrollTop = scroll.scrollHeight; };
+  jump();
+  // Run after layout, after paint, and once more after images settle.
+  requestAnimationFrame(() => {
+    jump();
+    requestAnimationFrame(jump);
+  });
+  setTimeout(jump, 80);
+  setTimeout(jump, 300);
 }
 
 function appendChatMessage(root, ctx, message) {
@@ -1341,8 +1353,13 @@ function wireChat(root, ctx) {
     chatDraft = '';
     replyToId = null;
     replyPreview = '';
-    if (input) input.value = '';
+    if (input) {
+      input.value = '';
+      input.style.height = 'auto';
+    }
     scheduleRepaint();
+    const chatScroll = root.querySelector('#trip-chat-scroll');
+    if (chatScroll) scrollChatToBottom(chatScroll);
     if (isOnline()) {
       const onlineNow = sendTripFrame({ type: 'chat_send', ...message });
       if (!onlineNow) {
