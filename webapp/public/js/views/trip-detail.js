@@ -11,12 +11,12 @@ import {
 import { t, localizeDigits } from '../i18n.js';
 import {
   getTripState, putTripLocalRow, removeTripLocalRow, cacheTripMessage, removeTripMessageLocal,
-  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, saveLocalFile, deleteLocalFile, getLocalFile,
+  queueTripTx, queueTripChat, updateTripChatOutboxItem, getTripChatOutbox, removeTripChatOutboxItems, saveLocalFile, deleteLocalFile, getLocalFile,
   getActiveUserId, getActiveAccount,
 } from '../db-offline.js';
 import {
   request, isOnline, refreshTripDetail, refreshTripMessages, refreshTrips, syncNow,
-  uploadReceipt, deleteReceipt, flushTripChatOutbox, receiptObjectUrl as fetchReceiptObjectUrl,
+  uploadReceipt, deleteReceipt, flushTripChatOutbox, receiptObjectUrl as fetchReceiptObjectUrl, forgetReceiptObject,
 } from '../api.js';
 import {
   tripSummary, tripMembers, tripTransactions, sortTripMessages, canManageTrip, TRIP_CATEGORY_DEFAULTS,
@@ -42,6 +42,7 @@ let repaintTimer = null;
 let presenceTimer = null;
 let chatPollTimer = null;
 let chatPollBusy = false;
+const deletedChatIds = new Set();
 
 function tripIdFromPath() {
   const match = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/);
@@ -254,6 +255,7 @@ export async function render(root) {
   if (!tripId) { navigate('/trips'); return; }
   if (tripId !== currentTripId) {
     currentTripId = tripId;
+    deletedChatIds.clear();
     activeTab = 'ledger';
     lastTripTab = 'ledger';
     chatDraft = '';
@@ -342,6 +344,11 @@ export async function render(root) {
     if (frame.type === 'chat_new' && frame.message) {
       const myId = getActiveUserId();
       const saved = { ...frame.message, status: 'sent' };
+      if (deletedChatIds.has(saved.id)) {
+        // A delete raced with the send: flush the queued delete again.
+        if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
+        return;
+      }
       await cacheTripMessage(saved);
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
       if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
@@ -358,6 +365,7 @@ export async function render(root) {
       return;
     }
     if (frame.type === 'chat_ack' && frame.id) {
+      if (deletedChatIds.has(frame.id)) return;
       const local = ctx.messages.find((row) => row.id === frame.id);
       const saved = { ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' };
       await cacheTripMessage(saved);
@@ -366,7 +374,14 @@ export async function render(root) {
       return;
     }
     if (frame.type === 'chat_deleted' && frame.id) {
+      deletedChatIds.add(frame.id);
+      const removed = (ctx.messages || []).find((row) => row.id === frame.id);
+      await purgeChatOutboxForMessage(frame.id);
       await removeTripMessageLocal(frame.id);
+      if (removed?.receipt_key) {
+        if (String(removed.receipt_key).startsWith('loc_')) deleteLocalFile(removed.receipt_key).catch(() => {});
+        forgetReceiptObject(removed.receipt_key);
+      }
       ctx.messages = (ctx.messages || []).filter((row) => row.id !== frame.id);
       if (activeTab === 'chat') {
         root.querySelector(`[data-msg-id="${CSS.escape(frame.id)}"]`)?.remove();
@@ -426,6 +441,7 @@ export async function render(root) {
       let changed = false;
       const fresh = [];
       for (const message of incoming) {
+        if (deletedChatIds.has(message.id)) continue;
         const saved = { ...message, status: 'sent' };
         const existing = byId.get(saved.id);
         if (!existing) {
@@ -1266,6 +1282,16 @@ function openChatImageViewer(url) {
   document.body.appendChild(overlay);
 }
 
+async function purgeChatOutboxForMessage(msgId) {
+  if (!msgId) return;
+  const items = await getTripChatOutbox();
+  const seqs = items.filter((item) => (
+    (item.action === 'chat_delete' && item.message_id === msgId)
+    || (item.action !== 'chat_delete' && item.message?.id === msgId)
+  )).map((item) => item.seq);
+  if (seqs.length) await removeTripChatOutboxItems(seqs);
+}
+
 function openDeleteMessageSheet({ ctx, msgId }) {
   openSheet({
     title: t('trip.deleteMessage'),
@@ -1284,12 +1310,31 @@ function openDeleteMessageSheet({ ctx, msgId }) {
       sheet.querySelector('[data-confirm-delete-msg]')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
+        const target = (ctx.messages || []).find((row) => row.id === msgId);
+        const pendingMsg = Boolean(target && !Number(target.server_ts || 0));
+        deletedChatIds.add(msgId);
+        await purgeChatOutboxForMessage(msgId);
         await removeTripMessageLocal(msgId);
+        if (target?.receipt_key) {
+          if (String(target.receipt_key).startsWith('loc_')) deleteLocalFile(target.receipt_key).catch(() => {});
+          forgetReceiptObject(target.receipt_key);
+        }
         ctx.messages = (ctx.messages || []).filter((row) => row.id !== msgId);
+        let serverConfirmed = false;
         if (isOnline()) {
-          request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
-        } else {
+          if (pendingMsg) sendTripFrame({ type: 'chat_delete', id: msgId });
+          try {
+            await request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE', timeout: 25_000 });
+            serverConfirmed = true;
+          } catch (error) {
+            // 404 on a sent message means it is already gone; on a pending
+            // send the row may not exist yet, so queue the delete for retry.
+            if (Number(error?.status) === 404 && !pendingMsg) serverConfirmed = true;
+          }
+        }
+        if (!serverConfirmed) {
           await queueTripChat({ trip_id: ctx.trip.id, action: 'chat_delete', message_id: msgId });
+          if (isOnline()) flushTripChatOutbox(ctx.trip.id).catch(() => {});
         }
         close();
         toast(t('trip.messageDeleted'));

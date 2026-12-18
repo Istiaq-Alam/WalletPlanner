@@ -318,16 +318,39 @@ async function drainTripChatQueue({ tripId = null } = {}) {
   const items = await getTripChatOutbox();
   const scoped = items.filter((item) => !tripId || item.trip_id === tripId);
   if (!scoped.length) return { drained: 0 };
+  const liveSeqs = new Set(items.map((item) => item.seq));
+  const deletedIds = new Set(items.filter((item) => item.action === 'chat_delete').map((item) => item.message_id).filter(Boolean));
   const done = [];
   let needRefresh = false;
   for (const item of scoped) {
     try {
+      // The list can be stale if the user deleted a message while the drain
+      // was running. Never send a message or delete that is no longer queued.
+      if (!liveSeqs.has(item.seq)) continue;
       if (item.action === 'chat_delete') {
-        await request(`/api/trips/${encodeURIComponent(item.trip_id || '')}/messages/${encodeURIComponent(item.message_id || '')}`, { method: 'DELETE', timeout: 25_000 });
-        done.push(item.seq);
-        needRefresh = true;
-        continue;
+        try {
+          await request(`/api/trips/${encodeURIComponent(item.trip_id || '')}/messages/${encodeURIComponent(item.message_id || '')}`, { method: 'DELETE', timeout: 25_000 });
+          done.push(item.seq);
+          needRefresh = true;
+          continue;
+        } catch (error) {
+          const status = Number(error?.status || 0);
+          if (status === 404) {
+            // A message sent just before the delete may not be stored yet.
+            // Retry a few times before treating it as already gone.
+            const attempts = Number(item.attempts || 0) + 1;
+            if (attempts < 3) {
+              await updateTripChatOutboxItem(item.seq, { attempts });
+              throw Object.assign(new Error('Chat delete will retry'), { status: 503 });
+            }
+            done.push(item.seq);
+            needRefresh = true;
+            continue;
+          }
+          throw error;
+        }
       }
+      if (deletedIds.has(item.message?.id)) continue;
       const response = await postTripMessage(item);
       const saved = response?.data?.message;
       if (saved?.id) {
@@ -716,6 +739,15 @@ export async function receiptObjectUrl(key) {
   const url = URL.createObjectURL(await response.blob());
   receiptBlobs.set(key, url);
   return url;
+}
+
+/** Drop the cached image after its message or receipt is deleted. */
+export function forgetReceiptObject(key) {
+  if (!key || key.startsWith('loc_')) return;
+  const url = receiptBlobs.get(key);
+  if (!url) return;
+  receiptBlobs.delete(key);
+  try { URL.revokeObjectURL(url); } catch { /* ignore */ }
 }
 
 let started = false;

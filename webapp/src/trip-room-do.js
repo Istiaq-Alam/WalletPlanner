@@ -246,8 +246,11 @@ export class TripRoomDO {
     const now = Date.now();
     // Hard delete: remove the message row from D1 and its photo from R2.
     await this.env.DB.prepare('DELETE FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).run();
-    if (msg.receipt_key && this.env.BUCKET) {
-      try { await this.env.BUCKET.delete(msg.receipt_key); } catch { /* ignore */ }
+    if (msg.receipt_key) {
+      const bucket = this.env.BUCKET || this.env.FILES;
+      if (bucket) {
+        try { await bucket.delete(msg.receipt_key); } catch { /* ignore */ }
+      }
     }
     this.broadcast({ type: 'chat_deleted', id: msgId, deleted: true, deleted_at: now });
   }

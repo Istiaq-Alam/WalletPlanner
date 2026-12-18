@@ -1047,9 +1047,7 @@ async function handleMessageDelete(env, auth, tripId, msgId) {
   const now = nowMs();
   // Hard delete: remove the message row from D1 and its photo from R2.
   await env.DB.prepare('DELETE FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).run();
-  if (msg.receipt_key && env.BUCKET) {
-    try { await env.BUCKET.delete(msg.receipt_key); } catch { /* ignore */ }
-  }
+  await deleteTripReceipt(env, msg.receipt_key);
   await tripBroadcast(env, tripId, { type: 'chat_deleted', id: msgId, deleted_at: now });
   return json({ data: { id: msgId, deleted: true, deleted_at: now } });
 }
