@@ -32,22 +32,26 @@ function tripCardHtml(trip, data) {
   const summary = tripSummary(trip, data.members, data.categoryBudgets, data.transactions);
   const currency = trip.currency || 'BDT';
   const expired = trip.status === 'chat_expired';
+  const isHead = (trip.my_role || trip.role) === 'head';
   return `
-    <a class="card trip-card pressable" href="/trip/${encodeURIComponent(trip.id)}" data-route="/trip/${escapeHtml(trip.id)}">
-      <div class="trip-card-head">
-        <span class="tile tile-teal">${icon('plane', 22)}</span>
-        <div class="trip-card-main">
-          <span class="trip-card-title">${escapeHtml(trip.name)}</span>
-          <span class="field-hint">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</span>
+    <div class="trip-card-wrap${isHead ? ' has-edit' : ''}">
+      <a class="card trip-card pressable" href="/trip/${encodeURIComponent(trip.id)}" data-route="/trip/${escapeHtml(trip.id)}">
+        <div class="trip-card-head">
+          <span class="tile tile-teal">${icon('plane', 22)}</span>
+          <div class="trip-card-main">
+            <span class="trip-card-title">${escapeHtml(trip.name)}</span>
+            <span class="field-hint">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</span>
+          </div>
+          <span class="trip-status ${expired ? 'is-expired' : 'is-active'}">${escapeHtml(expired ? t('trip.statusExpired') : t('trip.statusActive'))}</span>
         </div>
-        <span class="trip-status ${expired ? 'is-expired' : 'is-active'}">${escapeHtml(expired ? t('trip.statusExpired') : t('trip.statusActive'))}</span>
-      </div>
-      <div class="trip-card-stats">
-        <span><small>${t('trip.budgetLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalBudgetMinor, { currency }))}</strong></span>
-        <span><small>${t('trip.spentLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalExpenseMinor, { currency }))}</strong></span>
-        <span><small>${t('trip.remainingLabel')}</small><strong>${escapeHtml(fmtMoney(summary.netRemainingMinor, { currency }))}</strong></span>
-      </div>
-    </a>`;
+        <div class="trip-card-stats">
+          <span><small>${t('trip.budgetLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalBudgetMinor, { currency }))}</strong></span>
+          <span><small>${t('trip.spentLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalExpenseMinor, { currency }))}</strong></span>
+          <span><small>${t('trip.remainingLabel')}</small><strong>${escapeHtml(fmtMoney(summary.netRemainingMinor, { currency }))}</strong></span>
+        </div>
+      </a>
+      ${isHead ? `<button class="icon-btn trip-card-edit" type="button" data-trip-edit="${escapeHtml(trip.id)}" aria-label="${escapeHtml(t('trip.editTrip'))}" title="${escapeHtml(t('trip.editTrip'))}">${icon('edit', 17)}</button>` : ''}
+    </div>`;
 }
 
 export async function render(root) {
@@ -104,6 +108,25 @@ export async function render(root) {
     });
     root.querySelector('[data-trip-join]')?.addEventListener('click', () => openJoinTripSheet({ root }));
     root.querySelector('[data-trip-upgrade]')?.addEventListener('click', () => openPremiumSheet({ root, planCode: 'trip' }));
+    root.querySelectorAll('[data-trip-edit]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const trip = (data.trips || []).find((row) => row.id === button.dataset.tripEdit);
+        if (!trip) return;
+        openCreateTripSheet({
+          root,
+          entitlements: data.entitlements,
+          quota: data.quota,
+          trip,
+          categoryBudgets: (data.categoryBudgets || []).filter((row) => row.trip_id === trip.id),
+          onSaved: async () => {
+            data = stateFromLocal(await getTripState());
+            paint();
+          },
+        });
+      });
+    });
     root.querySelectorAll('[data-route]').forEach((link) => {
       link.addEventListener('click', (event) => {
         event.preventDefault();
