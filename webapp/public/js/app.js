@@ -6,6 +6,7 @@
 import { seedDefaults, getSettings, outboxCount, getMeta, setMeta, getTripState, getActiveAccount, getActiveUserId, getDeviceAccounts, updateDeviceAccount, removeDeviceAccount } from './db-offline.js';
 import { processAutomations } from './automation.js';
 import { startRouter, refresh, navigate, reloadRoute } from './router.js';
+import { initGlobalChatHead } from './trip-chat-global.js';
 import { startSyncLoop, isOnline, syncNow, refreshProfile, request } from './api.js';
 import { toast, isAccountActive, presenceDot, fmtWalletMoney, walletCurrency } from './ui.js';
 import { startMotion } from './motion.js';
@@ -93,6 +94,7 @@ async function boot() {
   applyTheme();
   applyTranslations(document);
   startRouter();
+  initGlobalChatHead();
   if (!isLowEnd()) import('./updates.js').then(({ initAutoUpdateCheck }) => initAutoUpdateCheck()).catch(() => {});
 
   // First visit to Home starts the guided tour once per account. The tour

@@ -41,6 +41,7 @@ const SHELL = [
   '/js/family-actions.js',
   '/js/trip-store.js',
   '/js/trip-ws.js',
+  '/js/trip-chat-global.js',
   '/js/trip-report.js',
   '/js/automation.js',
   '/js/mrt.js',

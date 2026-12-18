@@ -1380,6 +1380,8 @@ export default {
     receiptHint: 'ছবি বাছতে ট্যাপ করুন · PNG, JPG বা WebP',
     receiptChange: 'বদলান',
     receiptRemove: 'ছবি সরান',
+    saveImage: 'ছবি সেভ করুন',
+    imageSaved: 'ছবি সেভ হয়েছে',
     titleRequired: 'নাম বা সদস্যের নাম লিখুন',
     amountRequired: 'শূন্যের বেশি পরিমাণ দিন',
     qtyRequired: 'শূন্যের বেশি সংখ্যা দিন',

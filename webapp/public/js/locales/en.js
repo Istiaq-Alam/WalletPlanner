@@ -1380,6 +1380,8 @@ export default {
     receiptHint: 'Tap to choose an image · PNG, JPG or WebP',
     receiptChange: 'Change',
     receiptRemove: 'Remove photo',
+    saveImage: 'Save image',
+    imageSaved: 'Image saved',
     titleRequired: 'Enter a title or member name',
     amountRequired: 'Enter an amount more than zero',
     qtyRequired: 'Enter a quantity more than zero',

@@ -31,8 +31,6 @@ let currentTripId = null;
 let activeTab = 'ledger';
 let ledgerType = 'expense';
 let chatDraft = '';
-let chatUnread = false;
-let chatUnreadCount = 0;
 let lastTripTab = 'ledger';
 let replyToId = null;
 let replyPreview = '';
@@ -85,40 +83,6 @@ function markChatSeen(tripId, extraTs = 0) {
   try {
     if (tripId) localStorage.setItem(chatSeenKey(tripId), String(Math.max(Date.now(), Number(extraTs) || 0)));
   } catch { /* ignore */ }
-  chatUnread = false;
-  chatUnreadCount = 0;
-}
-
-function unreadChatCount(tripId, messages, userId) {
-  try {
-    const key = chatSeenKey(tripId);
-    if (!key) return 0;
-    const raw = localStorage.getItem(key);
-    const otherTs = (messages || [])
-      .filter((m) => m && !m.deleted_at && m.sender_user_id && m.sender_user_id !== userId)
-      .map((m) => Number(m.client_ts || m.created_at || 0));
-    const latest = otherTs.length ? Math.max(...otherTs) : 0;
-    if (raw === null) {
-      localStorage.setItem(key, String(latest));
-      return 0;
-    }
-    const seen = Number(raw || 0);
-    return otherTs.filter((ts) => ts > seen).length;
-  } catch { return 0; }
-}
-
-function updateChatUnreadUi(root) {
-  root?.querySelectorAll?.('[data-chat-unread]').forEach((node) => {
-    node.hidden = !chatUnread;
-    if (node.classList.contains('trip-chat-head-badge')) {
-      node.textContent = chatUnread && chatUnreadCount > 1 ? localizeDigits(String(chatUnreadCount)) : '';
-    }
-  });
-  const chatHead = root?.querySelector?.('[data-trip-chat-open]');
-  if (chatHead) {
-    const label = chatUnread ? `${t('trip.tabChat')} — ${t('trip.newMessages')}` : t('trip.tabChat');
-    chatHead.setAttribute('aria-label', label);
-  }
 }
 
 function memberAvatarUrl(member, userId) {
@@ -262,8 +226,6 @@ export async function render(root) {
     lastTripTab = 'ledger';
     ledgerType = 'expense';
     chatDraft = '';
-    chatUnread = false;
-    chatUnreadCount = 0;
     replyToId = null;
     replyPreview = '';
     presence = { online: new Set(), lastSeen: {} };
@@ -302,6 +264,17 @@ export async function render(root) {
     openTxSheet({ root, ctx, type });
     return true;
   };
+  window.__wpTripOpenChat = () => {
+    if (!ctx?.trip) return false;
+    activeTab = 'chat';
+    paintView(root, ctx);
+    hydratePhotos(root);
+    return true;
+  };
+  if (window.__wpOpenChatTripId === tripId) {
+    window.__wpOpenChatTripId = null;
+    window.__wpTripOpenChat();
+  }
 
   if (isOnline()) {
     refreshTripDetail(tripId).then(async () => {
@@ -338,9 +311,6 @@ export async function render(root) {
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
       if (saved.sender_user_id === myId) flushTripChatOutbox(currentTripId).catch(() => {});
       if (saved.sender_user_id !== myId && activeTab !== 'chat') {
-        chatUnread = true;
-        chatUnreadCount += 1;
-        updateChatUnreadUi(root);
         toast(t('trip.newChatToast', { name: saved.sender_name_snapshot || t('trip.memberFallback') }));
       }
       if (activeTab === 'chat') {
@@ -349,6 +319,7 @@ export async function render(root) {
         // Already on screen (for example the sender's optimistic copy): refresh it once.
         if (!appended && saved.sender_user_id === myId) scheduleRepaint();
       }
+      window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: currentTripId } }));
       return;
     }
     if (frame.type === 'chat_ack' && frame.id) {
@@ -409,7 +380,9 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
     if (!/^\/trip\/[^/]+$/.test(path) || path.startsWith('/trip/join')) {
       currentTripId = null;
       window.__wpTripOpenEntry = null;
+      window.__wpTripOpenChat = null;
       document.body.classList.remove('is-trip-detail');
+      document.body.classList.remove('is-chat-open');
       disconnectTripChat();
       if (wsHandler) { window.removeEventListener('wp:trip-event', wsHandler); wsHandler = null; }
       if (wsStatusHandler) { window.removeEventListener('wp:trip-ws-status', wsStatusHandler); wsStatusHandler = null; }
@@ -435,22 +408,23 @@ function paintView(root, ctx) {
   // Chat is a focused full-screen Messenger-style screen.
   if (activeTab === 'chat') {
     root.classList.add('trip-chat-opened');
+    document.body.classList.add('is-chat-open');
     markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
+    window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
     root.querySelectorAll('[data-chat-back]').forEach((button) => {
       button.addEventListener('click', () => {
         activeTab = lastTripTab || 'ledger';
         paintView(root, ctx);
         hydratePhotos(root);
+        window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
       });
     });
     wireChat(root, ctx);
     return;
   }
 
-  const unread = unreadChatCount(trip.id, ctx.messages, userId);
-  chatUnread = unread > 0;
-  chatUnreadCount = unread;
+  document.body.classList.remove('is-chat-open');
   const tabs = [
     ['ledger', t('trip.tabLedger'), 'ledger'],
     ['budget', t('trip.tabBudget'), 'budget'],
@@ -508,11 +482,6 @@ function paintView(root, ctx) {
       ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) : ''}
     </div>
 
-    <button class="trip-chat-head pressable" type="button" data-trip-chat-open aria-label="${escapeHtml(chatUnread ? `${t('trip.tabChat')} — ${t('trip.newMessages')}` : t('trip.tabChat'))}">
-      <span class="trip-chat-head-icon">${icon('message', 24)}</span>
-      <span class="trip-chat-head-badge" data-chat-unread ${chatUnread ? '' : 'hidden'}>${chatUnread && chatUnreadCount > 1 ? escapeHtml(localizeDigits(String(chatUnreadCount))) : ''}</span>
-    </button>
-
     <nav class="tabbar trip-tabbar" aria-label="${escapeHtml(t('trip.tabsAria'))}">
       <div class="tabbar-inner">
         ${tabs.slice(0, 2).map(navButton).join('')}
@@ -533,11 +502,6 @@ function paintView(root, ctx) {
       paintView(root, ctx);
       hydratePhotos(root);
     });
-  });
-  root.querySelector('[data-trip-chat-open]')?.addEventListener('click', () => {
-    activeTab = 'chat';
-    paintView(root, ctx);
-    hydratePhotos(root);
   });
   root.querySelector('[data-trip-fab]')?.addEventListener('click', () => openTxSheet({ root, ctx, type: 'expense' }));
 
@@ -1048,6 +1012,43 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
     </section>`;
 }
 
+function openChatImageViewer(url) {
+  if (!url) return;
+  document.querySelector('.chat-image-viewer')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'chat-image-viewer';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.innerHTML = `
+    <div class="chat-image-viewer-top">
+      <button class="chat-image-viewer-btn" type="button" data-viewer-close aria-label="${escapeHtml(t('common.close'))}">${icon('close', 18)} ${escapeHtml(t('common.close'))}</button>
+      <button class="chat-image-viewer-btn" type="button" data-viewer-save>${icon('download', 18)} ${escapeHtml(t('trip.saveImage'))}</button>
+    </div>
+    <div class="chat-image-viewer-body"><img src="${escapeHtml(url)}" alt="${escapeHtml(t('trip.receiptPhoto'))}" /></div>`;
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+  overlay.querySelector('[data-viewer-close]')?.addEventListener('click', close);
+  overlay.querySelector('[data-viewer-save]')?.addEventListener('click', () => {
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `walletplanner-chat-${Date.now()}.jpg`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast(t('trip.imageSaved'));
+    } catch {
+      window.open(url, '_blank', 'noopener');
+    }
+  });
+  document.body.appendChild(overlay);
+}
+
 function openDeleteMessageSheet({ ctx, msgId }) {
   openSheet({
     title: t('trip.deleteMessage'),
@@ -1124,6 +1125,12 @@ function wireChat(root, ctx) {
       const deleteBtn = event.target.closest('[data-delete-msg]');
       if (deleteBtn) {
         openDeleteMessageSheet({ ctx, msgId: deleteBtn.dataset.deleteMsg });
+        return;
+      }
+      const photo = event.target.closest('.trip-msg-photo');
+      if (photo) {
+        const img = photo.querySelector('img');
+        if (img?.src) openChatImageViewer(img.src);
         return;
       }
       const expenseBtn = event.target.closest('[data-log-expense]');
