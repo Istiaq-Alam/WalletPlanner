@@ -160,24 +160,35 @@ export function openJoinTripSheet({ root, code = '', autoSubmit = false }) {
 
   openSheet({
     title: t('trip.joinTitle'),
+    className: 'trip-join-sheet',
     render: () => `
-      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.joinTitle'))}</h2>
-        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${escapeHtml(icon('close'))}</button>
+      <div class="sheet-head trip-join-head">
+        <div class="trip-join-title-row">
+          <span class="tile tile-teal trip-join-icon">${icon('users', 20)}</span>
+          <div class="trip-join-title-text">
+            <h2 class="sheet-title">${escapeHtml(t('trip.joinTitle'))}</h2>
+            <p class="field-hint" id="trip-join-hint">${escapeHtml(t('trip.joinHint'))}</p>
+          </div>
+        </div>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close', 20)}</button>
       </div>
-      <div class="sheet-body">
-        <p class="sheet-hint">${escapeHtml(t('trip.joinHint'))}</p>
-        <form class="family-form" id="trip-join-form" novalidate>
+      <div class="sheet-body trip-join-body">
+        <form class="family-form trip-join-form" id="trip-join-form" novalidate>
           <div class="field">
             <label class="label" for="trip-join-code">${escapeHtml(t('trip.joinCodeLabel'))}</label>
-            <input class="input family-code-input" id="trip-join-code" inputmode="text" autocomplete="off"
-              maxlength="8" value="${escapeHtml(code)}" placeholder="${escapeHtml(t('trip.joinCodePlaceholder'))}" />
+            <div class="trip-code-wrap">
+              <input class="input trip-code-input" id="trip-join-code" inputmode="text" autocomplete="off"
+                autocapitalize="characters" spellcheck="false" maxlength="8"
+                value="${escapeHtml(code)}" placeholder="${escapeHtml(t('trip.joinCodePlaceholder'))}"
+                aria-describedby="trip-join-hint" />
+            </div>
           </div>
           <p class="field-error" id="trip-join-error" role="alert" hidden></p>
-          <button class="btn primary block" id="trip-join-submit" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.joinButton'))}</button>
+          <div class="sheet-actions trip-join-actions">
+            <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+            <button class="btn primary" id="trip-join-submit" type="submit">${icon('check', 18)} ${escapeHtml(t('trip.joinButton'))}</button>
+          </div>
         </form>
-        <div class="sheet-actions">
-          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
-        </div>
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));

@@ -6237,3 +6237,152 @@ a,
 @media (prefers-reduced-motion: reduce) {
   .trip-bar span { transition: none; }
 }
+
+/* Paid plan page: plan picker cards including WalletFamily, WalletTrip and bundle */
+.premium-plan-options {
+  display: grid;
+  gap: 10px;
+}
+
+.premium-plan-option {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.premium-plan-option-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.premium-plan-option-head .tile {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.premium-plan-option-price {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.premium-plan-option-price small {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.premium-plan-option[aria-pressed='true'] {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft, #e8f6f2);
+  box-shadow: 0 0 0 1px var(--accent-primary);
+}
+
+@media (min-width: 620px) {
+  .premium-plan-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* WalletTrip join sheet */
+.sheet.trip-join-sheet {
+  max-width: 440px;
+  padding-bottom: calc(var(--safe-bottom) + 12px);
+}
+
+.trip-join-head {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 16px 6px 18px;
+}
+
+.trip-join-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.trip-join-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.trip-join-title-text { min-width: 0; }
+.trip-join-title-text .sheet-title { line-height: 1.2; overflow-wrap: anywhere; }
+.trip-join-title-text .field-hint { margin-top: 4px; line-height: 1.4; }
+
+.trip-join-sheet .icon-btn {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.trip-join-body {
+  gap: 12px;
+  padding: 8px 16px 4px;
+}
+
+.trip-join-form { gap: 6px; }
+
+.trip-join-form .field { gap: 7px; }
+
+.trip-code-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-code-input::placeholder {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.trip-join-form .field-error { margin: 2px 0 4px; }
+
+.trip-join-actions {
+  gap: 8px;
+  padding: 8px 0 0;
+}
+
+.trip-join-actions .btn {
+  min-height: 46px;
+  margin: 0;
+}
+
+.trip-join-actions .btn span,
+.trip-join-actions .btn svg { flex: 0 0 auto; }
+
+@media (max-width: 359px) {
+  .trip-join-actions { gap: 6px; }
+  .trip-join-actions .btn { padding-inline: 10px; font-size: var(--fs-xs); }
+}

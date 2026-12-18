@@ -1470,8 +1470,14 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
   const featureKeys = (code) => (code === 'trip'
     ? ['premium.tripFeature1', 'premium.tripFeature2', 'premium.tripFeature3', 'premium.tripFeature4']
     : code === 'bundle'
-      ? ['premium.feature1', 'premium.feature2', 'premium.feature3', 'premium.tripFeature1', 'premium.tripFeature2']
+      ? [
+          'premium.feature1', 'premium.feature2', 'premium.feature3', 'premium.feature4', 'premium.feature5', 'premium.feature6',
+          'premium.tripFeature1', 'premium.tripFeature2', 'premium.tripFeature3', 'premium.tripFeature4',
+        ]
       : ['premium.feature1', 'premium.feature2', 'premium.feature3', 'premium.feature4', 'premium.feature5', 'premium.feature6']);
+  const taglineKey = (code) => (code === 'trip'
+    ? 'premium.tripTagline'
+    : code === 'bundle' ? 'premium.bundleTagline' : 'premium.familyTagline');
   const durations = [1, 3, 12];
   const monthLabel = (months) => (months === 1
     ? t('premium.monthOne')
@@ -1513,8 +1519,15 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
       <div class="sheet-body premium-sheet">
         ${options.length > 1 ? `<div class="field">
           <span class="label">${t('premium.choosePlan')}</span>
-          <div class="chips" role="group" aria-label="${escapeHtml(t('premium.choosePlan'))}">
-            ${options.map((row) => `<button class="chip" type="button" data-premium-plan="${escapeHtml(row.code)}" aria-pressed="${row.code === plan.code}">${escapeHtml(planName(row.code))}</button>`).join('')}
+          <div class="premium-plan-options" role="group" aria-label="${escapeHtml(t('premium.choosePlan'))}">
+            ${options.map((row) => `<button class="premium-plan-option" type="button" data-premium-plan="${escapeHtml(row.code)}" aria-pressed="${row.code === plan.code}">
+              <span class="premium-plan-option-head">
+                <span class="tile tile-teal">${icon(row.code === 'trip' ? 'plane' : 'sparkles', 16)}</span>
+                <strong>${escapeHtml(planName(row.code))}</strong>
+              </span>
+              <span class="premium-plan-option-price">${escapeHtml(fmtMoney(Number(row.price_minor), { currency: row.currency || currency }))}<small>${escapeHtml(t('premium.perMonth'))}</small></span>
+              <span class="field-hint">${escapeHtml(t(taglineKey(row.code)))}</span>
+            </button>`).join('')}
           </div>
         </div>` : ''}
         <section class="premium-plan-card" data-tour="premium-plan">
@@ -1522,7 +1535,7 @@ export async function openPremiumSheet({ root, planCode = 'family' }) {
             <span class="tile tile-teal">${icon(plan.code === 'trip' ? 'plane' : 'sparkles', 22)}</span>
             <div>
               <h3>${escapeHtml(planName(plan.code))}</h3>
-              <p class="field-hint">${escapeHtml(t('premium.planTagline'))}</p>
+              <p class="field-hint">${escapeHtml(t(taglineKey(plan.code)))}</p>
             </div>
           </div>
           <p class="premium-price">${escapeHtml(fmtMoney(Number(plan.price_minor), { currency }))}<span>${escapeHtml(t('premium.perMonth'))}</span></p>
