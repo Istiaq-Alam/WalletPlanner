@@ -786,9 +786,10 @@ export default {
     senderPlaceholder: 'যেমন: 01XXXXXXXXX',
     trxLabel: 'ট্রানজেকশন আইডি',
     trxPlaceholder: 'যেমন: TXN123456',
+    copyNumber: 'নম্বর কপি করুন',
+    numberCopied: 'নম্বর কপি হয়েছে।',
     submitOrder: 'পর্যালোচনার জন্য পেমেন্ট জমা দিন',
     submitting: 'জমা হচ্ছে…',
-    orderHint: 'অ্যাডমিন পেমেন্ট যাচাই করে আপনার প্ল্যান চালু করবেন।',
     orderSubmitted: 'অর্ডার জমা হয়েছে। পেমেন্ট যাচাইয়ের পর প্ল্যান চালু হবে।',
     orderFailed: 'অর্ডার জমা দেওয়া যায়নি।',
     senderRequired: 'প্রেরকের নম্বর বা অ্যাকাউন্ট লিখুন।',
@@ -798,7 +799,6 @@ export default {
     orderStatus: {
       pending: 'অপেক্ষমাণ', approved: 'অনুমোদিত', rejected: 'প্রত্যাখ্যাত', cancelled: 'বাতিল',
     },
-    secureNote: 'অ্যাডমিন পেমেন্ট যাচাই করেন। কখনো পিন বা পাসওয়ার্ড শেয়ার করবেন না।',
     currentPlan: 'বর্তমান প্ল্যান: {plan}',
   },
   plans: {

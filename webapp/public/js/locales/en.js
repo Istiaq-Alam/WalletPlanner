@@ -786,9 +786,10 @@ export default {
     senderPlaceholder: 'e.g. 01XXXXXXXXX',
     trxLabel: 'Transaction ID',
     trxPlaceholder: 'e.g. TXN123456',
+    copyNumber: 'Copy number',
+    numberCopied: 'Number copied.',
     submitOrder: 'Submit payment for review',
     submitting: 'Submitting…',
-    orderHint: 'An admin checks the payment and activates your plan.',
     orderSubmitted: 'Order submitted. Your plan activates after payment review.',
     orderFailed: 'Could not submit the order.',
     senderRequired: 'Enter the sender number or account.',
@@ -798,7 +799,6 @@ export default {
     orderStatus: {
       pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled',
     },
-    secureNote: 'Payments are checked by an admin. Never share your PIN or password.',
     currentPlan: 'Current plan: {plan}',
   },
   plans: {

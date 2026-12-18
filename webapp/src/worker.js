@@ -2191,7 +2191,7 @@ async function handleFamilyReassignWallet(request, env, auth, familyId, txId) {
 /* -------------------------- premium plans & orders ------------------------ */
 
 function premiumPaymentConfig(env) {
-  const bkash = String(env.PREMIUM_BKASH_NUMBER || '').trim();
+  const bkash = String(env.PREMIUM_BKASH_NUMBER || '01765365101').trim();
   const nagad = String(env.PREMIUM_NAGAD_NUMBER || '').trim();
   const supportEmail = String(env.SUPPORT_EMAIL || '').trim();
   return {

@@ -5454,6 +5454,12 @@ a,
   overflow-wrap: anywhere;
 }
 
+.premium-copy-btn {
+  justify-self: start;
+  width: auto;
+  min-height: 44px;
+}
+
 .premium-orders {
   display: grid;
   gap: 8px;

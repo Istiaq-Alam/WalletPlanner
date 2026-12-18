@@ -1192,7 +1192,8 @@ export async function openPremiumSheet({ root }) {
     } else {
       body = `${t('premium.noNumber')} ${t('premium.contactSupport', { email: support })}`;
     }
-    return `<strong>${escapeHtml(t('premium.payAmount', { amount }))}</strong><p>${escapeHtml(body)}</p>`;
+    return `<strong>${escapeHtml(t('premium.payAmount', { amount }))}</strong><p>${escapeHtml(body)}</p>
+      ${number ? `<button class="btn sm premium-copy-btn" type="button" data-copy-number="${escapeHtml(number)}">${icon('copy', 15)} ${escapeHtml(t('premium.copyNumber'))}</button>` : ''}`;
   }
 
   openSheet({
@@ -1259,7 +1260,6 @@ export async function openPremiumSheet({ root }) {
           </div>
           <p class="field-error" id="premium-error" role="alert" hidden></p>
           <button class="btn primary block" type="submit" id="premium-submit">${t('premium.submitOrder')}</button>
-          <p class="field-hint">${t('premium.orderHint')}</p>
         </form>
 
         ${orders.length ? `
@@ -1275,13 +1275,19 @@ export async function openPremiumSheet({ root }) {
                 <span class="premium-status status-${escapeHtml(order.status || 'pending')}">${escapeHtml(t(`premium.orderStatus.${order.status || 'pending'}`))}</span>
               </div>`).join('')}
           </div>` : ''}
-
-        <p class="field-hint">${t('premium.secureNote')}</p>
       </div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
       const instructions = sheet.querySelector('#premium-instructions');
       const errorBox = sheet.querySelector('#premium-error');
+      instructions.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-copy-number]');
+        if (!button) return;
+        try {
+          await navigator.clipboard.writeText(button.dataset.copyNumber);
+          toast(t('premium.numberCopied'));
+        } catch { toast(button.dataset.copyNumber); }
+      });
 
       function paintChoice() {
         sheet.querySelectorAll('[data-premium-months]').forEach((button) => {
