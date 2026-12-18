@@ -437,14 +437,13 @@ function paintView(root, ctx) {
     root.classList.add('trip-chat-opened');
     markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
-    root.querySelectorAll('[data-chat-back]').forEach((button) => browserBack(button));
-    function browserBack(button) {
+    root.querySelectorAll('[data-chat-back]').forEach((button) => {
       button.addEventListener('click', () => {
         activeTab = lastTripTab || 'ledger';
         paintView(root, ctx);
         hydratePhotos(root);
       });
-    }
+    });
     wireChat(root, ctx);
     return;
   }
@@ -1019,6 +1018,7 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
             <span data-chat-online-count>${escapeHtml(t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) }))}</span>
           </p>
         </div>
+        <button class="icon-btn trip-chat-close" type="button" data-chat-back aria-label="${escapeHtml(t('common.close'))}">${icon('close', 20)}</button>
       </header>
       <div class="trip-chat-members">
         ${memberList.map((member) => {
@@ -1046,6 +1046,37 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
           <button class="icon-btn trip-chat-send" type="submit" aria-label="${escapeHtml(t('trip.send'))}">${icon('send', 20)}</button>
         </form>`}
     </section>`;
+}
+
+function openDeleteMessageSheet({ ctx, msgId }) {
+  openSheet({
+    title: t('trip.deleteMessage'),
+    className: 'is-confirm',
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${escapeHtml(t('trip.deleteMessage'))}</h2></div>
+      <div class="sheet-body">
+        <p class="sheet-message">${escapeHtml(t('trip.deleteMessageWarning'))}</p>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="close">${escapeHtml(t('common.cancel'))}</button>
+          <button class="btn danger" type="button" data-confirm-delete-msg>${icon('trash', 15)} ${escapeHtml(t('common.delete'))}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      sheet.querySelector('[data-confirm-delete-msg]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        await removeTripMessageLocal(msgId);
+        ctx.messages = (ctx.messages || []).filter((row) => row.id !== msgId);
+        if (isOnline()) {
+          request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
+        }
+        close();
+        toast(t('trip.messageDeleted'));
+        scheduleRepaint();
+      });
+    },
+  });
 }
 
 function wireChat(root, ctx) {
@@ -1092,14 +1123,7 @@ function wireChat(root, ctx) {
       }
       const deleteBtn = event.target.closest('[data-delete-msg]');
       if (deleteBtn) {
-        const msgId = deleteBtn.dataset.deleteMsg;
-        await removeTripMessageLocal(msgId);
-        ctx.messages = (ctx.messages || []).filter((row) => row.id !== msgId);
-        if (isOnline()) {
-          request(`/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' }).catch(() => {});
-        }
-        toast(t('trip.messageDeleted'));
-        scheduleRepaint();
+        openDeleteMessageSheet({ ctx, msgId: deleteBtn.dataset.deleteMsg });
         return;
       }
       const expenseBtn = event.target.closest('[data-log-expense]');

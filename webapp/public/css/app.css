@@ -7195,3 +7195,60 @@ a,
   height: 14px;
   padding: 0;
 }
+
+/* Tour balance card: two-line per-person details */
+.trip-hero-note {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+.trip-hero-note span { display: block; }
+
+.trip-chat-close { flex: 0 0 auto; }
+
+/* Compact watermark-style message actions next to each bubble */
+.trip-chat-screen .trip-msg-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.trip-chat-screen .trip-msg.is-own .trip-msg-line { flex-direction: row-reverse; }
+.trip-chat-screen .trip-msg-content {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+.trip-chat-screen .trip-msg.is-own .trip-msg-content { justify-items: end; }
+.trip-chat-screen .trip-msg-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin: 0 0 2px;
+  flex-wrap: nowrap;
+}
+.trip-msg-tool {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: .45;
+  cursor: pointer;
+}
+.trip-msg-tool:focus-visible,
+.trip-msg-tool:active {
+  opacity: .95;
+  background: var(--surface-muted);
+}
+.trip-msg-tool.danger-text { color: var(--danger-color, #ef4444); }
