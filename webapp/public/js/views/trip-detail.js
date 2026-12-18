@@ -199,18 +199,23 @@ function chatMessageHtml(msg, memberList, userId) {
   const sender = msg.sender_name_snapshot || senderMember?.display_name || t('trip.memberFallback');
   const senderAvatar = memberAvatarUrl(senderMember, userId);
   const pending = msg.status === 'pending' || msg._pending;
+  const canDelete = own || canManageTrip(memberList.find((m) => m.user_id === userId));
   return `
     <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(msg.sender_user_id || '')}">
       ${memberAvatarHtml(sender, senderAvatar)}
       <div class="trip-msg-body">
         <div class="trip-msg-meta"><strong>${escapeHtml(own ? t('trip.you') : sender)}</strong><span>${escapeHtml(timeLabel(msg.client_ts))}${pending ? ` ${icon('clock', 12)}` : ''}</span></div>
-        ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
-        ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
-        ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
-          ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
-        <div class="trip-msg-actions">
-          <button class="pill-action" type="button" data-reply-to="${escapeHtml(msg.id)}">${icon('repeat', 12)} ${escapeHtml(t('trip.reply'))}</button>
-          ${own || canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}">${icon('trash', 12)}</button>` : ''}
+        <div class="trip-msg-line">
+          <div class="trip-msg-content">
+            ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
+            ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
+            ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+              ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+          </div>
+          <div class="trip-msg-actions">
+            <button class="trip-msg-tool" type="button" data-reply-to="${escapeHtml(msg.id)}" aria-label="${escapeHtml(t('trip.reply'))}" title="${escapeHtml(t('trip.reply'))}">${icon('repeat', 14)}</button>
+            ${canDelete ? `<button class="trip-msg-tool danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}" aria-label="${escapeHtml(t('common.delete'))}" title="${escapeHtml(t('common.delete'))}">${icon('trash', 14)}</button>` : ''}
+          </div>
         </div>
       </div>
     </div>`;
@@ -421,6 +426,9 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
+  const confirmedFeeMinor = (summary.settlements || [])
+    .filter((row) => row.paymentStatus === 'done')
+    .reduce((sum, row) => sum + Number(row.paidMinor || 0), 0);
   const currency = trip.currency || 'BDT';
   root.className = 'view view-trip-detail';
 
@@ -429,11 +437,14 @@ function paintView(root, ctx) {
     root.classList.add('trip-chat-opened');
     markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
-    root.querySelector('[data-chat-back]')?.addEventListener('click', () => {
-      activeTab = lastTripTab || 'ledger';
-      paintView(root, ctx);
-      hydratePhotos(root);
-    });
+    root.querySelectorAll('[data-chat-back]').forEach((button) => browserBack(button));
+    function browserBack(button) {
+      button.addEventListener('click', () => {
+        activeTab = lastTripTab || 'ledger';
+        paintView(root, ctx);
+        hydratePhotos(root);
+      });
+    }
     wireChat(root, ctx);
     return;
   }
@@ -468,8 +479,11 @@ function paintView(root, ctx) {
         <p class="hero-label" id="trip-balance-label">${escapeHtml(t('trip.balanceLabel'))}</p>
         <span class="month-pill month-pill-static">${icon('calendar', 14)}<span>${escapeHtml(fmtDate(validUntil, 'short'))}</span></span>
       </div>
-      <p class="hero-amount hero-amount-sm">${escapeHtml(money(summary.netRemainingMinor, currency))}</p>
-      <p class="hero-note">${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))} · ${escapeHtml(t('trip.remainingPerPerson'))}: ${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</p>
+      <p class="hero-amount hero-amount-sm">${escapeHtml(money(confirmedFeeMinor, currency))}</p>
+      <div class="hero-note trip-hero-note">
+        <span>${escapeHtml(t('trip.perPersonCost'))}: ${escapeHtml(money(summary.perPersonCostMinor, currency))}</span>
+        <span>${escapeHtml(t('trip.remainingPerPerson'))}: ${escapeHtml(money(summary.perPersonRemainingStandardMinor, currency))}</span>
+      </div>
       <div class="hero-split">
         <div class="hero-half hero-half-income">
           <span class="glass-circle hero-arrow-income">${icon('arrowDown', 16)}</span>
