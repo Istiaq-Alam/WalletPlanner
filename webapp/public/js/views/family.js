@@ -24,6 +24,7 @@ import {
 import { animateBars, staggerIn } from '../animate.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet } from './entry-sheet.js';
+import { downloadBlobFile, exportHtmlReport } from '../export-utils.js';
 
 const state = {
   tab: 'feed',
@@ -1253,14 +1254,10 @@ function openFamilyBudgetSheet({ family, root }) {
 /* ------------------------------- export ---------------------------------- */
 
 function downloadFamilyFile(filename, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return downloadBlobFile(filename, content, type).catch((error) => {
+    console.error('Family download failed', error);
+    toast(error.message || t('common.error'), 'error');
+  });
 }
 
 function familyExportRows({ family, fam, members, base }) {
@@ -1347,9 +1344,7 @@ function exportFamilyExcel({ family, rows }) {
   toast(t('family.excelDownloaded'));
 }
 
-function exportFamilyPdf({ family, rows }) {
-  const report = window.open('', '_blank');
-  if (!report) { toast(t('settings.pdfBlocked'), 'error'); return; }
+async function exportFamilyPdf({ family, rows }) {
   const head = [
     t('settings.reportDate'), t('settings.reportType'), t('family.exportMember'),
     t('family.exportCategory'), t('settings.reportAmount'), t('settings.reportNote'),
@@ -1362,7 +1357,7 @@ function exportFamilyPdf({ family, rows }) {
     <td class="num">${escapeHtml(row.currency + ' ' + row.amount)}</td>
     <td>${escapeHtml(row.note)}</td>
   </tr>`).join('');
-  report.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(family.name)} — ${escapeHtml(t('family.exportTitle'))}</title>
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(family.name)} — ${escapeHtml(t('family.exportTitle'))}</title>
   <style>
     body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #1E2422; padding: 28px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
@@ -1377,11 +1372,17 @@ function exportFamilyPdf({ family, rows }) {
   <h1>${escapeHtml(family.name)}</h1>
   <p class="meta">${escapeHtml(t('family.exportTitle'))} · ${escapeHtml(todayInputValue())} · ${escapeHtml(localizeDigits(String(rows.length)))}</p>
   <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
-  </body></html>`);
-  report.document.close();
-  report.focus();
-  setTimeout(() => report.print(), 350);
-  toast(t('family.pdfReady'));
+  </body></html>`;
+  try {
+    const filename = `${t('family.exportFilePrefix')}-${todayInputValue()}.pdf`;
+    const mode = await exportHtmlReport(html, filename);
+    if (mode === 'blocked') toast(t('settings.pdfBlocked'), 'error');
+    else if (mode === 'downloaded') toast(t('family.pdfDownloaded'));
+    else toast(t('family.pdfReady'));
+  } catch (error) {
+    console.error('Family PDF export failed', error);
+    toast(t('common.error'), 'error');
+  }
 }
 
 function openFamilyExportSheet({ family, fam, base, members }) {

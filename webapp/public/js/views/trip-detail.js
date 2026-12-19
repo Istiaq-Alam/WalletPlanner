@@ -25,6 +25,7 @@ import {
 import { connectTripChat, disconnectTripChat, sendTripFrame, tripSocketStatus } from '../trip-ws.js';
 import { exportTripPdf, exportTripExcel } from '../trip-report.js';
 import { navigate } from '../router.js';
+import { downloadBlobFile } from '../export-utils.js';
 
 const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(16).slice(2)}`);
 
@@ -1311,17 +1312,16 @@ function openChatImageViewer(url) {
   document.addEventListener('keydown', onKey);
   overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
   overlay.querySelector('[data-viewer-close]')?.addEventListener('click', close);
-  overlay.querySelector('[data-viewer-save]')?.addEventListener('click', () => {
+  overlay.querySelector('[data-viewer-save]')?.addEventListener('click', async () => {
     try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `walletplanner-chat-${Date.now()}.jpg`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const response = await fetch(url);
+      const blob = await response.blob();
+      const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+      await downloadBlobFile(`walletplanner-chat-${Date.now()}.${ext}`, blob, blob.type || 'image/jpeg');
       toast(t('trip.imageSaved'));
-    } catch {
-      window.open(url, '_blank', 'noopener');
+    } catch (error) {
+      console.error('Image save failed', error);
+      toast(t('common.error'), 'error');
     }
   });
   document.body.appendChild(overlay);

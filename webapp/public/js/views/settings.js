@@ -26,6 +26,7 @@ import { request, isOnline, markTripNotificationsRead } from '../api.js';
 import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { openPremiumSheet } from './family.js';
+import { downloadBlobFile, exportHtmlReport } from '../export-utils.js';
 import { PERF_OPTIONS, getPerformanceMode, setPerformanceMode } from '../perf.js';
 import {
   isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
@@ -1500,14 +1501,10 @@ function walletLabelFor(wallet) {
 /* ---------------------------------- Data --------------------------------- */
 
 function download(filename, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return downloadBlobFile(filename, content, type).catch((error) => {
+    console.error('Download failed', error);
+    toast(error.message || t('common.error'), 'error');
+  });
 }
 
 async function exportJson() {
@@ -1909,16 +1906,11 @@ function pdfDetailTable(rows) {
   </table>`;
 }
 
-/** Open a print-ready report. The browser's print dialog saves it as PDF. */
-function exportPdf(data) {
+/** Open a print-ready report in browsers, or download a real PDF in the app. */
+async function exportPdf(data) {
   const { rows, walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
   const insights = exportInsights(data);
-  const report = window.open('', '_blank');
-  if (!report) {
-    toast(t('settings.pdfBlocked'), 'error');
-    return;
-  }
-  report.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(t('settings.reportTitleWithDate', { date: todayInputValue() }))}</title>
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(t('settings.reportTitleWithDate', { date: todayInputValue() }))}</title>
   <style>
     body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #1E2422; padding: 28px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
@@ -1962,11 +1954,16 @@ function exportPdf(data) {
   ${insights.length
     ? `<ul class="insights">${insights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
     : `<p class="empty">${escapeHtml(t('settings.reportNoWallets'))}</p>`}
-  </body></html>`);
-  report.document.close();
-  report.focus();
-  setTimeout(() => report.print(), 350);
-  toast(t('settings.pdfReady'));
+  </body></html>`;
+  try {
+    const mode = await exportHtmlReport(html, `wallet-planner-report-${todayInputValue()}.pdf`);
+    if (mode === 'blocked') toast(t('settings.pdfBlocked'), 'error');
+    else if (mode === 'downloaded') toast(t('settings.pdfDownloaded'));
+    else toast(t('settings.pdfReady'));
+  } catch (error) {
+    console.error('PDF export failed', error);
+    toast(t('common.error'), 'error');
+  }
 }
 
 async function importJson(event, root) {
