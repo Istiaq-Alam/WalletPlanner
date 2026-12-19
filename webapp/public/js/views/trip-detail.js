@@ -237,6 +237,34 @@ function appendChatMessage(root, ctx, message) {
   return true;
 }
 
+/** Update one chat message in place without rebuilding the chat screen. */
+function replaceChatMessage(root, ctx, message) {
+  if (activeTab !== 'chat' || !message?.id) return false;
+  const existing = root.querySelector(`#trip-chat-scroll [data-msg-id="${CSS.escape(message.id)}"]`);
+  if (!existing) return false;
+  const memberList = tripMembers(ctx.trip.id, ctx.members);
+  const holder = document.createElement('div');
+  holder.innerHTML = chatMessageHtml(message, memberList, getActiveUserId());
+  const next = holder.firstElementChild;
+  if (!next) return false;
+  existing.replaceWith(next);
+  hydratePhotos(next);
+  return true;
+}
+
+function updateReplyBar(root) {
+  const bar = root.querySelector('#trip-chat-reply');
+  if (!bar) return;
+  bar.hidden = !replyToId;
+  const label = bar.querySelector('span');
+  if (label && replyToId) label.innerHTML = `${icon('repeat', 13)} ${escapeHtml(replyPreview)}`;
+}
+
+function renderChatEmpty(scroll) {
+  if (!scroll) return;
+  scroll.innerHTML = `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
+}
+
 /* ---------------------------- data + paint shell --------------------------- */
 
 async function loadContext(tripId) {
@@ -288,7 +316,8 @@ export async function render(root) {
   const paint = async () => {
     // Stop stale repaints after the user leaves this trip page.
     if (currentTripId !== tripId || tripIdFromPath() !== tripId) return;
-    ctx = await loadContext(tripId);
+    // Keep the same object so chat closures always see the latest data.
+    Object.assign(ctx, await loadContext(tripId));
     if (currentTripId !== tripId || tripIdFromPath() !== tripId) return;
     if (!ctx.trip) { if (window.location.pathname.startsWith('/trip/')) navigate('/trips'); return; }
     paintFn = () => paint();
@@ -374,9 +403,13 @@ export async function render(root) {
       }
       if (activeTab === 'chat') {
         markChatSeen(currentTripId, saved.client_ts);
-        const appended = appendChatMessage(root, ctx, saved);
-        // Already on screen (for example the sender's optimistic copy): refresh it once.
-        if (!appended && saved.sender_user_id === myId) scheduleRepaint();
+        if (saved.sender_user_id === myId) {
+          // The sender's optimistic copy is already on screen: refresh it in
+          // place so the composer keeps focus and the keyboard stays open.
+          if (!replaceChatMessage(root, ctx, saved)) appendChatMessage(root, ctx, saved);
+        } else {
+          appendChatMessage(root, ctx, saved);
+        }
       }
       window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: currentTripId } }));
       return;
@@ -387,7 +420,8 @@ export async function render(root) {
       const saved = { ...(local || frame.message || { id: frame.id }), ...(frame.message || {}), status: 'sent' };
       await cacheTripMessage(saved);
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
-      // Keep the chat scroll position: the message is already on screen.
+      // Keep the chat scroll position and focus: update the row in place.
+      if (activeTab === 'chat') replaceChatMessage(root, ctx, saved);
       return;
     }
     if (frame.type === 'chat_deleted' && frame.id) {
@@ -402,7 +436,8 @@ export async function render(root) {
       ctx.messages = (ctx.messages || []).filter((row) => row.id !== frame.id);
       if (activeTab === 'chat') {
         root.querySelector(`[data-msg-id="${CSS.escape(frame.id)}"]`)?.remove();
-        if (!root.querySelector('#trip-chat-scroll [data-msg-id]')) scheduleRepaint();
+        const scroll = root.querySelector('#trip-chat-scroll');
+        if (scroll && !scroll.querySelector('[data-msg-id]')) renderChatEmpty(scroll);
       }
       return;
     }
@@ -455,6 +490,7 @@ export async function render(root) {
       const byId = new Map(known.map((row) => [row.id, row]));
       let changed = false;
       const fresh = [];
+      const updated = [];
       for (const message of incoming) {
         if (deletedChatIds.has(message.id)) continue;
         const saved = { ...message, status: 'sent' };
@@ -467,6 +503,7 @@ export async function render(root) {
         } else if (existing.status !== 'sent' || Number(existing.server_ts || 0) !== Number(saved.server_ts || 0)) {
           Object.assign(existing, saved);
           changed = true;
+          updated.push(existing);
         }
         await cacheTripMessage(saved);
       }
@@ -493,7 +530,8 @@ export async function render(root) {
         if (fresh.length) {
           for (const message of fresh) appendChatMessage(root, ctx, message);
         }
-        // Do not rebuild the chat for status changes; keep the scroll position.
+        for (const message of updated) replaceChatMessage(root, ctx, message);
+        // Do not rebuild the chat for status changes; keep focus and scroll.
       }
       window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId } }));
     } catch { /* keep current messages */ } finally {
@@ -580,6 +618,10 @@ function paintView(root, ctx) {
   const expired = trip.status === 'chat_expired';
   const validUntil = Number(trip.valid_until || 0);
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
+  // Keep the chat input focused (and the keyboard open) across any repaint.
+  const previousChatInput = activeTab === 'chat' ? root.querySelector('#trip-chat-input') : null;
+  const chatHadFocus = Boolean(previousChatInput && document.activeElement === previousChatInput);
+  const chatSelection = chatHadFocus ? [previousChatInput.selectionStart, previousChatInput.selectionEnd] : null;
   // Tour balance = per-head fees collected from the head and members who
   // confirmed payment, minus expenses paid from the tour (no member selected).
   const confirmedFeeMinor = Number(summary.tourBalanceMinor || 0);
@@ -607,6 +649,17 @@ function paintView(root, ctx) {
       });
     });
     wireChat(root, ctx);
+    if (chatHadFocus) {
+      const nextInput = root.querySelector('#trip-chat-input');
+      if (nextInput) {
+        nextInput.focus({ preventScroll: true });
+        if (chatSelection && typeof chatSelection[0] === 'number') {
+          try { nextInput.setSelectionRange(chatSelection[0], chatSelection[1]); } catch { /* ignore */ }
+        }
+        nextInput.style.height = 'auto';
+        nextInput.style.height = `${Math.min(nextInput.scrollHeight, 110)}px`;
+      }
+    }
     return;
   }
 
@@ -1481,7 +1534,9 @@ function wireChat(root, ctx) {
   });
 
   root.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
-    replyToId = null; replyPreview = ''; scheduleRepaint();
+    replyToId = null; replyPreview = '';
+    updateReplyBar(root);
+    input?.focus({ preventScroll: true });
   });
   // One delegated click handler also covers messages added live later.
   const stream = root.querySelector('#trip-chat-scroll');
@@ -1494,7 +1549,8 @@ function wireChat(root, ctx) {
         if (!msg) return;
         replyToId = msg.id;
         replyPreview = msg.body ? `${msg.sender_name_snapshot}: ${msg.body.slice(0, 80)}` : `${msg.sender_name_snapshot}: ${t('trip.replyPhoto')}`;
-        scheduleRepaint();
+        updateReplyBar(root);
+        input?.focus({ preventScroll: true });
         return;
       }
       const deleteBtn = event.target.closest('[data-delete-msg]');
@@ -1533,11 +1589,31 @@ function wireChat(root, ctx) {
   });
 
   const form = root.querySelector('#trip-chat-form');
+  // The send button must not steal focus from the text field. On a phone that
+  // closes the keyboard, and on desktop it defocuses the field after each send.
+  const sendButton = form?.querySelector('.trip-chat-send');
+  if (sendButton) {
+    sendButton.addEventListener('mousedown', (event) => event.preventDefault());
+    sendButton.addEventListener('pointerdown', (event) => {
+      if (event.pointerType && event.pointerType !== 'touch') event.preventDefault();
+    });
+  }
+  const keepInputFocus = () => {
+    if (!input) return;
+    input.focus({ preventScroll: true });
+  };
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const body = String(input?.value || '').trim();
-    if (!body) return;
+    if (!body) { keepInputFocus(); return; }
+    if (input) {
+      input.value = '';
+      input.style.height = 'auto';
+    }
+    chatDraft = '';
+    keepInputFocus();
     await sendChatMessage({ body });
+    keepInputFocus();
   });
 
   async function sendChatMessage({ body, receipt_key = null }) {
@@ -1553,18 +1629,14 @@ function wireChat(root, ctx) {
       receipt_key: receipt_key || null,
       client_ts: now, server_ts: 0, created_at: now, deleted_at: null, status: 'pending',
     };
+    ctx.messages = [...(ctx.messages || []), message];
     await cacheTripMessage(message);
     await queueTripChat({ trip_id: trip.id, message });
-    chatDraft = '';
     replyToId = null;
     replyPreview = '';
-    if (input) {
-      input.value = '';
-      input.style.height = 'auto';
-    }
-    scheduleRepaint();
-    const chatScroll = root.querySelector('#trip-chat-scroll');
-    if (chatScroll) scrollChatToBottom(chatScroll);
+    updateReplyBar(root);
+    // Show the message without rebuilding the chat screen, so focus stays.
+    appendChatMessage(root, ctx, message);
     if (isOnline()) {
       const onlineNow = sendTripFrame({ type: 'chat_send', ...message });
       if (!onlineNow) {
