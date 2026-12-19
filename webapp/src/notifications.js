@@ -117,22 +117,23 @@ export function notificationLang(value) {
  * of one user. Used for live trip chat messages.
  */
 export async function sendUserPush(env, userId, { title, body, url = '/', tag = '' }) {
-  if (!userId) return { sent: 0, web: 0, android: 0, channels: 0, configured: false };
+  if (!userId) return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured: false };
   const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
-  const androidReady = fcmConfigured(env);
-  const configured = webReady || androidReady;
-  if (!configured) return { sent: 0, web: 0, android: 0, channels: 0, configured: false };
+  const nativeReady = fcmConfigured(env);
+  const configured = webReady || nativeReady;
+  if (!configured) return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured: false };
   const [subResult, deviceResult] = await Promise.all([
     webReady
       ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
       : Promise.resolve({ results: [] }),
-    androidReady
-      ? env.DB.prepare("SELECT * FROM push_devices WHERE user_id = ? AND platform = 'android'").bind(userId).all()
+    nativeReady
+      ? env.DB.prepare('SELECT * FROM push_devices WHERE user_id = ?').bind(userId).all()
       : Promise.resolve({ results: [] }),
   ]);
   const channels = (subResult.results || []).length + (deviceResult.results || []).length;
   let web = 0;
   let android = 0;
+  let ios = 0;
   const pushTag = tag || `wp-push-${Date.now()}`;
   for (const subscription of subResult.results || []) {
     const payload = {
@@ -156,20 +157,21 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
   for (const device of deviceResult.results || []) {
     try {
       const res = await sendFcm(env, device.token, {
-        title, body, data: { url, tag: pushTag }, tag: pushTag,
+        title, body, data: { url, tag: pushTag }, tag: pushTag, platform: device.platform,
       });
       if (res.ok) {
-        android += 1;
+        if (device.platform === 'ios') ios += 1;
+        else android += 1;
         await env.DB.prepare('UPDATE push_devices SET last_success_at = ? WHERE id = ?')
           .bind(Date.now(), device.id).run().catch(() => {});
       } else if (res.gone) {
         await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
       }
     } catch (error) {
-      console.warn('Trip chat android push failed:', error?.message || error);
+      console.warn('Trip chat device push failed:', error?.message || error);
     }
   }
-  return { sent: web + android, web, android, channels, configured: true };
+  return { sent: web + android + ios, web, android, ios, channels, configured: true };
 }
 
 /** Log key that stops a chat push from being sent twice (now and by cron). */
@@ -227,11 +229,14 @@ export async function sendChatPush(env, { notificationId, userId, title, body, u
  */
 export async function runChatPushQueue(env, now = Date.now()) {
   const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
-  const androidReady = fcmConfigured(env);
-  if (!webReady && !androidReady) return { skipped: true, reason: 'not_configured', sent: 0 };
+  const nativeReady = fcmConfigured(env);
+  if (!webReady && !nativeReady) return { skipped: true, reason: 'not_configured', sent: 0 };
   const since = now - 15 * 60 * 1000;
   let rows = [];
   try {
+    // Chat alerts go to every registered device. The insights toggle is not
+    // needed here: disabling insights removes the browser subscription, while
+    // app devices stay registered for group chat notifications.
     const result = await env.DB.prepare(
       `SELECT n.id, n.user_id, n.trip_id, n.title, n.body, n.created_at,
               COALESCE(t.name, 'Trip') AS trip_name
@@ -239,8 +244,8 @@ export async function runChatPushQueue(env, now = Date.now()) {
          LEFT JOIN trips t ON t.id = n.trip_id
         WHERE n.kind = 'chat_message' AND n.read_at IS NULL AND n.created_at >= ?
           AND EXISTS (
-            SELECT 1 FROM settings s WHERE s.user_id = n.user_id
-              AND s.deleted_at IS NULL AND s.notifications_enabled = 1
+            SELECT 1 FROM users u WHERE u.id = n.user_id
+              AND u.deleted_at IS NULL AND u.is_active = 1
           )
           AND NOT EXISTS (
             SELECT 1 FROM notification_log l
@@ -360,7 +365,7 @@ export async function handleNotificationRoutes(request, env, path, auth) {
     const token = String(body?.token || '').trim();
     const platform = String(body?.platform || '').trim().toLowerCase();
     if (!token || token.length > 4096) return fail(422, 'Missing device token', 'bad_device');
-    if (platform !== 'android') return fail(422, 'Unsupported push platform', 'bad_platform');
+    if (platform !== 'android' && platform !== 'ios') return fail(422, 'Unsupported push platform', 'bad_platform');
     const now = Date.now();
     const tokenHash = await sha256Hex(token);
     const id = `dev_${tokenHash.slice(0, 20)}`;
@@ -398,8 +403,10 @@ export async function handleNotificationRoutes(request, env, path, auth) {
       data: {
         web: Number(subs?.count || 0),
         android: Number(devices?.count || 0),
+        ios: Number(devices?.count || 0),
         web_push: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
         android_push: fcmConfigured(env),
+        ios_push: fcmConfigured(env),
       },
     });
   }
@@ -786,16 +793,16 @@ export async function sendTestNotifications(env, now = Date.now()) {
     : { results: [] };
   const deviceResult = androidReady
     ? await env.DB.prepare(
-      `SELECT d.id, d.token, d.lang
+      `SELECT d.id, d.token, d.lang, d.platform
          FROM push_devices d
-         JOIN users u ON u.id = d.user_id AND u.deleted_at IS NULL AND u.is_active = 1
-        WHERE d.platform = 'android'`
+         JOIN users u ON u.id = d.user_id AND u.deleted_at IS NULL AND u.is_active = 1`
     ).all()
     : { results: [] };
   const subscriptions = subResult.results || [];
   const devices = deviceResult.results || [];
   let web = 0;
   let android = 0;
+  let ios = 0;
   const errors = [];
   const tag = `wp-test-${now}`;
 
@@ -828,18 +835,21 @@ export async function sendTestNotifications(env, now = Date.now()) {
         body: copy.body,
         data: { url: '/', slot: tag },
         tag,
+        platform: device.platform,
       });
-      if (res.ok) android += 1;
-      else if (res.gone) {
+      if (res.ok) {
+        if (device.platform === 'ios') ios += 1;
+        else android += 1;
+      } else if (res.gone) {
         await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
-      } else if (!res.skipped) errors.push({ channel: 'android', status: res.status, error: res.error });
+      } else if (!res.skipped) errors.push({ channel: device.platform || 'android', status: res.status, error: res.error });
     } catch (error) {
-      errors.push({ channel: 'android', error: error?.message || String(error) });
+      errors.push({ channel: device.platform || 'android', error: error?.message || String(error) });
     }
   }
 
   if (errors.length) console.warn('Test notification errors:', JSON.stringify(errors.slice(0, 10)));
-  return { skipped: false, sent: web + android, web, android, failed: errors.length };
+  return { skipped: false, sent: web + android + ios, web, android, ios, failed: errors.length };
 }
 
 /**
@@ -884,7 +894,7 @@ export async function runScheduledPush(env, now = Date.now()) {
         ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
         : Promise.resolve({ results: [] }),
       androidReady
-        ? env.DB.prepare("SELECT * FROM push_devices WHERE user_id = ? AND platform = 'android'").bind(userId).all()
+        ? env.DB.prepare('SELECT * FROM push_devices WHERE user_id = ?').bind(userId).all()
         : Promise.resolve({ results: [] }),
     ]);
     const subscriptions = subResult.results || [];
@@ -931,6 +941,7 @@ export async function runScheduledPush(env, now = Date.now()) {
           body: phrase.body,
           data: { url: '/analytics', slot: slotKey },
           tag: `wp-insight-${slotKey}`,
+          platform: device.platform,
         });
         if (res.ok) {
           delivered += 1;
@@ -939,10 +950,10 @@ export async function runScheduledPush(env, now = Date.now()) {
         } else if (res.gone) {
           await env.DB.prepare('DELETE FROM push_devices WHERE id = ?').bind(device.id).run();
         } else if (!res.skipped) {
-          errors.push({ channel: 'android', user: userId, status: res.status, error: res.error });
+          errors.push({ channel: device.platform || 'android', user: userId, status: res.status, error: res.error });
         }
       } catch (error) {
-        errors.push({ channel: 'android', user: userId, error: error?.message || String(error) });
+        errors.push({ channel: device.platform || 'android', user: userId, error: error?.message || String(error) });
       }
     }
 

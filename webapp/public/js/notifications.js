@@ -76,24 +76,46 @@ async function config() {
   return response?.data || {};
 }
 
-async function registerNative() {
-  const status = await nativeCall('requestPermission');
+function nativePlatformHint() {
+  return window.WalletPlannerUpdate?.platform === 'ios' ? 'ios' : 'android';
+}
+
+function nativePlatformFor(status) {
+  const platform = String(status?.platform || '').toLowerCase();
+  if (platform === 'ios' || platform === 'android') return platform;
+  return nativePlatformHint();
+}
+
+async function registerNativeDevice({ request = true } = {}) {
+  let status = await nativeCall('getStatus').catch(() => null);
+  if (request && (!status || status.permission === 'default')) {
+    status = await nativeCall('requestPermission').catch(() => status);
+  }
   const permission = status?.permission || 'default';
   if (permission !== 'granted') {
-    throw Object.assign(new Error('permission_denied'), { code: 'permission_denied' });
+    if (request) throw Object.assign(new Error('permission_denied'), { code: 'permission_denied' });
+    return null;
   }
   const token = String(status?.token || '').trim() || String((await nativeCall('getToken'))?.token || '').trim();
-  if (!token) throw Object.assign(new Error('no_token'), { code: 'no_token' });
+  if (!token) {
+    if (request) throw Object.assign(new Error('no_token'), { code: 'no_token' });
+    return null;
+  }
+  const platform = nativePlatformFor(status);
   await request('/api/notifications/device', {
     method: 'POST',
     body: {
       token,
-      platform: 'android',
+      platform,
       lang: currentLanguage(),
-      device_name: `${navigator.platform || 'Android'} · WalletPlanner App`,
+      device_name: `${platform === 'ios' ? 'iOS' : 'Android'} · WalletPlanner App`,
     },
   });
-  return { channel: 'android', token };
+  return { channel: platform, token, platform };
+}
+
+async function registerNative() {
+  return registerNativeDevice({ request: true });
 }
 
 async function currentWebSubscription() {
@@ -162,13 +184,9 @@ export async function enableNotifications() {
 /** Turn notifications off and remove this device from the sender list. */
 export async function disableNotifications() {
   try {
-    if (hasNativePush()) {
-      const status = await nativeCall('getStatus').catch(() => null);
-      const token = String(status?.token || '').trim();
-      if (token) {
-        await request('/api/notifications/device/remove', { method: 'POST', body: { token } }).catch(() => {});
-      }
-    } else {
+    // The native app keeps its device token for group chat alerts. This
+    // switch only controls the scheduled insights notifications.
+    if (!hasNativePush()) {
       const subscription = await currentWebSubscription();
       if (subscription) {
         await request('/api/notifications/unsubscribe', {
@@ -213,23 +231,17 @@ export async function initNotifications() {
   if (timeZone && settings.notification_timezone !== timeZone) {
     saveSettings({ notification_timezone: timeZone });
   }
+  // Mobile app: always ask once and register the device so group chat
+  // notifications arrive even when the insights switch is off.
+  if (hasNativePush()) {
+    try {
+      await registerNativeDevice({ request: true });
+    } catch { /* permission denied or offline: try again next start */ }
+    return;
+  }
   if (!settings.notifications_enabled) return;
   try {
-    if (hasNativePush()) {
-      const status = await nativeCall('getStatus').catch(() => null);
-      const token = String(status?.token || '').trim();
-      if (status?.permission === 'granted' && token) {
-        await request('/api/notifications/device', {
-          method: 'POST',
-          body: {
-            token,
-            platform: 'android',
-            lang: currentLanguage(),
-            device_name: `${navigator.platform || 'Android'} · WalletPlanner App`,
-          },
-        });
-      }
-    } else if ('Notification' in window && Notification.permission === 'granted') {
+    if ('Notification' in window && Notification.permission === 'granted') {
       const subscription = await currentWebSubscription();
       if (subscription) {
         await request('/api/notifications/subscribe', {
@@ -248,15 +260,15 @@ export async function initNotifications() {
 /** A native token refresh or sign-in asks the web layer to re-register. */
 export async function syncNativePushToken(token) {
   if (!token || !getActiveUserId() || !isOnline()) return;
-  if (!getSettings().notifications_enabled) return;
   try {
+    const platform = nativePlatformHint();
     await request('/api/notifications/device', {
       method: 'POST',
       body: {
         token: String(token),
-        platform: 'android',
+        platform,
         lang: currentLanguage(),
-        device_name: `${navigator.platform || 'Android'} · WalletPlanner App`,
+        device_name: `${platform === 'ios' ? 'iOS' : 'Android'} · WalletPlanner App`,
       },
     });
   } catch { /* try again next start */ }

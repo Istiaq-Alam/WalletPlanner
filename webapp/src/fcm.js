@@ -100,7 +100,7 @@ export function fcmConfigured(env) {
  * Send one notification to an Android FCM token.
  * Returns { ok, status, gone, skipped }.
  */
-export async function sendFcm(env, token, { title, body, data = {}, tag = '' }) {
+export async function sendFcm(env, token, { title, body, data = {}, tag = '', platform = 'android' }) {
   const account = serviceAccount(env);
   if (!account) return { ok: false, skipped: true, error: 'not_configured' };
 
@@ -113,6 +113,19 @@ export async function sendFcm(env, token, { title, body, data = {}, tag = '' }) 
       notification: {
         sound: 'default',
         ...(tag ? { tag } : {}),
+      },
+    },
+    apns: {
+      headers: {
+        'apns-priority': '10',
+        'apns-push-type': platform === 'ios' ? 'alert' : 'background',
+      },
+      payload: {
+        aps: {
+          alert: { title, body },
+          sound: 'default',
+          'content-available': 1,
+        },
       },
     },
   };

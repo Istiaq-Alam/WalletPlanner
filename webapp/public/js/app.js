@@ -82,7 +82,8 @@ function openAccountLazy() {
   import('./views/auth.js').then(({ openAccountSheet }) => openAccountSheet());
 }
 function initNotificationsLazy() {
-  if (!getSettings().notifications_enabled) return;
+  // The mobile app always registers its device for chat notifications.
+  // The web app checks the insights switch inside initNotifications().
   import('./notifications.js').then(({ initNotifications }) => initNotifications()).catch(() => {});
 }
 

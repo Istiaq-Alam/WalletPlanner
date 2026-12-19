@@ -3586,7 +3586,7 @@ async function adminNotificationTest(env) {
   const result = await sendTestNotifications(env, nowMs());
   if (result.skipped) return fail(503, 'Push notifications are not configured', 'not_configured');
   return json({
-    data: { sent: result.sent, web: result.web, android: result.android, failed: result.failed },
+    data: { sent: result.sent, web: result.web, android: result.android, ios: result.ios || 0, failed: result.failed },
   });
 }
 

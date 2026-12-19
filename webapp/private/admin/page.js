@@ -799,7 +799,8 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
               ? \`No test notification went out. \${failed} failed.\`
               : 'No registered browser or Android devices yet.';
           } else {
-            resultBox.textContent = \`Test sent to \${sent} device\${sent === 1 ? '' : 's'} (browser \${data.web || 0}, Android \${data.android || 0})\${failed ? \`, \${failed} failed\` : ''}.\`;
+            const iosCount = Number(data.ios || 0);
+            resultBox.textContent = \`Test sent to \${sent} device\${sent === 1 ? '' : 's'} (browser \${data.web || 0}, Android \${data.android || 0}\${iosCount ? \`, iOS \${iosCount}\` : ''})\${failed ? \`, \${failed} failed\` : ''}.\`;
           }
           resultBox.hidden = false;
         } catch (error) {
