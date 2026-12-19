@@ -1,7 +1,7 @@
 name: walletplanner
 description: "WalletPlanner PWA shell with native Sony FeliCa MRT card scanning."
 publish_to: 'none'
-version: 1.1.2+15
+version: 1.1.3+16
 
 environment:
   sdk: ^3.9.0
