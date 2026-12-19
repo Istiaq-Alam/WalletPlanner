@@ -1007,7 +1007,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       const currency = user.currency || 'BDT';
       const recent = data.transactions.slice(0, 40);
       const plans = subs.plans || [];
-      const grantPlans = plans.filter((plan) => plan.code !== 'free');
+      const grantPlans = plans.filter((plan) => plan.code !== 'free' && plan.code !== 'plan_2');
       if (!grantPlans.length) grantPlans.push({ code: 'family', name_en: 'WalletFamily' });
       const userSubs = subs.subscriptions || [];
       const userOrders = (subs.orders || []).slice().sort((a, b) => (
