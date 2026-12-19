@@ -1571,7 +1571,7 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
 
           <div class="premium-member-actions">
             <button class="btn primary" type="button" data-member-go="/family">${icon('family', 17)} ${escapeHtml(t('premium.memberOpenFamily'))}</button>
-            <button class="btn" type="button" data-member-go="/trips">${icon('plane', 17)} ${escapeHtml(t('premium.memberOpenTrips'))}</button>
+            <button class="btn primary" type="button" data-member-go="/trips">${icon('plane', 17)} ${escapeHtml(t('premium.memberOpenTrips'))}</button>
             <button class="btn ghost premium-member-close" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
           </div>
         </div>`,
