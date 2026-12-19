@@ -34,7 +34,7 @@ class WebViewShell extends StatefulWidget {
   static const String _authConfigUrl =
       'https://walletplanner.pages.dev/api/auth/config';
   static const String _fallbackGoogleClientId =
-      '102769318501-himb0pl66rgksbtiihegsho21m9iok24.apps.googleusercontent.com';
+      '102769318501-bl21a9be9lk26cj2mjqdjls7lj337qf9.apps.googleusercontent.com';
 
   @override
   State<WebViewShell> createState() => _WebViewShellState();
