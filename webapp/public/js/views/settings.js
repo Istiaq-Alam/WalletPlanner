@@ -33,7 +33,7 @@ import {
 } from '../mrt.js';
 import {
   parseNotificationTimes, currentTimeZone, enableNotifications, disableNotifications,
-  notificationErrorKey,
+  generateNotification, notificationErrorKey,
 } from '../notifications.js';
 
 const ACCENTS = [
@@ -434,12 +434,19 @@ export async function render(root) {
         <span class="setting-icon setting-icon-blue">${icon('bell', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">${t('settings.notifications')}</span>
-          <span class="setting-sub">${t('settings.notificationsSub')}</span>
         </span>
         <button class="switch" type="button" role="switch"
           aria-checked="${Number(settings.notifications_enabled) === 1 ? 'true' : 'false'}"
           aria-label="${t('settings.notifications')}" data-notifications-toggle></button>
       </div>
+      <button class="setting-row" type="button" data-generate-notification>
+        <span class="setting-icon setting-icon-soft">${icon('bell', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.generateNotification')}</span>
+          <span class="setting-sub">${t('settings.generateNotificationSub')}</span>
+        </span>
+        <span class="setting-icon-soft setting-row-action">${icon('sparkles', 18)}</span>
+      </button>
       <button class="setting-row" type="button" data-notification-times>
         <span class="setting-icon setting-icon-soft">${icon('clock', 20)}</span>
         <span class="setting-main">
@@ -616,6 +623,27 @@ export async function render(root) {
       notificationToggle.disabled = false;
     }
     render(root);
+  });
+  root.querySelector('[data-generate-notification]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    if (Number(getSettings().notifications_enabled) !== 1) {
+      toast(t('settings.notificationsOffFirst'), 'error');
+      return;
+    }
+    button.disabled = true;
+    try {
+      const result = await generateNotification();
+      if (!Number(result?.channels || 0)) {
+        toast(t('settings.notificationsNoDevice'), 'error');
+      } else {
+        toast(t('settings.notificationSent'));
+      }
+    } catch (error) {
+      toast(t(notificationErrorKey(error)), 'error');
+    } finally {
+      button.disabled = false;
+    }
   });
   root.querySelector('[data-notification-times]')?.addEventListener('click', () => {
     openNotificationTimesSheet(settings, root);
