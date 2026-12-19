@@ -92,6 +92,17 @@ const GALLERY = {
   insights: { file: 'insights', label: 'Insights' },
   entry: { file: 'entry', label: 'Fast entry' },
   goals: { file: 'goals', label: 'Savings goals' },
+  premium: { file: 'premium-member', label: 'WalletPremium member page' },
+  family: { file: 'family-feed', label: 'WalletFamily feed' },
+  'family-insights': { file: 'family-insights', label: 'WalletFamily insights' },
+  'family-members': { file: 'family-members', label: 'WalletFamily members' },
+  trips: { file: 'trips-list', label: 'WalletTrip list' },
+  'trip-home': { file: 'trip-home', label: 'WalletTrip home' },
+  'trip-budget': { file: 'trip-budget', label: 'Trip Budget' },
+  'trip-pools': { file: 'trip-pools', label: 'Cash and card pool graphs' },
+  'trip-chat': { file: 'trip-chat', label: 'WalletTrip group chat' },
+  'trip-onboarding': { file: 'trip-onboarding', label: 'WalletTrip guide' },
+  notifications: { file: 'settings-notifications', label: 'Notification settings' },
 };
 const GALLERY_ORDER = Object.keys(GALLERY);
 

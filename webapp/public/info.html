@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker</title>
-  <meta name="description" content="WalletPlanner keeps pocket money, budgets, Metro cards and savings goals in order. It works offline, syncs to your account, shows no ads, and comes as an Android app and an installable web app." />
+  <meta name="description" content="WalletPlanner keeps pocket money, budgets, Metro cards and savings goals in order, with WalletFamily and WalletTrip premium plans. It works offline, syncs to your account, shows no ads, and comes as an Android app and an installable web app." />
   <link rel="canonical" href="https://walletplanner.pages.dev/info" />
   <meta name="theme-color" content="#F6F8F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0F1412" media="(prefers-color-scheme: dark)" />
@@ -16,7 +16,7 @@
   <meta property="og:url" content="https://walletplanner.pages.dev/info" />
   <meta property="og:site_name" content="WalletPlanner" />
   <meta property="og:title" content="WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker" />
-  <meta property="og:description" content="Budgets, wallets, Metro cards and savings goals that work with no connection. Download the Android app or install it from the browser." />
+  <meta property="og:description" content="Budgets, wallets, Metro cards, savings goals, shared WalletFamily and WalletTrip groups that work with no connection. Download the Android app or install it from the browser." />
   <meta property="og:image" content="https://walletplanner.pages.dev/icons/og-info.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
   <meta property="og:image:alt" content="WalletPlanner phone screen with the words Know what is safe to spend, before you spend it." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="WalletPlanner — Smart Pocket Money &amp; Personal Budget Tracker" />
-  <meta name="twitter:description" content="Budgets, wallets, Metro cards and savings goals that work with no connection. Download the Android app or install it from the browser." />
+  <meta name="twitter:description" content="Budgets, wallets, Metro cards, savings goals, shared WalletFamily and WalletTrip groups that work with no connection. Download the Android app or install it from the browser." />
   <meta name="twitter:image" content="https://walletplanner.pages.dev/icons/og-info.png" />
   <meta name="twitter:image:alt" content="WalletPlanner phone screen with the words Know what is safe to spend, before you spend it." />
 
@@ -68,8 +68,8 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Offline-first · Zero ads · <span>Made for Taka</span></p>
         <h1 id="hero-title" data-bn="কত খরচ করতে পারবেন, সেটা আগেই জানুন।">Know what is safe to spend. Before you spend it.</h1>
-        <p class="hero-lead" data-bn="পকেট মানি, বাজেট আর সঞ্চয়ের লক্ষ্য একসাথে। ইন্টারনেট না থাকলেও কাজ করে, অনলাইনে এলে সব ডিভাইসে মিলে যায়।">
-          Pocket money, monthly budgets and savings goals in one calm ledger. It keeps working in the subway, then syncs to your account when the signal comes back.
+        <p class="hero-lead" data-bn="পকেট মানি, বাজেট, মেট্রো কার্ড আর সঞ্চয়ের লক্ষ্য একসাথে। এখন WalletFamily দিয়ে পরিবারের হিসাব আর WalletTrip দিয়ে ট্রিপের বাজেট, খরচ ও গ্রুপ চ্যাট—সব এক অ্যাপে। ইন্টারনেট না থাকলেও কাজ করে।">
+          Pocket money, monthly budgets, Metro cards and savings goals in one calm ledger. Share a household wallet with WalletFamily, plan trips with WalletTrip, and keep going in the subway—everything syncs when the signal comes back.
         </p>
         <div class="hero-cta">
           <button class="btn primary lg" type="button" data-install>
@@ -82,7 +82,7 @@
           <div><dt>Rating</dt><dd>4.9 <span class="star" aria-hidden="true">★</span></dd></div>
           <div><dt>Size</dt><dd>~10 MB</dd></div>
           <div><dt>Runs on</dt><dd data-bn="অ্যান্ড্রয়েড অ্যাপ · iOS · ডেস্কটপ">Android app · iOS · Desktop</dd></div>
-          <div><dt>Sign-in</dt><dd>Gmail OTP</dd></div>
+          <div><dt>Sign-in</dt><dd>Google · Gmail OTP</dd></div>
         </dl>
       </div>
 
@@ -157,7 +157,8 @@
             <span data-bn="~১.৪ MB PWA">~1.4 MB PWA</span>
             <span data-bn="অ্যান্ড্রয়েড APK + PWA">Android APK + PWA</span>
             <span data-bn="NFC মেট্রো কার্ড">NFC Metro card</span>
-            <span data-bn="ওটিপি ও সিকিউর সিঙ্ক">OTP + encrypted sync</span>
+            <span data-bn="WalletFamily ও WalletTrip">WalletFamily &amp; WalletTrip</span>
+            <span data-bn="Google সাইন-ইন ও OTP">Google Sign-In + OTP</span>
           </p>
         </div>
         <div class="store-action" id="install-state" data-state="idle" aria-live="polite">
@@ -174,29 +175,39 @@
     <section class="whats-new" id="whats-new" aria-labelledby="new-title">
       <div class="section-head">
         <p class="eyebrow"><span class="dot" aria-hidden="true"></span><span data-bn="নতুন সংস্করণ">New release</span></p>
-        <h2 id="new-title" data-bn="সংস্করণ ১.১.১ -এ নতুন কী">New in version 1.1.1</h2>
-        <p data-bn="অ্যান্ড্রয়েড অ্যাপ, NFC মেট্রো কার্ড, নতুন লুক আরও অনেক কিছু।">Android app, NFC Metro card, a fresh look and more.</p>
+        <h2 id="new-title" data-bn="সংস্করণ ১.১.৪ -এ নতুন কী">New in version 1.1.4</h2>
+        <p data-bn="WalletFamily, WalletTrip, WalletPremium সদস্য পাতা, নোটিফিকেশন, গাইডেড ট্যুর আর Android সমস্যার সমাধান।">WalletFamily, WalletTrip, the WalletPremium member page, notifications, a guided app tour, and Android fixes.</p>
       </div>
       <div class="new-grid">
         <article class="new-card">
-          <span class="new-tag" data-bn="অ্যান্ড্রয়েড">Android</span>
-          <h3 data-bn="অ্যান্ড্রয়েড অ্যাপ">Android app</h3>
-          <p data-bn="Android ফোনে APK ডাউনলোড করে সরাসরি ইন্সটল করুন। অ্যাপে অ্যানিমেটেড স্প্ল্যাশ, অফলাইন লোডার আর থিম অনুযায়ী নেটিভ ডায়ালগ আছে।">Press Download APK on an Android phone, open the file and install. The app has an animated splash screen, a native offline loader and theme-aware dialogs.</p>
+          <span class="new-tag" data-bn="প্রিমিয়াম">Premium</span>
+          <h3 data-bn="WalletFamily">WalletFamily</h3>
+          <p data-bn="পরিবারের জন্য একটাই শেয়ার করা ওয়ালেট। ৬ জন পর্যন্ত সদস্য যোগ করুন, একসাথে আয়-ব্যয় ও টাকা লেনদেন লিখুন, মাসিক পরিবার বাজেট ঠিক করুন আর কে কত খরচ করেছে তা এক নজরে দেখুন।">One shared household wallet for the whole family. Add up to 6 members, log shared income, expenses and member-to-member transfers, set a monthly family budget, and see who paid what. Export the family ledger as CSV, Excel or PDF.</p>
         </article>
         <article class="new-card">
-          <span class="new-tag" data-bn="মেট্রো">Metro</span>
-          <h3 data-bn="NFC মেট্রো কার্ড">NFC Metro card</h3>
-          <p data-bn="NFC ফোনে ঢাকা MRT কার্ড বা Rapid Pass কার্ড ফোনের পেছনে ছুঁইয়ে ব্যালেন্স ও যাতায়াত পড়ুন। অন্য ফোনে হাতে ব্যালেন্স লিখে কার্ড যোগ করুন।">Tap a Dhaka MRT Card or Rapid Pass Card on an NFC Android phone to read the balance and trips. On other devices, add the card and balance by hand.</p>
+          <span class="new-tag" data-bn="প্রিমিয়াম">Premium</span>
+          <h3 data-bn="WalletTrip">WalletTrip</h3>
+          <p data-bn="ট্রিপের আলাদা বাজেট, খরচের খাতা, ক্যাশ ও কার্ড পুলের রঙিন গ্রাফ, গ্রুপ চ্যাট, সদস্যদের হিসাব আর PDF/Excel রিপোর্ট। নতুন সদস্য যোগ দিলে ৪ ধাপের সহজ ট্যুর গাইড দেখায়।">A separate trip budget, ledger, green-in/red-out cash and card pool graphs, group chat, member settlement and PDF/Excel reports. New members get a short 4-step guide when they join.</p>
         </article>
         <article class="new-card">
-          <span class="new-tag" data-bn="ডিজাইন">Design</span>
-          <h3 data-bn="নতুন থিম ও গ্লাস">New themes and Glass</h3>
-          <p data-bn="Classic, Glass আর Vertex স্টাইল। পছন্দের অ্যাকসেন্ট রঙ বাছুন, আর Glass স্টাইলে পেছনে নিজের ছবি যোগ করুন।">Pick Classic, Glass or Vertex. Choose an accent colour, and add your own photo behind the Glass panels.</p>
+          <span class="new-tag" data-bn="প্রিমিয়াম">Premium</span>
+          <h3 data-bn="WalletPremium সদস্য পাতা ও প্ল্যান">WalletPremium and member page</h3>
+          <p data-bn="WalletFamily, WalletTrip বা WalletPremium Bundle বেছে নিন। ১, ৩ বা ১২ মাসের প্ল্যান, bKash/Nagad/ব্যাংক পেমেন্ট আর সক্রিয় সদস্যদের জন্য নতুন কম্প্যাক্ট সদস্য পাতা।">Choose WalletFamily, WalletTrip or the WalletPremium Bundle. Pay for 1, 3 or 12 months with bKash, Nagad or bank transfer, and open a compact member page when your plan is active.</p>
         </article>
         <article class="new-card">
-          <span class="new-tag" data-bn="বেশি নিয়ন্ত্রণ">More control</span>
-          <h3 data-bn="বারবার আসা হিসাব ও রিপোর্ট">Recurring entries and reports</h3>
-          <p data-bn="ভাড়া বা ফোন বিল একবার যোগ করলে সময়মতো নিজেই যোগ হবে। JSON, CSV, Excel বা PDF রিপোর্ট রপ্তানি করুন—রপ্তানিতে ইন্টারনেট লাগে।">Add rent or a phone bill once and let the app add it on time. Export JSON, CSV, Excel or a PDF report. Exports need an internet connection.</p>
+          <span class="new-tag" data-bn="নোটিফিকেশন">Notifications</span>
+          <h3 data-bn="নোটিফিকেশন এখন কাজ করে">Notifications that work</h3>
+          <p data-bn="সেটিংসে একটাই নোটিফিকেশন সুইচ, রিমাইন্ডারের সময় বাছাই, ট্রিপ চ্যাট ও মেয়াদের সতর্কতা, রিলিজ আপডেট পুশ আর Android-এ নোটিফিকেশনের সমস্যা ঠিক করা হয়েছে। শুধু অ্যাডমিন “Generate notification” বোতামটি দেখেন।">One Notifications switch in Settings, reminder times, trip chat and expiry alerts, release update push, and the Android notification bug fixed. Only admin users see the Generate notification button.</p>
+        </article>
+        <article class="new-card">
+          <span class="new-tag" data-bn="সাইন-ইন">Sign-in</span>
+          <h3 data-bn="Google সাইন-ইন ঠিক">Google Sign-In fixed</h3>
+          <p data-bn="ওয়েব, Android আর সার্ভার এখন একই নতুন Google ক্লায়েন্ট ব্যবহার করে। Android অ্যাপে Google দিয়ে সাইন-ইন আবার কাজ করছে।">Web, Android and the server now use the same new Google client. Google Sign-In on the Android app works again.</p>
+        </article>
+        <article class="new-card">
+          <span class="new-tag" data-bn="সহজ ব্যবহার">Easy to use</span>
+          <h3 data-bn="গাইডেড ট্যুর ও দ্রুত এক্সপোর্ট">Guided tour and exports</h3>
+          <p data-bn="প্রথম লগইনে ১১ ধাপের অ্যাপ ট্যুর, সেটিংস থেকে আবার চালানোর সুযোগ, NFC অনুযায়ী আলাদা নির্দেশনা। Android থেকে ডাউনলোড ও JSON, CSV, Excel, PDF এক্সপোর্টও ঠিক করা হয়েছে।">An 11-step app tour on first login, replay from Settings, and clear NFC guidance for each phone. Download and export of JSON, CSV, Excel and PDF files are fixed on Android too.</p>
         </article>
       </div>
     </section>
@@ -205,7 +216,7 @@
     <section class="screens" id="screens" aria-labelledby="screens-title">
       <div class="section-head">
         <h2 id="screens-title" data-bn="ভেতরে কী আছে">A look inside</h2>
-        <p data-bn="ছয়টি স্ক্রিন, সবই আসল অ্যাপ থেকে। পাশে সোয়াইপ করুন, তারপর বড় করে দেখতে ট্যাপ করুন।">Six screens, drawn straight from the app. Swipe sideways, then tap one to see it larger.</p>
+        <p data-bn="আসল অ্যাপ থেকে নেওয়া স্ক্রিনশট—মূল স্ক্রিন আর নতুন প্রিমিয়াম ফিচারসহ। পাশে সোয়াইপ করুন, তারপর বড় করে দেখতে ট্যাপ করুন।">Real screens from the app—core screens and the new premium features. Swipe sideways, then tap one to see it larger.</p>
       </div>
       <div class="shot-rail" id="shot-rail" tabindex="0" role="region" aria-label="App screenshots">
         <figure class="shot" data-screen="home"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="হোম">Home dashboard</strong><span data-bn="ব্যালেন্স, আজকের খরচ আর সাম্প্রতিক লেনদেন">Balance, today's split, recent entries</span></figcaption></figure>
@@ -214,6 +225,25 @@
         <figure class="shot" data-screen="insights"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="ইনসাইট">Insights</strong><span data-bn="আঙুল দিয়ে দেখুন প্রতিদিনের খরচ">Scrub the daily curve with a finger</span></figcaption></figure>
         <figure class="shot" data-screen="entry"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="দ্রুত এন্ট্রি">Fast entry</strong><span data-bn="ক্যালকুলেটর, চিপ আর রসিদ">Calculator keypad, chips, receipts</span></figcaption></figure>
         <figure class="shot" data-screen="goals"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="লক্ষ্য">Savings goals</strong><span data-bn="অগ্রগতি আর এক ট্যাপে জমা">Progress bars and one-tap funding</span></figcaption></figure>
+      </div>
+      <p class="rail-hint" aria-hidden="true">← <span data-bn="সোয়াইপ করুন">drag or scroll</span> →</p>
+
+      <div class="section-head premium-shots-head">
+        <h3 data-bn="নতুন প্রিমিয়াম ফিচার">New premium features</h3>
+        <p data-bn="WalletFamily, WalletTrip, WalletPremium সদস্য পাতা আর নোটিফিকেশন—সব আসল স্ক্রিন।">WalletFamily, WalletTrip, the WalletPremium member page and notifications—all real screens.</p>
+      </div>
+      <div class="shot-rail" id="premium-rail" tabindex="0" role="region" aria-label="Premium feature screenshots">
+        <figure class="shot" data-screen="premium"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletPremium সদস্য পাতা">WalletPremium member page</strong><span data-bn="সক্রিয় প্ল্যান, সুবিধা আর দ্রুত ওপেন বোতাম">Active plan, benefits and quick-open buttons</span></figcaption></figure>
+        <figure class="shot" data-screen="family"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletFamily ফিড">WalletFamily feed</strong><span data-bn="পরিবারের শেয়ার করা আয়, ব্যয় ও লেনদেন">Shared family income, expenses and transfers</span></figcaption></figure>
+        <figure class="shot" data-screen="family-insights"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletFamily ইনসাইট">WalletFamily insights</strong><span data-bn="মাসিক পরিবার বাজেট, আয়-ব্যয় আর সদস্যদের হিসাব">Monthly family budget, net and member totals</span></figcaption></figure>
+        <figure class="shot" data-screen="family-members"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletFamily সদস্য">WalletFamily members</strong><span data-bn="সদস্য যোগ করুন, ভূমিকা আর ডিফল্ট ওয়ালেট বাছুন">Invite members, roles and default wallets</span></figcaption></figure>
+        <figure class="shot" data-screen="trips"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletTrip তালিকা">WalletTrip list</strong><span data-bn="ট্রিপের বাজেট, খরচ ও বাকি টাকা">Trip budget, spent and remaining at a glance</span></figcaption></figure>
+        <figure class="shot" data-screen="trip-onboarding"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletTrip গাইড">WalletTrip guide</strong><span data-bn="নতুন সদস্যের ৪ ধাপের সহজ ট্যুর">Short 4-step tour for new members</span></figcaption></figure>
+        <figure class="shot" data-screen="trip-home"><div class="shot-frame" data-shot-body></div><figcaption><strong data-bn="WalletTrip হোম">WalletTrip home</strong><span data-bn="ট্যুর ব্যালেন্স, খরচের খাতা আর কে কত দিয়েছে">Tour balance, ledger and who paid what</span></figcaption></figure>
+        <figure class="shot" data-screen="trip-budget"><div class="shot-frame" data-shot-body"></div><figcaption><strong data-bn="ট্রিপ বাজেট">Trip Budget</strong><span data-bn="রিং, ক্যাটাগরি লিমিট আর খরচের অগ্রগতি">Ring, category caps and spending progress</span></figcaption></figure>
+        <figure class="shot" data-screen="trip-pools"><div class="shot-frame" data-shot-body"></div><figcaption><strong data-bn="ক্যাশ ও কার্ড পুল গ্রাফ">Cash and card pool graphs</strong><span data-bn="সবুজে ইন, লালে আউট—একই গ্রাফে">Green money in, red money out—on one graph</span></figcaption></figure>
+        <figure class="shot" data-screen="trip-chat"><div class="shot-frame" data-shot-body"></div><figcaption><strong data-bn="WalletTrip চ্যাট">WalletTrip group chat</strong><span data-bn="লাইভ মেসেজ, রিপ্লাই, ছবি আর ব্যাক বোতাম">Live messages, replies, photos and back button</span></figcaption></figure>
+        <figure class="shot" data-screen="notifications"><div class="shot-frame" data-shot-body"></div><figcaption><strong data-bn="নোটিফিকেশন সেটিংস">Notification settings</strong><span data-bn="একটি সুইচ, রিমাইন্ডার সময় আর ট্রিপ আপডেট">One switch, reminder times and trip alerts</span></figcaption></figure>
       </div>
       <p class="rail-hint" aria-hidden="true">← <span data-bn="সোয়াইপ করুন">drag or scroll</span> →</p>
     </section>
@@ -272,7 +302,28 @@
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11" /><path d="M7 10l5 5 5-5" /><path d="M4 20h16" /></svg>
           </span>
           <h3 data-bn="ডেটা আপনারই">Your data, in your hands</h3>
-          <p data-bn="JSON ব্যাকআপ, CSV, Excel বা PDF রিপোর্ট যেকোনো সময় রপ্তানি করুন। রপ্তানিতে ইন্টারনেট লাগে। কোনো ট্র্যাকার নেই, বিজ্ঞাপন নেই, সাবস্ক্রিপশন নেই।">Export a full JSON backup, CSV, Excel or a PDF report at any time. Exports need an internet connection. No trackers, no ad banners, no subscription.</p>
+          <p data-bn="JSON ব্যাকআপ, CSV, Excel বা PDF রিপোর্ট যেকোনো সময় রপ্তানি করুন। Android থেকেও ডাউনলোড কাজ করে। রপ্তানিতে ইন্টারনেট লাগে। কোনো ট্র্যাকার বা বিজ্ঞাপন নেই।">Export a full JSON backup, CSV, Excel or a PDF report at any time. Downloads work on Android too. Exports need an internet connection. No trackers, no ad banners.</p>
+        </article>
+        <article class="bento-card">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5" /><path d="M5 10v9h14v-9" /><path d="M9.5 19v-5h5v5" /></svg>
+          </span>
+          <h3 data-bn="WalletFamily">WalletFamily</h3>
+          <p data-bn="পরিবারের জন্য শেয়ার করা ওয়ালেট—৬ জন পর্যন্ত সদস্য, শেয়ার করা খরচ ও লেনদেন, মাসিক বাজেট, ইনসাইট আর এক্সপোর্ট।">A shared household wallet for up to 6 members, with shared expenses, transfers, a monthly budget, insights and export.</p>
+        </article>
+        <article class="bento-card">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.5 9 9l4 5 3.5-4L21 17.5" /><path d="M3 21h18" /></svg>
+          </span>
+          <h3 data-bn="WalletTrip">WalletTrip</h3>
+          <p data-bn="ট্রিপের বাজেট, খরচের খাতা, ক্যাশ ও কার্ড পুলের ইন/আউট গ্রাফ, গ্রুপ চ্যাট, সদস্যদের হিসাব আর PDF/Excel রিপোর্ট।">Trip budget, ledger, green-in/red-out cash and card pool graphs, group chat, member settlement and PDF/Excel reports.</p>
+        </article>
+        <article class="bento-card">
+          <span class="bento-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
+          </span>
+          <h3 data-bn="নোটিফিকেশন ও আপডেট">Notifications and updates</h3>
+          <p data-bn="একটি সুইচে রিমাইন্ডার, রিলিজ আপডেট আর ট্রিপ চ্যাটের খবর পান। Android ও ওয়েবে পুশ নোটিফিকেশন কাজ করে।">Get reminders, release updates and trip chat alerts from one switch. Push notifications work on Android and the web.</p>
         </article>
       </div>
     </section>
@@ -286,7 +337,7 @@
           <li><span class="safety-ico" aria-hidden="true">✓</span><div><strong data-bn="প্রথমে ডিভাইসে">Local-first storage</strong><span data-bn="এন্ট্রি আগে ফোনে সেভ হয়, তারপর অ্যাকাউন্টে যায়।">An entry saves on your phone first, then reaches your account.</span></div></li>
           <li><span class="safety-ico" aria-hidden="true">✓</span><div><strong data-bn="যেকোনো সময় মুছুন বা এক্সপোর্ট করুন">Delete or export anytime</strong><span data-bn="সব ডেটা মুছে ফেলা বা ব্যাকআপ নেওয়া এক ট্যাপে।">Wipe the device copy or download a backup in one tap.</span></div></li>
         </ul>
-        <p class="safety-note" data-bn="সংস্করণ ১.১.১  · স্ট্যাটিক অ্যাসেট service worker-এ ক্যাশ থাকে।">Version 1.1.1 · static assets are precached by the service worker.</p>
+        <p class="safety-note" data-bn="সংস্করণ ১.১.৪  · স্ট্যাটিক অ্যাসেট অফলাইনে ক্যাশ থাকে।">Version 1.1.4 · static assets are precached for offline use.</p>
       </div>
 
       <div class="faq-list">
@@ -313,7 +364,15 @@
         </details>
         <details class="faq">
           <summary data-bn="কোনো খরচ আছে কি?">Does it cost anything?</summary>
-          <p data-bn="না। কোনো বিজ্ঞাপন, সাবস্ক্রিপশন বা ট্র্যাকার নেই।">No. There are no ads, no subscription and no analytics scripts on this page.</p>
+          <p data-bn="মূল WalletPlanner অ্যাপ ফ্রি, বিজ্ঞাপনমুক্ত আর কোনো ট্র্যাকার নেই। WalletFamily আর WalletTrip-এর জন্য ঐচ্ছিক WalletPremium প্ল্যান আছে। অ্যাডমিন চাইলে সব ব্যবহারকারীর জন্য প্রিমিয়াম ফ্রি করে দিতে পারেন—তখন প্রিমিয়াম পাতায় আপনার সদস্যপদ সক্রিয় দেখাবে।">The core WalletPlanner app is free, with no ads and no trackers. WalletFamily and WalletTrip are optional WalletPremium plans. The admin can also turn on free Premium for everyone—then your Premium page shows an active membership.</p>
+        </details>
+        <details class="faq">
+          <summary data-bn="WalletFamily কী করে?">What does WalletFamily do?</summary>
+          <p data-bn="পরিবারের সবাই এক জায়গায় শেয়ার করা আয়, ব্যয় আর সদস্যদের মধ্যে টাকা লেনদেন লিখতে পারে। প্রত্যেকে নিজের ব্যক্তিগত ওয়ালেট আলাদা রাখে, আর পরিবারের মাসিক বাজেট ও ইনসাইট সবাই দেখতে পায়।">A family can log shared income, expenses and member-to-member transfers in one place. Everyone keeps their own personal wallets private, while the family budget and insights stay shared.</p>
+        </details>
+        <details class="faq">
+          <summary data-bn="WalletTrip কী করে?">What does WalletTrip do?</summary>
+          <p data-bn="ট্রিপের জন্য আলাদা বাজেট, খরচের খাতা, ক্যাশ ও কার্ড পুলের গ্রাফ, গ্রুপ চ্যাট, সদস্যদের হিসাব আর PDF/Excel রিপোর্ট দেয়। ট্রিপের হিসাব আপনার ব্যক্তিগত ব্যালেন্স বদলায় না।">It gives a trip its own budget, ledger, cash and card pool graphs, group chat, member settlement and PDF/Excel reports. Trip entries never change your personal balance.</p>
         </details>
       </div>
     </section>
