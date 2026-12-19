@@ -439,14 +439,14 @@ export async function render(root) {
           aria-checked="${Number(settings.notifications_enabled) === 1 ? 'true' : 'false'}"
           aria-label="${t('settings.notifications')}" data-notifications-toggle></button>
       </div>
-      <button class="setting-row" type="button" data-generate-notification>
+      ${account?.role === 'admin' ? `<button class="setting-row" type="button" data-generate-notification>
         <span class="setting-icon setting-icon-soft">${icon('bell', 20)}</span>
         <span class="setting-main">
           <span class="setting-title">${t('settings.generateNotification')}</span>
           <span class="setting-sub">${t('settings.generateNotificationSub')}</span>
         </span>
         <span class="setting-icon setting-icon-soft">${icon('sparkles', 18)}</span>
-      </button>
+      </button>` : ''}
       <button class="setting-row" type="button" data-notification-times>
         <span class="setting-icon setting-icon-soft">${icon('clock', 20)}</span>
         <span class="setting-main">
@@ -636,6 +636,8 @@ export async function render(root) {
       const result = await generateNotification();
       if (!Number(result?.channels || 0)) {
         toast(t('settings.notificationsNoDevice'), 'error');
+      } else if (!Number(result?.sent || 0)) {
+        toast(t('settings.notificationsSendFailed'), 'error');
       } else {
         toast(t('settings.notificationSent'));
       }

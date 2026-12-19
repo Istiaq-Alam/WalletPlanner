@@ -131,20 +131,18 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
       return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured, disabled: true };
     }
   }
+  // Count every registered device, even if this runtime has no FCM secret.
+  // That way another runtime (the push Worker) can retry the send.
   const [subResult, deviceResult] = await Promise.all([
-    webReady
-      ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
-      : Promise.resolve({ results: [] }),
-    nativeReady
-      ? env.DB.prepare('SELECT * FROM push_devices WHERE user_id = ?').bind(userId).all()
-      : Promise.resolve({ results: [] }),
+    env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all(),
+    env.DB.prepare('SELECT * FROM push_devices WHERE user_id = ?').bind(userId).all(),
   ]);
   const channels = (subResult.results || []).length + (deviceResult.results || []).length;
   let web = 0;
   let android = 0;
   let ios = 0;
   const pushTag = tag || `wp-push-${Date.now()}`;
-  for (const subscription of subResult.results || []) {
+  for (const subscription of (webReady ? (subResult.results || []) : [])) {
     const payload = {
       title, body, tag: pushTag, url,
       icon: '/icons/icon-192.png',
@@ -163,7 +161,7 @@ export async function sendUserPush(env, userId, { title, body, url = '/', tag = 
       console.warn('Trip chat web push failed:', error?.message || error);
     }
   }
-  for (const device of deviceResult.results || []) {
+  for (const device of (nativeReady ? (deviceResult.results || []) : [])) {
     try {
       const res = await sendFcm(env, device.token, {
         title, body, data: { url, tag: pushTag }, tag: pushTag, platform: device.platform,
@@ -406,6 +404,9 @@ export async function handleNotificationRoutes(request, env, path, auth) {
   }
 
   if (path === '/api/notifications/test' && method === 'POST') {
+    if (auth?.user?.role !== 'admin') {
+      return fail(403, 'Admin access is required', 'forbidden');
+    }
     const row = await env.DB.prepare(
       'SELECT locale, notifications_enabled FROM settings WHERE user_id = ? AND deleted_at IS NULL'
     ).bind(userId).first().catch(() => null);
@@ -418,6 +419,9 @@ export async function handleNotificationRoutes(request, env, path, auth) {
     }, { respectPreference: false });
     if (!result.configured) {
       return fail(503, 'Notifications are not set up on the server yet', 'not_configured');
+    }
+    if (!Number(result.sent || 0) && Number(result.channels || 0) > 0) {
+      return fail(502, 'Could not send the test notification', 'send_failed');
     }
     return json({ data: { sent: result.sent || 0, web: result.web || 0, android: result.android || 0, ios: result.ios || 0, channels: result.channels || 0 } });
   }

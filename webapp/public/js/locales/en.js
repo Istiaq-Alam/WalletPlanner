@@ -163,6 +163,8 @@ export default {
     notificationSent: 'Notification sent.',
     notificationsOffFirst: 'Turn on notifications first.',
     notificationsNoDevice: 'No device is registered. Turn notifications off and on again.',
+    notificationsSendFailed: 'Could not send the notification. Try again.',
+    notificationsAdminOnly: 'Only an admin can send a test notification.',
     notificationTimes: 'Notification times',
     notificationTimesSub: 'Local time. Default: 08:00, 11:00, 12:00, 16:00, 19:00, 22:00',
     notificationTimesTitle: 'Notification times',

@@ -163,6 +163,8 @@ export default {
     notificationSent: 'বিজ্ঞপ্তি পাঠানো হয়েছে।',
     notificationsOffFirst: 'আগে বিজ্ঞপ্তি চালু করুন।',
     notificationsNoDevice: 'কোনো ডিভাইস নিবন্ধিত নেই। বিজ্ঞপ্তি বন্ধ করে আবার চালু করুন।',
+    notificationsSendFailed: 'বিজ্ঞপ্তি পাঠানো যায়নি। আবার চেষ্টা করুন।',
+    notificationsAdminOnly: 'শুধু অ্যাডমিন পরীক্ষা বিজ্ঞপ্তি পাঠাতে পারেন।',
     notificationTimes: 'বিজ্ঞপ্তির সময়',
     notificationTimesSub: 'স্থানীয় সময়। ডিফল্ট: 08:00, 11:00, 12:00, 16:00, 19:00, 22:00',
     notificationTimesTitle: 'বিজ্ঞপ্তির সময়',

@@ -275,6 +275,8 @@ export async function initNotifications() {
 /** A native token refresh or sign-in asks the web layer to re-register. */
 export async function syncNativePushToken(token) {
   if (!token || !getActiveUserId() || !isOnline()) return;
+  // The general switch turns off every notification channel.
+  if (Number(getSettings().notifications_enabled) !== 1) return;
   try {
     const platform = nativePlatformHint();
     await request('/api/notifications/device', {
@@ -293,6 +295,8 @@ export function notificationErrorKey(error) {
   const code = errorCode(error);
   if (code === 'permission_denied' || code === 'NotAllowedError') return 'settings.notificationsDenied';
   if (code === 'not_configured') return 'settings.notificationsNotConfigured';
+  if (code === 'send_failed') return 'settings.notificationsSendFailed';
+  if (code === 'forbidden') return 'settings.notificationsAdminOnly';
   if (code === 'unsupported') return 'settings.notificationsUnsupported';
   if (code === 'offline') return 'settings.notificationsOffline';
   return 'settings.notificationsFailed';
