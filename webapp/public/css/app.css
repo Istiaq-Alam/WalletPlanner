@@ -6312,52 +6312,63 @@ a,
 .trip-pool-card { padding: 14px; }
 
 .trip-pool-chart {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 18px;
-  height: 118px;
+  display: block;
   margin: 10px 0 8px;
-  padding: 18px 10px 0;
+  padding: 9px 10px 7px;
   border-radius: 12px;
   background: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
 }
 
-.trip-pool-bar {
-  position: relative;
-  flex: 1 1 0;
-  max-width: 64px;
-  min-height: 6px;
-  border-radius: 8px 8px 3px 3px;
-  transition: height 300ms ease;
-}
-.trip-pool-bar.is-in { background: linear-gradient(180deg, #22c55e, #15803d); }
-.trip-pool-bar.is-out { background: linear-gradient(180deg, #ef4444, #b91c1c); }
-.trip-pool-tip {
-  position: absolute;
-  left: 50%;
-  top: -17px;
-  transform: translateX(-50%);
+.trip-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
   font-size: 10px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+.trip-line-keys { display: inline-flex; align-items: center; gap: 10px; }
+.trip-line-key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.trip-line-key i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.trip-line-key.is-in i { background: #16a34a; }
+.trip-line-key.is-out i { background: #dc2626; }
+.trip-line-max { font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.trip-line-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.trip-line-grid { stroke: var(--border-subtle); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+.trip-line-path { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.trip-line-path.is-in { stroke: #16a34a; }
+.trip-line-path.is-out { stroke: #dc2626; }
+.trip-line-area.is-in { fill: color-mix(in srgb, #16a34a 16%, transparent); }
+.trip-line-area.is-out { fill: color-mix(in srgb, #dc2626 12%, transparent); }
+.trip-line-dot { stroke: var(--surface-muted); stroke-width: 1.2; }
+.trip-line-dot.is-in { fill: #16a34a; }
+.trip-line-dot.is-out { fill: #dc2626; }
+:root[data-theme='dark'] .trip-line-key.is-in i,
+:root[data-theme='dark'] .trip-line-dot.is-in { background: #4ade80; fill: #4ade80; }
+:root[data-theme='dark'] .trip-line-key.is-out i,
+:root[data-theme='dark'] .trip-line-dot.is-out { background: #f87171; fill: #f87171; }
+:root[data-theme='dark'] .trip-line-path.is-in { stroke: #4ade80; }
+:root[data-theme='dark'] .trip-line-path.is-out { stroke: #f87171; }
+
+.trip-line-x {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.trip-pool-labels {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 4px;
-  display: flex;
-  justify-content: center;
-  gap: 34px;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  pointer-events: none;
-}
-.trip-pool-chart { position: relative; padding-bottom: 20px; }
+.trip-line-x span:nth-child(2) { text-align: center; }
+.trip-line-x span:last-child { text-align: right; }
 
 .trip-pool-rows {
   display: grid;

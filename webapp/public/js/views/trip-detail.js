@@ -1212,18 +1212,147 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
 
 const TRIP_CHART_COLORS = ['#0f9d8f', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#10b981', '#ef4444'];
 
-function poolGraphHtml(inMinor, outMinor, currency) {
-  const max = Math.max(Number(inMinor) || 0, Number(outMinor) || 0, 1);
-  const inPct = Math.max(4, Math.round(((Number(inMinor) || 0) / max) * 100));
-  const outPct = Math.max(4, Math.round(((Number(outMinor) || 0) / max) * 100));
-  return `<div class="trip-pool-chart" role="img" aria-label="${escapeHtml(`${t('trip.reportIn')} ${money(inMinor, currency)} · ${t('trip.reportOut')} ${money(outMinor, currency)}`)}">
-    <div class="trip-pool-bar is-in" style="height:${inPct}%">
-      <span class="trip-pool-tip">${escapeHtml(money(inMinor, currency))}</span>
+function parseTripDateMs(value, endOfDay = false) {
+  const text = String(value || '').trim();
+  if (!text) return NaN;
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const date = new Date(
+      Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+      endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0,
+    );
+    return date.getTime();
+  }
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function tripTxAmountMinor(tx) {
+  return Number(tx?.total_amount_minor
+    ?? Math.round(Number(tx?.unit_amount_minor || 0) * Number(tx?.quantity || 1))) || 0;
+}
+
+/** Hourly cumulative in/out series for one pool across the trip dates. */
+function poolLineSeries(trip, summary, mode) {
+  const rows = [...(summary.income || []), ...(summary.expense || [])]
+    .filter((tx) => tx && !tx.deleted_at);
+  const times = rows.map((tx) => Number(tx.tx_at || 0)).filter((ts) => ts > 0);
+  let start = parseTripDateMs(trip.start_date, false);
+  let end = parseTripDateMs(trip.end_date, true);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    const minTs = times.length ? Math.min(...times) : Date.now();
+    const maxTs = times.length ? Math.max(...times) : minTs;
+    if (!Number.isFinite(start)) start = Math.floor(minTs / 3600000) * 3600000;
+    if (!Number.isFinite(end) || end < start) end = Math.max(start + 3600000, Math.ceil(maxTs / 3600000) * 3600000);
+  }
+  if (times.length) {
+    const minTs = Math.min(...times);
+    const maxTs = Math.max(...times);
+    if (minTs < start) start = minTs;
+    if (maxTs > end) end = maxTs;
+  }
+  start = Math.floor(start / 3600000) * 3600000;
+  end = Math.floor(end / 3600000) * 3600000;
+  if (end <= start) end = start + 3600000;
+  const totalHours = Math.max(1, Math.round((end - start) / 3600000));
+  const step = Math.max(1, Math.ceil(totalHours / 96));
+  const buckets = Math.ceil(totalHours / step) + 1;
+  const inHour = new Array(buckets).fill(0);
+  const outHour = new Array(buckets).fill(0);
+  let recordedIn = 0;
+  for (const tx of rows) {
+    const txMode = tx.payment_mode === 'card' ? 'card' : 'cash';
+    if (txMode !== mode) continue;
+    const at = Number(tx.tx_at || 0) || start;
+    const amount = tripTxAmountMinor(tx);
+    const idx = Math.min(buckets - 1, Math.max(0, Math.floor((((at - start) / 3600000) / step))));
+    if (tx.type === 'income') {
+      inHour[idx] += amount;
+      recordedIn += amount;
+    } else if (tx.type === 'expense' && !tx.member_id) {
+      outHour[idx] += amount;
+    }
+  }
+  // Cash pool also holds confirmed tour fees that are not separate entries.
+  if (mode === 'cash') {
+    const baseline = Math.max(0, Number(summary.cashSummary?.in || 0) - recordedIn);
+    if (baseline > 0) inHour[0] += baseline;
+  }
+  const pointsIn = [];
+  const pointsOut = [];
+  let accIn = 0;
+  let accOut = 0;
+  for (let i = 0; i < buckets; i += 1) {
+    accIn += inHour[i];
+    accOut += outHour[i];
+    pointsIn.push(accIn);
+    pointsOut.push(accOut);
+  }
+  return { start, end, buckets, pointsIn, pointsOut };
+}
+
+function poolHourLabel(ms, sameDay) {
+  const date = new Date(ms);
+  const hour = String(date.getHours()).padStart(2, '0');
+  if (sameDay) return `${localizeDigits(hour)}:00`;
+  return `${fmtDate(ms, 'short')} ${localizeDigits(hour)}:00`;
+}
+
+function poolGraphHtml({ trip, summary, mode, currency }) {
+  const summaryPool = mode === 'card' ? summary.cardSummary : summary.cashSummary;
+  const series = poolLineSeries(trip, summary, mode);
+  const width = 340;
+  const height = 132;
+  const padX = 8;
+  const padTop = 8;
+  const padBottom = 8;
+  const plotW = width - padX * 2;
+  const plotH = height - padTop - padBottom;
+  const lastIn = series.pointsIn[series.buckets - 1] || 0;
+  const lastOut = series.pointsOut[series.buckets - 1] || 0;
+  const yMax = Math.max(lastIn, lastOut, 1) * 1.08;
+  const xFor = (index) => padX + (series.buckets <= 1 ? 0 : (index / (series.buckets - 1)) * plotW);
+  const yFor = (value) => padTop + plotH - (value / yMax) * plotH;
+  const linePath = (points) => points.map((value, index) => (
+    `${index ? 'L' : 'M'}${xFor(index).toFixed(2)} ${yFor(value).toFixed(2)}`
+  )).join(' ');
+  const areaPath = (points) => `${linePath(points)} L ${xFor(series.buckets - 1).toFixed(2)} ${(padTop + plotH).toFixed(2)} L ${padX} ${(padTop + plotH).toFixed(2)} Z`;
+  const dots = (points, cls) => points.map((value, index) => {
+    const changed = index === 0 ? value > 0 : value !== points[index - 1];
+    if (!changed) return '';
+    const x = xFor(index).toFixed(2);
+    const y = yFor(value).toFixed(2);
+    return `<circle class="trip-line-dot ${cls}" cx="${x}" cy="${y}" r="2.5" />`;
+  }).join('');
+  const mid = Math.round((series.start + series.end) / 2);
+  const sameDay = new Date(series.start).toDateString() === new Date(series.end).toDateString();
+  const grid = [0, 0.5, 1].map((ratio) => {
+    const y = (padTop + plotH * ratio).toFixed(2);
+    return `<line class="trip-line-grid" x1="${padX}" y1="${y}" x2="${width - padX}" y2="${y}" />`;
+  }).join('');
+  const aria = `${t(mode === 'card' ? 'trip.cardPool' : 'trip.cashPool')}: ${t('trip.reportIn')} ${money(summaryPool?.in || 0, currency)} · ${t('trip.reportOut')} ${money(summaryPool?.out || 0, currency)}`;
+  return `<div class="trip-pool-chart trip-pool-line" role="img" aria-label="${escapeHtml(aria)}">
+    <div class="trip-line-head">
+      <span class="trip-line-keys">
+        <span class="trip-line-key is-in"><i></i>${escapeHtml(t('trip.reportIn'))}</span>
+        <span class="trip-line-key is-out"><i></i>${escapeHtml(t('trip.reportOut'))}</span>
+      </span>
+      <span class="trip-line-max">${escapeHtml(fmtMoney(Math.max(lastIn, lastOut), { currency, compact: true }))}</span>
     </div>
-    <div class="trip-pool-bar is-out" style="height:${outPct}%">
-      <span class="trip-pool-tip">${escapeHtml(money(outMinor, currency))}</span>
+    <svg class="trip-line-svg" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
+      ${grid}
+      <path class="trip-line-area is-out" d="${areaPath(series.pointsOut)}" />
+      <path class="trip-line-area is-in" d="${areaPath(series.pointsIn)}" />
+      <path class="trip-line-path is-out" d="${linePath(series.pointsOut)}" />
+      <path class="trip-line-path is-in" d="${linePath(series.pointsIn)}" />
+      ${dots(series.pointsOut, 'is-out')}
+      ${dots(series.pointsIn, 'is-in')}
+    </svg>
+    <div class="trip-line-x">
+      <span>${escapeHtml(poolHourLabel(series.start, sameDay))}</span>
+      <span>${escapeHtml(poolHourLabel(mid, sameDay))}</span>
+      <span>${escapeHtml(poolHourLabel(series.end, sameDay))}</span>
     </div>
-    <div class="trip-pool-labels"><span>${escapeHtml(t('trip.reportIn'))}</span><span>${escapeHtml(t('trip.reportOut'))}</span></div>
   </div>`;
 }
 
@@ -1240,7 +1369,7 @@ function insightsHtml({ trip, members, summary, myMember, userId, currency, mana
     <div class="trip-pool-grid">
       <section class="card trip-pool-card">
         <div class="family-card-head"><span class="tile tile-teal">${icon('cash', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cashPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cashIn'))} − ${escapeHtml(t('trip.cashOut'))}</p></div></div>
-        ${poolGraphHtml(summary.cashSummary.in, summary.cashSummary.out, currency)}
+        ${poolGraphHtml({ trip, summary, mode: 'cash', currency })}
         <div class="trip-pool-rows">
           <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cashSummary.in, currency))}</strong></span>
           <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cashSummary.out, currency))}</strong></span>
@@ -1249,7 +1378,7 @@ function insightsHtml({ trip, members, summary, myMember, userId, currency, mana
       </section>
       <section class="card trip-pool-card">
         <div class="family-card-head"><span class="tile tile-blue">${icon('card', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cardPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cardSub'))}</p></div></div>
-        ${poolGraphHtml(summary.cardSummary.in, summary.cardSummary.out, currency)}
+        ${poolGraphHtml({ trip, summary, mode: 'card', currency })}
         <div class="trip-pool-rows">
           <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cardSummary.in, currency))}</strong></span>
           <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cardSummary.out, currency))}</strong></span>
