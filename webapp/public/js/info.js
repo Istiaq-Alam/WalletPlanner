@@ -648,30 +648,63 @@ function wire() {
   stage?.addEventListener('pointercancel', stageUp);
   stage?.addEventListener('pointerleave', stageUp);
 
-  // A mouse wheel over the rail moves it sideways with an eased glide, the way
-  // a trackpad does. The page only takes the wheel once the row has hit an end.
-  const rail = $('#shot-rail');
-  let railTarget = null;
-  let railSettle = 0;
+  // A mouse wheel over any screenshot rail moves it sideways with an eased
+  // glide, the way a trackpad does. The page only takes the wheel once the row
+  // has hit an end. Both the main and premium rails use the same behaviour.
+  for (const rail of $$('.shot-rail')) {
+    let railTarget = null;
+    let railSettle = 0;
 
-  rail?.addEventListener('wheel', (event) => {
-    if (event.ctrlKey) return;
-    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-    const max = rail.scrollWidth - rail.clientWidth;
-    // No overflow means nothing to move: let the page keep the wheel.
-    if (max <= 0) return;
-    const current = railTarget === null ? rail.scrollLeft : railTarget;
-    const atStart = current <= 0.5 && event.deltaY < 0;
-    const atEnd = current >= max - 0.5 && event.deltaY > 0;
-    if (atStart || atEnd) return;
-    event.preventDefault();
-    railTarget = Math.max(0, Math.min(max, current + event.deltaY));
-    // Native smooth scrolling eases the move and keeps scroll snapping happy.
-    rail.scrollTo({ left: railTarget, behavior: reduced.matches ? 'auto' : 'smooth' });
-    // Each wheel burst adds to the same goal, so fast scrolls do not fight.
-    clearTimeout(railSettle);
-    railSettle = setTimeout(() => { railTarget = null; }, 220);
-  }, { passive: false });
+    rail.addEventListener('wheel', (event) => {
+      if (event.ctrlKey) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const max = rail.scrollWidth - rail.clientWidth;
+      // No overflow means nothing to move: let the page keep the wheel.
+      if (max <= 0) return;
+      const current = railTarget === null ? rail.scrollLeft : railTarget;
+      const atStart = current <= 0.5 && event.deltaY < 0;
+      const atEnd = current >= max - 0.5 && event.deltaY > 0;
+      if (atStart || atEnd) return;
+      event.preventDefault();
+      railTarget = Math.max(0, Math.min(max, current + event.deltaY));
+      // Native smooth scrolling eases the move and keeps scroll snapping happy.
+      rail.scrollTo({ left: railTarget, behavior: reduced.matches ? 'auto' : 'smooth' });
+      // Each wheel burst adds to the same goal, so fast scrolls do not fight.
+      clearTimeout(railSettle);
+      railSettle = setTimeout(() => { railTarget = null; }, 220);
+    }, { passive: false });
+
+    // Mouse drag also scrolls the rail sideways, like a finger on a phone.
+    let dragFrom = null;
+    let suppressClick = false;
+    rail.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0) return;
+      dragFrom = { x: event.clientX, left: rail.scrollLeft, moved: false };
+    });
+    rail.addEventListener('pointermove', (event) => {
+      if (!dragFrom) return;
+      const dx = event.clientX - dragFrom.x;
+      if (Math.abs(dx) > 4) dragFrom.moved = true;
+      if (!dragFrom.moved) return;
+      rail.scrollLeft = dragFrom.left - dx;
+    });
+    const endDrag = () => {
+      if (dragFrom?.moved) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+      }
+      dragFrom = null;
+    };
+    rail.addEventListener('pointerup', endDrag);
+    rail.addEventListener('pointercancel', endDrag);
+    rail.addEventListener('pointerleave', endDrag);
+    rail.addEventListener('click', (event) => {
+      if (!suppressClick) return;
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClick = false;
+    }, true);
+  }
 
   for (const figure of $$('.shot')) {
     figure.addEventListener('click', () => openLightbox(figure));
