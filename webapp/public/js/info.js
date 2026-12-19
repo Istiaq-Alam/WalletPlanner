@@ -173,12 +173,25 @@ function absTop(el) {
   return y;
 }
 
-function fallbackScrollRange() {
+let fbRange = null;
+
+function measureFallbackRange() {
   if (!heroScroll || !stage) return { start: 0, end: 1 };
   const stickyTop = parseFloat(getComputedStyle(stage).top) || 0;
+  // Read the un-stuck layout top: offsetTop of a stuck element follows the scroll.
+  const prevStyle = stage.getAttribute('style') || '';
+  stage.style.position = 'static';
+  stage.style.top = 'auto';
   const start = absTop(stage) - stickyTop;
+  if (prevStyle) stage.setAttribute('style', prevStyle);
+  else stage.removeAttribute('style');
   const end = absTop(heroScroll) + heroScroll.offsetHeight - stickyTop - stage.offsetHeight;
-  return { start, end: Math.max(start + 1, end) };
+  fbRange = { start, end: Math.max(start + 1, end) };
+  return fbRange;
+}
+
+function fallbackScrollRange() {
+  return fbRange || measureFallbackRange();
 }
 
 function setPressedTab(key) {
@@ -246,12 +259,17 @@ function enableFallbackStage(reason) {
   if (fallbackControls || !stage) return;
   fallbackControls = true;
   const syncFromScroll = () => {
-    const { start, end } = fallbackScrollRange();
+    const { start, end } = measureFallbackRange();
     const frac = clampValue((window.scrollY - start) / (end - start), 0, 1);
     setPressedTab(SCREEN_KEYS[Math.round(frac * (SCREEN_KEYS.length - 1))]);
     paintFallbackRig();
   };
-  window.addEventListener('scroll', syncFromScroll, { passive: true });
+  window.addEventListener('scroll', () => {
+    const { start, end } = fallbackScrollRange();
+    const frac = clampValue((window.scrollY - start) / (end - start), 0, 1);
+    setPressedTab(SCREEN_KEYS[Math.round(frac * (SCREEN_KEYS.length - 1))]);
+    paintFallbackRig();
+  }, { passive: true });
   window.addEventListener('resize', syncFromScroll);
   syncFromScroll();
   stage.addEventListener('pointerdown', (event) => {
@@ -282,6 +300,7 @@ function enableFallbackStage(reason) {
 }
 
 function syncStageTheme() {
+  fbRange = null;
   if (stage3d) stage3d.applyTheme();
   paintFallbackRig();
 }
@@ -366,12 +385,12 @@ async function initStage3d() {
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
   keyLight.shadow.radius = 6;
-  keyLight.shadow.camera.left = -4;
-  keyLight.shadow.camera.right = 4;
-  keyLight.shadow.camera.top = 4;
-  keyLight.shadow.camera.bottom = -4;
-  keyLight.shadow.camera.near = 1;
-  keyLight.shadow.camera.far = 24;
+  keyLight.shadow.camera.left = -8;
+  keyLight.shadow.camera.right = 8;
+  keyLight.shadow.camera.top = 8;
+  keyLight.shadow.camera.bottom = -8;
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 32;
   keyLight.shadow.bias = -0.0005;
   scene.add(keyLight);
   const rimLight = new THREE.DirectionalLight(0xbff5e8, 1.6);

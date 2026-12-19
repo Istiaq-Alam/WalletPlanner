@@ -2,9 +2,11 @@
  * File downloads and PDF export helpers.
  *
  * Browsers get a normal Blob download or print window. The Android/iOS app
- * WebView cannot download blob: URLs, so native builds upload the file for a
- * moment and fetch it through a normal HTTP URL; the shell then saves the file
- * and opens the system share sheet.
+ * WebView cannot download blob: URLs, so native builds send the bytes to the
+ * shell's download bridge (window.WalletPlannerDownload), which saves the file
+ * and opens the system share sheet. If the bridge is missing or fails, they
+ * fall back to uploading the file for a moment and fetching it through a
+ * normal HTTP URL that the shell downloads.
  */
 
 import { apiBase, request } from './api.js';
@@ -13,6 +15,7 @@ export function isNativeWebView() {
   try {
     if (document.documentElement.getAttribute('data-native-app') === 'true') return true;
     if (window.WalletPlannerUpdate && window.WalletPlannerUpdate.available === true) return true;
+    if (window.WalletPlannerDownload && window.WalletPlannerDownload.available === true) return true;
     if (window.flutter_inappwebview) return true;
   } catch { /* browser */ }
   return false;
@@ -29,11 +32,39 @@ function clickAnchor(href, filename, download = true) {
   link.remove();
 }
 
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : '');
+    };
+    reader.onerror = () => reject(reader.error || new Error('read_failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** Download a Blob (or string) on desktop, Android WebView and iOS WebView. */
 export async function downloadBlobFile(filename, content, type = 'application/octet-stream') {
   const blob = content instanceof Blob ? content : new Blob([content], { type });
   const mime = String(blob.type || type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
   const safeName = String(filename || 'walletplanner-export').replace(/[^\w.\-]+/g, '_').slice(0, 80) || 'walletplanner-export';
+
+  // Native app: hand the bytes straight to the shell so exports work offline
+  // and do not depend on the server upload/fetch round trip.
+  const bridge = window.WalletPlannerDownload;
+  if (bridge && typeof bridge.save === 'function') {
+    try {
+      const base64 = await blobToBase64(blob);
+      if (!base64) throw new Error('empty_file');
+      const saved = await bridge.save(safeName, mime, base64);
+      if (saved && saved.ok === true) return 'download';
+      throw new Error(saved?.error || 'native_save_failed');
+    } catch (error) {
+      console.warn('Native save failed, trying upload:', error?.message || error);
+    }
+  }
 
   if (isNativeWebView()) {
     const response = await request(`/api/files/export?name=${encodeURIComponent(safeName)}`, {

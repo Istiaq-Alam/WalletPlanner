@@ -26,6 +26,7 @@ import { connectTripChat, disconnectTripChat, sendTripFrame, tripSocketStatus } 
 import { exportTripPdf, exportTripExcel } from '../trip-report.js';
 import { navigate } from '../router.js';
 import { downloadBlobFile } from '../export-utils.js';
+import { animateRings } from '../animate.js';
 
 const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(16).slice(2)}`);
 
@@ -748,6 +749,7 @@ function paintView(root, ctx) {
   if (activeTab === 'ledger') wireLedger(root, ctx);
   else if (activeTab === 'insights') wireInsights(root, ctx);
   else if (activeTab === 'members') wireMembers(root, ctx);
+  else if (activeTab === 'budget') animateRings(root);
 }
 
 /* --------------------------------- budget --------------------------------- */
@@ -769,9 +771,8 @@ function budgetHtml({ summary, currency }) {
     <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="trip-ring-gradient" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#34d399" />
-          <stop offset="55%" stop-color="#0f9d8f" />
-          <stop offset="100%" stop-color="#2563eb" />
+          <stop offset="0%" stop-color="var(--accent-bright)" />
+          <stop offset="100%" stop-color="var(--accent-primary)" />
         </linearGradient>
       </defs>
     </svg>

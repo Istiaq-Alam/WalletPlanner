@@ -327,6 +327,37 @@ class _WebViewShellState extends State<WebViewShell>
     };
   }
 
+  // Native Android/iOS download bridge. The page sends exports (PDF, CSV,
+  // Excel, JSON, images) as base64; the shell writes the file and opens the
+  // system share sheet. This works offline and does not rely on blob URLs.
+  if (${(Platform.isAndroid || Platform.isIOS) ? 'true' : 'false'}) {
+    window.WalletPlannerDownload = {
+      available: true,
+      save: function (filename, mime, base64) {
+        return new Promise(function (resolve) {
+          var tries = 0;
+          (function attempt() {
+            if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+              window.flutter_inappwebview.callHandler('walletPlannerDownload', {
+                filename: filename,
+                mime: mime,
+                base64: base64
+              }).then(function (value) {
+                if (typeof value === 'string') {
+                  try { value = JSON.parse(value); } catch (e) { value = null; }
+                }
+                resolve(value || { error: 'failed' });
+              }).catch(function () { resolve({ error: 'failed' }); });
+              return;
+            }
+            if (tries++ > 150) { resolve({ error: 'bridge_unavailable' }); return; }
+            setTimeout(attempt, 20);
+          })();
+        });
+      }
+    };
+  }
+
   // WebViews can lose the URL for programmatic target="_blank" links. Send
   // external links through the native bridge so payment and help pages always
   // open in the system browser.
@@ -550,6 +581,47 @@ class _WebViewShellState extends State<WebViewShell>
         }
         await _openExternal(uri);
         return true;
+      },
+    );
+  }
+
+  void _registerDownloadHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerDownload',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'error': 'forbidden'};
+        }
+        Map<String, dynamic> params = <String, dynamic>{};
+        if (args.isNotEmpty && args[0] is Map) {
+          params = Map<String, dynamic>.from(args[0] as Map);
+        }
+        final rawName = (params['filename'] ?? '').toString().trim();
+        final safeName = _safeFileName(rawName);
+        final rawBase64 = (params['base64'] ?? '').toString();
+        if (safeName.isEmpty || rawBase64.isEmpty) {
+          return <String, dynamic>{'error': 'empty_file'};
+        }
+        // Keep the bridge payload bounded (about 45 MB of file data).
+        if (rawBase64.length > 60 * 1024 * 1024) {
+          return <String, dynamic>{'error': 'file_too_large'};
+        }
+        Uint8List bytes;
+        try {
+          bytes = base64Decode(rawBase64);
+        } catch (_) {
+          return <String, dynamic>{'error': 'bad_payload'};
+        }
+        if (bytes.isEmpty) return <String, dynamic>{'error': 'empty_file'};
+        final mime = _safeMimeType(params['mime']?.toString() ?? '', safeName);
+        try {
+          final file = await _writeExportFile(safeName, bytes);
+          await _shareSavedFile(file, mime, safeName);
+          return <String, dynamic>{'ok': true, 'name': safeName};
+        } catch (_) {
+          return <String, dynamic>{'error': 'save_failed'};
+        }
       },
     );
   }
@@ -868,6 +940,62 @@ class _WebViewShellState extends State<WebViewShell>
     return NativePalette.fallback(fallbackBrightness);
   }
 
+  String _safeFileName(String rawName) {
+    var name = rawName.replaceAll('\\', '/');
+    final slash = name.lastIndexOf('/');
+    if (slash >= 0) name = name.substring(slash + 1);
+    name = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    name = name.replaceAll(RegExp(r'^\.+'), '');
+    if (name.length > 120) name = name.substring(name.length - 120);
+    return name;
+  }
+
+  String _safeMimeType(String rawMime, String fileName) {
+    final lower = fileName.toLowerCase();
+    const byExtension = <String, String>{
+      '.pdf': 'application/pdf',
+      '.csv': 'text/csv',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.xls': 'application/vnd.ms-excel',
+      '.json': 'application/json',
+      '.txt': 'text/plain',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+    };
+    for (final entry in byExtension.entries) {
+      if (lower.endsWith(entry.key)) return entry.value;
+    }
+    final mime = rawMime.split(';').first.trim().toLowerCase();
+    if (byExtension.values.contains(mime)) return mime;
+    return 'application/octet-stream';
+  }
+
+  Future<File> _writeExportFile(String safeName, List<int> bytes) async {
+    final directory = await getTemporaryDirectory();
+    final file = File('${directory.path}/$safeName');
+    await file.writeAsBytes(bytes, flush: true);
+    return file;
+  }
+
+  Future<void> _shareSavedFile(File file, String mime, String safeName) async {
+    if (!mounted) return;
+    Rect? shareOrigin;
+    if (Platform.isIOS) {
+      final renderObject = context.findRenderObject();
+      if (renderObject is RenderBox && renderObject.hasSize) {
+        shareOrigin =
+            renderObject.localToGlobal(Offset.zero) & renderObject.size;
+      }
+    }
+    await Share.shareXFiles(
+      <XFile>[XFile(file.path, mimeType: mime)],
+      subject: safeName,
+      sharePositionOrigin: shareOrigin,
+    );
+  }
+
   Future<void> _handleDownload(DownloadStartRequest request) async {
     try {
       final uri = Uri.parse(request.url.toString());
@@ -895,37 +1023,35 @@ class _WebViewShellState extends State<WebViewShell>
         // Cookie lookup can fail on some platforms; the export still tries.
       }
       final response = await httpRequest.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Download failed: ${response.statusCode}');
+      }
       final builder = BytesBuilder(copy: false);
       await for (final chunk in response) {
         builder.add(chunk);
       }
+      client.close();
       final bytes = builder.takeBytes();
-      final directory = await getTemporaryDirectory();
+      if (bytes.isEmpty) throw const HttpException('Empty download');
       final fallbackName = uri.pathSegments.isNotEmpty
           ? uri.pathSegments.last
           : 'walletplanner-export';
       final rawName = (request.suggestedFilename ?? '').trim().isNotEmpty
           ? request.suggestedFilename!.trim()
           : fallbackName;
-      final safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final file = File(
-        '${directory.path}/${safeName.isEmpty ? 'walletplanner-export' : safeName}',
+      final safeName = _safeFileName(rawName).isEmpty
+          ? 'walletplanner-export'
+          : _safeFileName(rawName);
+      final declared = (request.mimeType ?? '').trim();
+      final contentType = (response.headers.contentType?.mimeType ?? '').trim();
+      final mime = _safeMimeType(
+        declared.isNotEmpty && declared != 'application/octet-stream'
+            ? declared
+            : contentType,
+        safeName,
       );
-      await file.writeAsBytes(bytes, flush: true);
-      if (!mounted) return;
-      Rect? shareOrigin;
-      if (Platform.isIOS) {
-        final renderObject = context.findRenderObject();
-        if (renderObject is RenderBox && renderObject.hasSize) {
-          shareOrigin =
-              renderObject.localToGlobal(Offset.zero) & renderObject.size;
-        }
-      }
-      await Share.shareXFiles(
-        <XFile>[XFile(file.path, mimeType: request.mimeType)],
-        subject: safeName,
-        sharePositionOrigin: shareOrigin,
-      );
+      final file = await _writeExportFile(safeName, bytes);
+      await _shareSavedFile(file, mime, safeName);
     } catch (_) {
       if (!mounted) return;
       final palette = await _readNativePalette();
@@ -1065,6 +1191,7 @@ class _WebViewShellState extends State<WebViewShell>
                   _registerAuthHandler(controller);
                   _registerPushHandler(controller);
                   _registerOpenHandler(controller);
+                  _registerDownloadHandler(controller);
                   _registerUpdateHandler(controller);
                 },
                 onLoadStop: _onLoadStop,
