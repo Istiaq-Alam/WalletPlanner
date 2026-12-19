@@ -116,12 +116,21 @@ export function notificationLang(value) {
  * Send one immediate push to every browser subscription and Android device
  * of one user. Used for live trip chat messages.
  */
-export async function sendUserPush(env, userId, { title, body, url = '/', tag = '' }) {
+export async function sendUserPush(env, userId, { title, body, url = '/', tag = '' }, { respectPreference = true } = {}) {
   if (!userId) return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured: false };
   const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
   const nativeReady = fcmConfigured(env);
   const configured = webReady || nativeReady;
   if (!configured) return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured: false };
+  if (respectPreference) {
+    // The general settings switch turns off every app notification.
+    const pref = await env.DB.prepare(
+      'SELECT notifications_enabled FROM settings WHERE user_id = ? AND deleted_at IS NULL'
+    ).bind(userId).first().catch(() => null);
+    if (Number(pref?.notifications_enabled || 0) !== 1) {
+      return { sent: 0, web: 0, android: 0, ios: 0, channels: 0, configured, disabled: true };
+    }
+  }
   const [subResult, deviceResult] = await Promise.all([
     webReady
       ? env.DB.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').bind(userId).all()
@@ -234,9 +243,7 @@ export async function runChatPushQueue(env, now = Date.now()) {
   const since = now - 15 * 60 * 1000;
   let rows = [];
   try {
-    // Chat alerts go to every registered device. The insights toggle is not
-    // needed here: disabling insights removes the browser subscription, while
-    // app devices stay registered for group chat notifications.
+    // Chat alerts follow the general notification switch for every user.
     const result = await env.DB.prepare(
       `SELECT n.id, n.user_id, n.trip_id, n.title, n.body, n.created_at,
               COALESCE(t.name, 'Trip') AS trip_name
@@ -246,6 +253,10 @@ export async function runChatPushQueue(env, now = Date.now()) {
           AND EXISTS (
             SELECT 1 FROM users u WHERE u.id = n.user_id
               AND u.deleted_at IS NULL AND u.is_active = 1
+          )
+          AND EXISTS (
+            SELECT 1 FROM settings s WHERE s.user_id = n.user_id
+              AND s.deleted_at IS NULL AND s.notifications_enabled = 1
           )
           AND NOT EXISTS (
             SELECT 1 FROM notification_log l
@@ -392,6 +403,23 @@ export async function handleNotificationRoutes(request, env, path, auth) {
       await env.DB.prepare('DELETE FROM push_devices WHERE user_id = ?').bind(userId).run();
     }
     return json({ data: { registered: false } });
+  }
+
+  if (path === '/api/notifications/test' && method === 'POST') {
+    const row = await env.DB.prepare(
+      'SELECT locale, notifications_enabled FROM settings WHERE user_id = ? AND deleted_at IS NULL'
+    ).bind(userId).first().catch(() => null);
+    const copy = TEST_COPY[notificationLang(row?.locale)] || TEST_COPY.en;
+    const result = await sendUserPush(env, userId, {
+      title: copy.title,
+      body: copy.body,
+      url: '/',
+      tag: `wp-test-${Date.now()}`,
+    }, { respectPreference: false });
+    if (!result.configured) {
+      return fail(503, 'Notifications are not set up on the server yet', 'not_configured');
+    }
+    return json({ data: { sent: result.sent || 0, web: result.web || 0, android: result.android || 0, ios: result.ios || 0, channels: result.channels || 0 } });
   }
 
   if (path === '/api/notifications/channels' && method === 'GET') {
@@ -788,14 +816,16 @@ export async function sendTestNotifications(env, now = Date.now()) {
     ? await env.DB.prepare(
       `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.lang
          FROM push_subscriptions s
-         JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.is_active = 1`
+         JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.is_active = 1
+         JOIN settings st ON st.user_id = s.user_id AND st.deleted_at IS NULL AND st.notifications_enabled = 1`
     ).all()
     : { results: [] };
   const deviceResult = androidReady
     ? await env.DB.prepare(
       `SELECT d.id, d.token, d.lang, d.platform
          FROM push_devices d
-         JOIN users u ON u.id = d.user_id AND u.deleted_at IS NULL AND u.is_active = 1`
+         JOIN users u ON u.id = d.user_id AND u.deleted_at IS NULL AND u.is_active = 1
+         JOIN settings st ON st.user_id = d.user_id AND st.deleted_at IS NULL AND st.notifications_enabled = 1`
     ).all()
     : { results: [] };
   const subscriptions = subResult.results || [];
@@ -972,3 +1002,142 @@ export async function runScheduledPush(env, now = Date.now()) {
 
   return { skipped: false, users: settingsRows.length, sent, errors: errors.length };
 }
+
+/* --------------------------- release update push -------------------------- */
+
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/Istiaq-Alam/WalletPlanner/releases/latest';
+const RELEASE_CHECK_INTERVAL = 5 * 60 * 1000;
+const RELEASE_CHECK_KEY = 'release_check_at';
+const RELEASE_VERSION_KEY = 'release_latest_version';
+const RELEASE_ETAG_KEY = 'release_etag';
+
+const RELEASE_COPY = {
+  en: {
+    title: 'WalletPlanner update available',
+    body: 'Version {version} is ready. Tap to update the app.',
+  },
+  bn: {
+    title: 'WalletPlanner আপডেট উপলব্ধ',
+    body: 'সংস্করণ {version} প্রস্তুত। অ্যাপ আপডেট করতে ট্যাপ করুন।',
+  },
+};
+
+function compareReleaseVersions(left, right) {
+  const parse = (value) => String(value || '').trim().replace(/^v/i, '').split('+')[0]
+    .match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  const a = parse(left) ? parse(left).slice(1, 4).map((part) => Number(part) || 0) : [0, 0, 0];
+  const b = parse(right) ? parse(right).slice(1, 4).map((part) => Number(part) || 0) : [0, 0, 0];
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] > b[index]) return 1;
+    if (a[index] < b[index]) return -1;
+  }
+  return 0;
+}
+
+async function readAppMeta(env, key) {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM app_meta WHERE key = ?').bind(key).first();
+    return row?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeAppMeta(env, key, value, now) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    ).bind(key, String(value), now).run();
+  } catch { /* keep going */ }
+}
+
+/**
+ * Poll the latest GitHub release every few minutes. When a new version is
+ * published, push an update notification to every user who enabled app
+ * notifications. The notification opens the in-app updater when tapped.
+ */
+export async function runReleaseUpdatePush(env, now = Date.now()) {
+  const webReady = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  const nativeReady = fcmConfigured(env);
+  if (!webReady && !nativeReady) return { skipped: true, reason: 'not_configured', sent: 0 };
+  const lastCheck = Number(await readAppMeta(env, RELEASE_CHECK_KEY) || 0);
+  if (lastCheck && now - lastCheck < RELEASE_CHECK_INTERVAL) {
+    return { skipped: true, reason: 'throttled', sent: 0 };
+  }
+
+  let response;
+  try {
+    const headers = {
+      accept: 'application/vnd.github+json',
+      'user-agent': 'WalletPlanner-Notifications',
+    };
+    const etag = await readAppMeta(env, RELEASE_ETAG_KEY);
+    if (etag) headers['if-none-match'] = etag;
+    response = await fetch(GITHUB_RELEASE_API, { headers });
+  } catch (error) {
+    console.warn('Release check failed:', error?.message || error);
+    return { skipped: true, reason: 'fetch_failed', sent: 0 };
+  }
+  await writeAppMeta(env, RELEASE_CHECK_KEY, now, now);
+  if (response.status === 304) return { skipped: true, reason: 'not_modified', sent: 0 };
+  if (!response.ok) {
+    console.warn('Release check failed:', response.status);
+    return { skipped: true, reason: 'http_error', status: response.status, sent: 0 };
+  }
+
+  let release;
+  try {
+    release = await response.json();
+  } catch {
+    return { skipped: true, reason: 'bad_json', sent: 0 };
+  }
+  const version = String(release?.tag_name || '').trim().replace(/^v/i, '');
+  if (!version) return { skipped: true, reason: 'no_tag', sent: 0 };
+  const etag = response.headers.get('etag');
+  if (etag) await writeAppMeta(env, RELEASE_ETAG_KEY, etag, now);
+
+  const previous = await readAppMeta(env, RELEASE_VERSION_KEY);
+  if (!previous) {
+    // First run records the current release without notifying existing users.
+    await writeAppMeta(env, RELEASE_VERSION_KEY, version, now);
+    return { skipped: false, initialized: true, version, sent: 0 };
+  }
+  if (compareReleaseVersions(version, previous) <= 0) {
+    return { skipped: false, unchanged: true, version, sent: 0 };
+  }
+
+  let users = [];
+  try {
+    const result = await env.DB.prepare(
+      `SELECT s.user_id, s.locale
+         FROM settings s
+         JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.is_active = 1
+        WHERE s.deleted_at IS NULL AND s.notifications_enabled = 1`
+    ).all();
+    users = result.results || [];
+  } catch {
+    return { skipped: true, reason: 'db_error', sent: 0 };
+  }
+
+  let sent = 0;
+  let failed = 0;
+  for (const user of users) {
+    const copy = RELEASE_COPY[notificationLang(user.locale)] || RELEASE_COPY.en;
+    try {
+      const result = await sendUserPush(env, user.user_id, {
+        title: copy.title,
+        body: copy.body.replace('{version}', version),
+        url: '/?update=1',
+        tag: `wp-release-${version}`,
+      });
+      sent += Number(result.sent || 0);
+    } catch (error) {
+      failed += 1;
+      console.warn('Release update push failed:', error?.message || error);
+    }
+  }
+  await writeAppMeta(env, RELEASE_VERSION_KEY, version, now);
+  return { skipped: false, version, users: users.length, sent, failed };
+}
+

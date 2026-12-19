@@ -4,7 +4,7 @@
  * Cloudflare Pages does not run cron triggers. Deploy this small Worker next
  * to the Pages project. It shares the same D1 database and runs every minute.
  */
-import { runScheduledPush, runChatPushQueue } from '../src/notifications.js';
+import { runScheduledPush, runChatPushQueue, runReleaseUpdatePush } from '../src/notifications.js';
 
 export default {
   async scheduled(controller, env, ctx) {
@@ -16,6 +16,9 @@ export default {
         }),
         runChatPushQueue(env, now).catch((error) => {
           console.error('Chat push queue job failed:', error?.stack || error);
+        }),
+        runReleaseUpdatePush(env, now).catch((error) => {
+          console.error('Release update notification job failed:', error?.stack || error);
         }),
       ]),
     );

@@ -181,12 +181,26 @@ export async function enableNotifications() {
   return result;
 }
 
+/** Send one test notification to this user's registered devices. */
+export async function generateNotification() {
+  if (!isOnline()) throw Object.assign(new Error('offline'), { code: 'offline' });
+  const response = await request('/api/notifications/test', { method: 'POST', body: {} });
+  return response?.data || {};
+}
+
 /** Turn notifications off and remove this device from the sender list. */
 export async function disableNotifications() {
   try {
-    // The native app keeps its device token for group chat alerts. This
-    // switch only controls the scheduled insights notifications.
-    if (!hasNativePush()) {
+    if (hasNativePush()) {
+      const status = await nativeCall('getStatus').catch(() => null);
+      const token = String(status?.token || '').trim();
+      if (token) {
+        await request('/api/notifications/device/remove', {
+          method: 'POST',
+          body: { token },
+        }).catch(() => {});
+      }
+    } else {
       const subscription = await currentWebSubscription();
       if (subscription) {
         await request('/api/notifications/unsubscribe', {
@@ -231,9 +245,10 @@ export async function initNotifications() {
   if (timeZone && settings.notification_timezone !== timeZone) {
     saveSettings({ notification_timezone: timeZone });
   }
-  // Mobile app: always ask once and register the device so group chat
-  // notifications arrive even when the insights switch is off.
+  // The general switch controls every notification: insights, chat, trips
+  // and app release updates.
   if (hasNativePush()) {
+    if (Number(settings.notifications_enabled) !== 1) return;
     try {
       await registerNativeDevice({ ask: true });
     } catch { /* permission denied or offline: try again next start */ }
