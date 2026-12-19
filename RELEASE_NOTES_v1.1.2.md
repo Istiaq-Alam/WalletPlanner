@@ -20,6 +20,9 @@ This update brings WalletTrip groups, real chat notifications, the new WalletPre
 - Steep expense points make it easy to see when spending increased.
 
 ### Notifications
+- The Settings switch is now a general **Notifications** switch. It turns all app notifications on or off.
+- Added **Generate notification** to send a test notification to this device.
+- New app releases send a push notification to enabled users. Tap it on mobile to open the update prompt.
 - Group chat now sends real Android and iOS push notifications.
 - Mobile devices register automatically for chat alerts after notification permission is allowed.
 - Chat notifications no longer depend on the Insights notifications switch.
@@ -29,7 +32,8 @@ This update brings WalletTrip groups, real chat notifications, the new WalletPre
 
 ### WalletPremium
 - Paid users and users with admin Free Premium access now see a separate WalletPremium member page.
-- The member page shows a compact welcome card, active plan, included features, membership status and validity.
+- The member page shows a compact welcome card with the WalletPlanner app icon in gold, active plan, included features, membership status and validity.
+- Added the bottom Close button back to the member page.
 - Fixed the plan label so WalletPremium Bundle shows correctly.
 - Admin Free Premium switch turns on premium access for all users.
 

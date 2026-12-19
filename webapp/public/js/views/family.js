@@ -1535,10 +1535,10 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
                 <h1 class="premium-member-title">${escapeHtml(t('premium.memberCongrats'))}</h1>
                 <p class="premium-member-sub">${escapeHtml(t('premium.memberCongratsBody'))}</p>
               </div>
-              <span class="premium-member-seal" aria-hidden="true">${icon('sparkles', 26)}</span>
+              <span class="premium-member-seal" aria-hidden="true"><img src="/icons/icon-premium-gold.png" alt="" width="42" height="42" /></span>
             </div>
             <div class="premium-member-plan">
-              <span class="premium-member-plan-icon" aria-hidden="true">${icon(planIcon(memberPlanCode), 16)}</span>
+              <span class="premium-member-plan-icon" aria-hidden="true"><img src="/icons/icon-premium-gold.png" alt="" width="24" height="24" /></span>
               <div>
                 <strong>${escapeHtml(memberPlanName)}</strong>
                 <span>${escapeHtml(t('premium.memberPlanActive'))}</span>
@@ -1572,6 +1572,7 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
           <div class="premium-member-actions">
             <button class="btn primary" type="button" data-member-go="/family">${icon('family', 17)} ${escapeHtml(t('premium.memberOpenFamily'))}</button>
             <button class="btn" type="button" data-member-go="/trips">${icon('plane', 17)} ${escapeHtml(t('premium.memberOpenTrips'))}</button>
+            <button class="btn ghost premium-member-close" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
           </div>
         </div>`,
       mount: (sheet, close) => {

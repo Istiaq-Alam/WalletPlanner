@@ -134,15 +134,34 @@ async function boot() {
   window.addEventListener('wp:route-rendered', maybeAutoStartTour);
   window.addEventListener('wp:ready', maybeAutoStartTour);
 
-  // Notification taps from the Android app ask the router to open Insights.
+  // Notification taps from the Android app ask the router to open a page.
+  // An update notification opens the in-app updater instead of a route.
+  const openNotificationTarget = (path) => {
+    if (typeof path !== 'string' || !path.startsWith('/')) return;
+    if (path === '/update' || path.startsWith('/update?') || path.startsWith('/?update')) {
+      import('./updates.js')
+        .then(({ openUpdateFromNotification }) => openUpdateFromNotification())
+        .catch(() => {});
+      return;
+    }
+    navigate(path);
+  };
   window.addEventListener('wp:open-route', (event) => {
-    const path = event?.detail?.path;
-    if (typeof path === 'string' && path.startsWith('/')) navigate(path);
+    openNotificationTarget(event?.detail?.path);
   });
   const pendingOpenPath = window.__wpPendingRoute;
   if (typeof pendingOpenPath === 'string' && pendingOpenPath.startsWith('/')) {
     window.__wpPendingRoute = null;
-    navigate(pendingOpenPath);
+    openNotificationTarget(pendingOpenPath);
+  }
+  // Web push notifications open the app at /?update=1.
+  if (new URLSearchParams(window.location.search).get('update') === '1') {
+    history.replaceState({}, '', '/');
+    window.setTimeout(() => {
+      import('./updates.js')
+        .then(({ openUpdateFromNotification }) => openUpdateFromNotification())
+        .catch(() => {});
+    }, 600);
   }
 
   const fab = document.getElementById('fab');

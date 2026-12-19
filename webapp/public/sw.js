@@ -77,6 +77,7 @@ const SHELL = [
   '/icons/logo-128.png',
   '/icons/favicon.svg',
   '/icons/favicon-32.png',
+  '/icons/icon-premium-gold.png',
   '/img/wallet-bank.png',
   '/img/wallet-bkash.png',
   '/img/wallet-card.png',

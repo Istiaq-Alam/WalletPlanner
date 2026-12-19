@@ -552,6 +552,7 @@ export async function render(root) {
       const result = await window.WalletPlannerAuth.signIn();
       if (!result || result.error) {
         if (result?.error === 'cancelled') return;
+        console.warn('Google sign-in failed:', result?.error || 'unknown', result?.message || '');
         showError(error, t('auth.googleFailed'));
         return;
       }

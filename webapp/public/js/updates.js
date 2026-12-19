@@ -221,6 +221,30 @@ export async function runUpdateCheck({ manual = false, button = null } = {}) {
   }
 }
 
+/**
+ * Open the update flow from a push notification. On Android it shows the
+ * update sheet so the user can install the new APK. Other devices open the
+ * latest release page.
+ */
+export async function openUpdateFromNotification() {
+  const bridge = nativeUpdateBridge();
+  if (!bridge) {
+    window.open(RELEASE_PAGE, '_blank', 'noopener');
+    return;
+  }
+  try {
+    const info = await checkForUpdate();
+    if (!info.available) {
+      toast(t('updates.upToDate'));
+      return;
+    }
+    promptedVersion = info.latest.version;
+    showUpdateSheet(info);
+  } catch (_) {
+    toast(t('updates.checkFailed'), 'error');
+  }
+}
+
 /** Check when the app opens and when it comes back from the background. */
 export function initAutoUpdateCheck() {
   if (!isNativeApp()) return;

@@ -445,7 +445,7 @@ export async function render(root) {
           <span class="setting-title">${t('settings.generateNotification')}</span>
           <span class="setting-sub">${t('settings.generateNotificationSub')}</span>
         </span>
-        <span class="setting-icon-soft setting-row-action">${icon('sparkles', 18)}</span>
+        <span class="setting-icon setting-icon-soft">${icon('sparkles', 18)}</span>
       </button>
       <button class="setting-row" type="button" data-notification-times>
         <span class="setting-icon setting-icon-soft">${icon('clock', 20)}</span>
