@@ -1236,8 +1236,53 @@ function familyEntitlementsFromRow(row, status, now) {
   };
 }
 
+/** Global admin switch: make every WalletPremium feature free for all users. */
+async function freePremiumEnabled(env) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'free_premium_enabled'").first();
+    return String(row?.value || '') === '1';
+  } catch { return false; }
+}
+
+async function freePremiumEntitlements(env, userId) {
+  let bundle = null;
+  try {
+    bundle = await env.DB.prepare("SELECT * FROM subscription_plans WHERE code = 'bundle'").first();
+  } catch { /* fall back to defaults */ }
+  const raw = parseFamilyFeatures(bundle?.features_json);
+  const features = {
+    wallet_family: true,
+    wallet_trip: true,
+    max_trips_per_month: Number(raw.max_trips_per_month || 2),
+    family_members: Number(raw.family_members || 6),
+    shared_transfers: true,
+    family_insights: true,
+    receipts: true,
+    ...raw,
+    wallet_family: true,
+    wallet_trip: true,
+  };
+  return {
+    user_id: userId,
+    plan_code: 'bundle',
+    plan_name_en: bundle?.name_en || 'WalletPremium Bundle',
+    plan_name_bn: bundle?.name_bn || 'WalletPremium Bundle',
+    status: 'active',
+    effective_plan: 'bundle',
+    features,
+    max_family_members: Math.max(6, Number(bundle?.max_family_members || 6)),
+    expires_at: null,
+    grace_until: null,
+    billing_days: Number(bundle?.billing_days || 30),
+    writable: true,
+    plan_active: 1,
+    free_premium: true,
+  };
+}
+
 /** Effective plan for one account, including the 7-day grace window. */
 async function getUserEntitlements(env, userId, now = nowMs()) {
+  if (await freePremiumEnabled(env)) return freePremiumEntitlements(env, userId);
   const { results = [] } = await env.DB.prepare(
     `SELECT s.*, p.name_en, p.name_bn, p.billing_days, p.max_family_members, p.features_json,
             p.currency AS plan_currency, p.price_minor, p.is_active AS plan_active
@@ -3544,9 +3589,40 @@ async function adminNotificationTest(env) {
   });
 }
 
+async function adminFreePremiumStatus(env) {
+  let enabled = false;
+  let updatedAt = 0;
+  try {
+    const row = await env.DB.prepare("SELECT value, updated_at FROM app_meta WHERE key = 'free_premium_enabled'").first();
+    enabled = String(row?.value || '') === '1';
+    updatedAt = Number(row?.updated_at || 0);
+  } catch { /* table may not exist yet */ }
+  return { enabled, updated_at: updatedAt };
+}
+
+async function adminFreePremiumSave(request, env) {
+  let body = {};
+  try { body = await request.json(); } catch { body = {}; }
+  const current = await adminFreePremiumStatus(env);
+  const enabled = body?.enabled === undefined ? !current.enabled : Boolean(body.enabled);
+  const now = nowMs();
+  try {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL DEFAULT 0)').run();
+    await env.DB.prepare(
+      `INSERT INTO app_meta (key, value, updated_at) VALUES ('free_premium_enabled', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    ).bind(enabled ? '1' : '0', now).run();
+  } catch (error) {
+    return fail(500, error?.message || 'Could not save the premium mode', 'save_failed');
+  }
+  return json({ data: { enabled, updated_at: now } });
+}
+
 async function handleAdmin(request, env, path, auth) {
   const method = request.method;
   if (path === '/api/admin/overview' && method === 'GET') return adminOverview(env);
+  if (path === '/api/admin/free-premium' && method === 'GET') return json({ data: await adminFreePremiumStatus(env) });
+  if (path === '/api/admin/free-premium' && method === 'POST') return adminFreePremiumSave(request, env);
   if (path === '/api/admin/notifications' && method === 'GET') {
     return json({ data: { times: await getGlobalNotificationTimes(env) } });
   }

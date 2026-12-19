@@ -613,6 +613,15 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       </div>\`;
     }
 
+    function premiumSection(premium) {
+      var on = !!(premium && premium.enabled);
+      return '<div class="set-block" id="admin-premium">'
+        + '<div class="set-head"><h3>Free Premium access</h3><span class="pill ' + (on ? 'pill-on' : 'pill-user') + '">' + (on ? 'ON' : 'OFF') + '</span></div>'
+        + '<p class="sheet-note">When ON, every user gets all WalletPremium features (WalletFamily and WalletTrip) free. Turn OFF to return to normal paid plans.</p>'
+        + '<div class="mail-actions"><button class="btn ' + (on ? '' : 'primary') + ' sm" type="button" data-premium-toggle>' + (on ? 'Turn OFF free premium' : 'Turn ON free premium') + '</button></div>'
+        + '</div>';
+    }
+
     function passwordSection() {
       return \`<div class="set-block">
         <div class="set-head"><h3>Admin password</h3></div>
@@ -676,19 +685,39 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       try { mail = await api('/api/admin/mail'); } catch (error) { if (error.message === 'unauthorized') return close(); }
       let notifications = null;
       try { notifications = await api('/api/admin/notifications'); } catch (error) { if (error.message === 'unauthorized') return close(); }
+      let premium = { enabled: false };
+      try { premium = await api('/api/admin/free-premium'); } catch (error) { if (error.message === 'unauthorized') return close(); }
       paintMailTag(mail);
 
       const body = document.getElementById('admin-sheet-body');
-      body.innerHTML = \`
-        <div class="set-block">\${mailSection(mail)}</div>
-        \${notificationSection(notifications)}
-        \${passwordSection()}
-        \${appearanceSection()}\`;
+      body.innerHTML = premiumSection(premium) + '\n        <div class="set-block">' + mailSection(mail) + '</div>\n        ' + notificationSection(notifications) + '\n        ' + passwordSection() + '\n        ' + appearanceSection();
+      wirePremiumToggle(body);
       wireMailButtons(mail);
       wireNotificationForm();
       wireNotificationTest();
       wireAppearance(body, close);
       wirePasswordForm(close);
+    }
+
+    function wirePremiumToggle(body) {
+      var button = body.querySelector('[data-premium-toggle]');
+      if (!button) return;
+      button.addEventListener('click', async function () {
+        if (button.dataset.busy === '1') return;
+        var block = document.getElementById('admin-premium');
+        var isOn = Boolean(block && block.querySelector('.pill-on'));
+        button.dataset.busy = '1';
+        button.disabled = true;
+        try {
+          var data = await api('/api/admin/free-premium', { method: 'POST', body: JSON.stringify({ enabled: !isOn }) });
+          if (block) { block.outerHTML = premiumSection(data); wirePremiumToggle(body); }
+          toast(data.enabled ? 'Free Premium is ON for all users.' : 'Free Premium is OFF. Normal paid plans are back.');
+        } catch (error) {
+          if (error.message !== 'unauthorized') toast(error.message);
+          button.dataset.busy = '';
+          button.disabled = false;
+        }
+      });
     }
 
     function wireAppearance(body, close) {

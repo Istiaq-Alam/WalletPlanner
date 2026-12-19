@@ -6119,6 +6119,18 @@ a,
 .trip-pool-rows span { display: flex; justify-content: space-between; gap: 8px; }
 .trip-pool-rows .is-total { padding-top: 6px; border-top: 1px solid var(--border-subtle); font-weight: 800; }
 
+.trip-tour-body { display: grid; gap: 14px; }
+.trip-tour-dots { display: flex; justify-content: center; gap: 6px; }
+.trip-tour-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--border-subtle); transition: width 200ms ease, background-color 200ms ease; }
+.trip-tour-dot.is-active { width: 22px; background: var(--accent-primary); }
+.trip-tour-slide { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 10px 4px 4px; min-height: 190px; align-content: center; }
+.trip-tour-icon { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; }
+.trip-tour-step { margin: 4px 0 0; font-size: var(--fs-xs); font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.trip-tour-title { margin: 0; font-size: 19px; font-weight: 800; color: var(--text-primary); }
+.trip-tour-text { margin: 0; max-width: 340px; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-secondary); }
+.trip-tour-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.trip-tour-actions .btn.primary { min-width: 120px; justify-content: center; }
+
 .trip-cat-list,
 .trip-settlement-list,
 .trip-member-list,

@@ -39,6 +39,7 @@ let presence = { online: new Set(), lastSeen: {} };
 let wsHandler = null;
 let wsStatusHandler = null;
 let onboardingShownFor = '';
+let tourShownFor = '';
 let paintFn = null;
 let repaintTimer = null;
 let presenceTimer = null;
@@ -266,6 +267,7 @@ export async function render(root) {
     replyPreview = '';
     presence = { online: new Set(), lastSeen: {} };
     onboardingShownFor = '';
+    tourShownFor = '';
   }
   let ctx = await loadContext(tripId);
   if (!ctx.trip && isOnline()) {
@@ -520,11 +522,28 @@ export async function render(root) {
     if (tripId === currentTripId && document.visibilityState !== 'hidden') refreshTripPresence().catch(() => {});
   }, 20_000);
 
-  // First-open confirmation modal.
+  // First-open confirmation modal, then the short WalletTrip tour.
+  const tourKey = `wp_trip_tour_${ctx.userId || 'local'}_${tripId}`;
+  const tourSeen = (() => { try { return localStorage.getItem(tourKey) === '1'; } catch { return true; } })();
+  const showTourIfNeeded = () => {
+    if (tourSeen || tourShownFor === tripId) return;
+    tourShownFor = tripId;
+    openTripTourSheet({ trip: ctx.trip, onDone: paint });
+  };
   const myMember = ctx.members.find((row) => row.trip_id === tripId && row.user_id === ctx.userId);
   if (myMember && !myMember.confirmed_at && onboardingShownFor !== tripId) {
     onboardingShownFor = tripId;
-    openOnboardingSheet({ root, trip: ctx.trip, member: myMember, onDone: paint });
+    openOnboardingSheet({
+      root,
+      trip: ctx.trip,
+      member: myMember,
+      onDone: async () => {
+        await paint();
+        setTimeout(showTourIfNeeded, 250);
+      },
+    });
+  } else if (myMember) {
+    setTimeout(showTourIfNeeded, 350);
   }
 
 }
@@ -1874,6 +1893,73 @@ function wireMembers(root, ctx) {
 }
 
 /* ------------------------------ onboarding + delete ------------------------ */
+
+function openTripTourSheet({ trip, onDone }) {
+  const userId = getActiveUserId() || 'local';
+  const key = `wp_trip_tour_${userId}_${trip.id}`;
+  const slides = [
+    { icon: 'receipt', title: 'trip.tourLedgerTitle', body: 'trip.tourLedgerBody' },
+    { icon: 'budget', title: 'trip.tourBudgetTitle', body: 'trip.tourBudgetBody' },
+    { icon: 'chart', title: 'trip.tourInsightsTitle', body: 'trip.tourInsightsBody' },
+    { icon: 'users', title: 'trip.tourMembersTitle', body: 'trip.tourMembersBody' },
+  ];
+  let index = 0;
+  openSheet({
+    title: t('trip.tourTitle'),
+    className: 'trip-tour-sheet',
+    dismissible: true,
+    render: () => `
+      <div class="sheet-head"><div><p class="field-hint">${escapeHtml(trip.name)}</p><h2 class="sheet-title">${escapeHtml(t('trip.tourTitle'))}</h2></div>
+        <button class="icon-btn" type="button" data-tour-skip aria-label="${escapeHtml(t('common.skip'))}">${icon('close', 18)}</button>
+      </div>
+      <div class="sheet-body trip-tour-body">
+        <div class="trip-tour-dots">${slides.map((_, i) => `<span class="trip-tour-dot${i === 0 ? ' is-active' : ''}" data-tour-dot="${i}"></span>`).join('')}</div>
+        <div class="trip-tour-slide" data-tour-slide>
+          <span class="trip-tour-icon tile tile-teal">${icon(slides[0].icon, 28)}</span>
+          <p class="trip-tour-step">${escapeHtml(t('trip.tourStep', { step: localizeDigits('1'), total: localizeDigits(String(slides.length)) }))}</p>
+          <h3 class="trip-tour-title">${escapeHtml(t(slides[0].title))}</h3>
+          <p class="trip-tour-text">${escapeHtml(t(slides[0].body))}</p>
+        </div>
+        <div class="trip-tour-actions">
+          <button class="btn ghost" type="button" data-tour-prev hidden>${escapeHtml(t('common.back'))}</button>
+          <button class="btn ghost" type="button" data-tour-skip>${escapeHtml(t('common.skip'))}</button>
+          <button class="btn primary" type="button" data-tour-next>${escapeHtml(t('common.continue'))} ${icon('arrowRight', 16)}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      const done = () => {
+        try { localStorage.setItem(key, '1'); } catch { /* ignore */ }
+        close();
+        onDone?.();
+      };
+      const paint = () => {
+        const slide = slides[index];
+        const host = sheet.querySelector('[data-tour-slide]');
+        if (host) {
+          host.innerHTML = `
+            <span class="trip-tour-icon tile tile-teal">${icon(slide.icon, 28)}</span>
+            <p class="trip-tour-step">${escapeHtml(t('trip.tourStep', { step: localizeDigits(String(index + 1)), total: localizeDigits(String(slides.length)) }))}</p>
+            <h3 class="trip-tour-title">${escapeHtml(t(slide.title))}</h3>
+            <p class="trip-tour-text">${escapeHtml(t(slide.body))}</p>`;
+        }
+        sheet.querySelectorAll('[data-tour-dot]').forEach((dot, i) => dot.classList.toggle('is-active', i === index));
+        const prev = sheet.querySelector('[data-tour-prev]');
+        if (prev) prev.hidden = index === 0;
+        const next = sheet.querySelector('[data-tour-next]');
+        if (next) {
+          const last = index === slides.length - 1;
+          next.innerHTML = `${escapeHtml(last ? t('trip.tourDone') : t('common.continue'))} ${last ? icon('check', 16) : icon('arrowRight', 16)}`;
+        }
+      };
+      sheet.querySelectorAll('[data-tour-skip]').forEach((button) => button.addEventListener('click', done));
+      sheet.querySelector('[data-tour-prev]')?.addEventListener('click', () => { if (index > 0) { index -= 1; paint(); } });
+      sheet.querySelector('[data-tour-next]')?.addEventListener('click', () => {
+        if (index < slides.length - 1) { index += 1; paint(); return; }
+        done();
+      });
+    },
+  });
+}
 
 function openOnboardingSheet({ root, trip, member, onDone }) {
   const currency = trip.currency || 'BDT';
