@@ -1807,18 +1807,23 @@ function wireMembers(root, ctx) {
     });
   });
   root.querySelectorAll('[data-trip-export]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const dataState = ctx;
-      const summary = tripSummary(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+    button.addEventListener('click', async () => {
       try {
         if (button.dataset.tripExport === 'pdf') {
-          const ok = exportTripPdf(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
-          toast(ok ? t('trip.pdfReady') : t('settings.pdfBlocked'), ok ? 'info' : 'error');
+          setBusy(button, true);
+          const mode = await exportTripPdf(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+          setBusy(button, false);
+          if (mode === 'blocked') toast(t('settings.pdfBlocked'), 'error');
+          else if (mode === 'downloaded') toast(t('trip.pdfDownloaded'));
+          else toast(t('trip.pdfReady'));
         } else {
-          exportTripExcel(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+          setBusy(button, true);
+          await exportTripExcel(trip, ctx.members, ctx.categoryBudgets, ctx.transactions);
+          setBusy(button, false);
           toast(t('trip.excelDownloaded'));
         }
       } catch (error) {
+        setBusy(button, false);
         console.error('Trip export failed', error);
         toast(t('trip.exportFailed'), 'error');
       }

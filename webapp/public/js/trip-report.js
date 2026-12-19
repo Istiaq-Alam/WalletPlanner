@@ -7,6 +7,7 @@
 import { escapeHtml, currencyInfo, todayInputValue } from './ui.js';
 import { t, localizeDigits } from './i18n.js';
 import { tripSummary, tripCategoryLabel, tripMembers, sortTripMessages } from './trip-store.js';
+import { downloadBlobFile, exportHtmlReport } from './export-utils.js';
 
 function decimalsFor(currency) {
   try { return currencyInfo(currency).decimals; } catch { return 2; }
@@ -34,16 +35,8 @@ function dateLabel(trip) {
   return `${start} — ${end}`;
 }
 
-function downloadFile(filename, content, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+async function downloadFile(filename, content, type) {
+  return downloadBlobFile(filename, content, type);
 }
 
 function fileName(trip, ext) {
@@ -63,14 +56,12 @@ function settlementRows(summary, currency) {
 
 /* ---------------------------------- PDF ----------------------------------- */
 
-export function exportTripPdf(trip, members, categoryBudgets, transactions) {
+export async function exportTripPdf(trip, members, categoryBudgets, transactions) {
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
   const currency = trip.currency || 'BDT';
   const rows = summary.income.length + summary.expense.length;
   const compact = rows > 24;
   const settlements = settlementRows(summary, currency);
-  const report = window.open('', '_blank');
-  if (!report) return false;
 
   const memberOptions = tripMembers(trip.id, members);
   const memberName = (tx) => {
@@ -122,7 +113,7 @@ export function exportTripPdf(trip, members, categoryBudgets, transactions) {
 
   const footer = trip.report_footer_note || 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না';
 
-  report.document.write(`<!doctype html>
+  const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(trip.name)} — ${escapeHtml(t('trip.reportTitle'))}</title>
@@ -272,11 +263,9 @@ html, body { margin: 0; padding: 0; font-family: var(--font); color: var(--ink);
       <strong>${escapeHtml(footer)}</strong>
     </div>
   </div>
-</body></html>`);
-  report.document.close();
-  report.focus();
-  setTimeout(() => report.print(), 350);
-  return true;
+</body></html>`;
+  const mode = await exportHtmlReport(html, fileName(trip, 'pdf'));
+  return mode === 'printed' ? 'printed' : mode === 'downloaded' ? 'downloaded' : 'blocked';
 }
 
 /* --------------------------------- Excel ---------------------------------- */
@@ -295,7 +284,7 @@ ${rowsXml}
  </Worksheet>`;
 }
 
-export function exportTripExcel(trip, members, categoryBudgets, transactions) {
+export async function exportTripExcel(trip, members, categoryBudgets, transactions) {
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
   const currency = trip.currency || 'BDT';
   const cell = (value, style = 'body', type = 'String', formula = null) => {
@@ -455,6 +444,6 @@ export function exportTripExcel(trip, members, categoryBudgets, transactions) {
 ${reportSheet}
 ${settleSheet}
 </Workbook>`;
-  downloadFile(fileName(trip, 'xls'), xml, 'application/vnd.ms-excel');
+  await downloadFile(fileName(trip, 'xls'), xml, 'application/vnd.ms-excel');
   return true;
 }
