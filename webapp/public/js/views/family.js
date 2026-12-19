@@ -1524,20 +1524,21 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
       className: 'premium-full-sheet premium-member-sheet',
       render: () => `
         <div class="sheet-head">
-          <div>
-            <p class="field-hint">${escapeHtml(t('premium.currentPlan', { plan: planLabel(entitlements) }))}</p>
-            <h2 class="sheet-title">${t('premium.memberTopTitle')}</h2>
-          </div>
+          <h2 class="sheet-title">${escapeHtml(t('premium.memberTopTitle'))}</h2>
           <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
         </div>
         <div class="sheet-body premium-sheet premium-member-body">
           <section class="premium-member-hero">
-            <span class="premium-member-seal" aria-hidden="true">${icon('sparkles', 30)}</span>
-            <p class="premium-member-eyebrow">${icon('check', 14)} ${escapeHtml(isFreeAccess ? t('premium.memberFreeAccess') : t('premium.memberActive'))}</p>
-            <h1 class="premium-member-title">${escapeHtml(t('premium.memberCongrats'))}</h1>
-            <p class="premium-member-sub">${escapeHtml(t('premium.memberCongratsBody'))}</p>
+            <p class="premium-member-eyebrow">${icon('check', 13)} ${escapeHtml(isFreeAccess ? t('premium.memberFreeAccess') : t('premium.memberActive'))}</p>
+            <div class="premium-member-hero-row">
+              <div class="premium-member-hero-text">
+                <h1 class="premium-member-title">${escapeHtml(t('premium.memberCongrats'))}</h1>
+                <p class="premium-member-sub">${escapeHtml(t('premium.memberCongratsBody'))}</p>
+              </div>
+              <span class="premium-member-seal" aria-hidden="true">${icon('sparkles', 26)}</span>
+            </div>
             <div class="premium-member-plan">
-              <span class="premium-member-plan-icon" aria-hidden="true">${icon(planIcon(memberPlanCode), 18)}</span>
+              <span class="premium-member-plan-icon" aria-hidden="true">${icon(planIcon(memberPlanCode), 16)}</span>
               <div>
                 <strong>${escapeHtml(memberPlanName)}</strong>
                 <span>${escapeHtml(t('premium.memberPlanActive'))}</span>
@@ -1569,9 +1570,8 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
           ${isFreeAccess ? `<p class="premium-member-note">${icon('info', 15)} ${escapeHtml(t('premium.memberFreeNote'))}</p>` : ''}
 
           <div class="premium-member-actions">
-            <button class="btn primary block" type="button" data-member-go="/family">${icon('family', 18)} ${escapeHtml(t('premium.memberOpenFamily'))} ${icon('arrowRight', 16)}</button>
-            <button class="btn block" type="button" data-member-go="/trips">${icon('plane', 18)} ${escapeHtml(t('premium.memberOpenTrips'))} ${icon('arrowRight', 16)}</button>
-            <button class="btn ghost block" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
+            <button class="btn primary" type="button" data-member-go="/family">${icon('family', 17)} ${escapeHtml(t('premium.memberOpenFamily'))}</button>
+            <button class="btn" type="button" data-member-go="/trips">${icon('plane', 17)} ${escapeHtml(t('premium.memberOpenTrips'))}</button>
           </div>
         </div>`,
       mount: (sheet, close) => {
