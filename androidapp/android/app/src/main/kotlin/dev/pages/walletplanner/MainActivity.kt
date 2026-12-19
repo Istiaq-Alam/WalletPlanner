@@ -1,5 +1,15 @@
 package dev.pages.walletplanner
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -8,10 +18,88 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.pages.walletplanner/nfc"
         private const val UPDATE_CHANNEL = "dev.pages.walletplanner/update"
+        private const val NOTIFY_CHANNEL = "dev.pages.walletplanner/notify"
+        private const val NOTIFY_CHANNEL_ID = "walletplanner_chat"
     }
 
     private lateinit var reader: MrtFelicaReader
     private lateinit var updater: UpdateManager
+    private var notifyChannel: MethodChannel? = null
+    private var pendingNotificationUrl: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ensureNotificationChannel()
+        consumeNotificationIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationIntent(intent)
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(NOTIFY_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            NOTIFY_CHANNEL_ID,
+            "Chat messages",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "WalletTrip chat messages and reminders"
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun consumeNotificationIntent(intent: Intent?) {
+        val url = intent?.getStringExtra("wp_url")?.trim().orEmpty()
+        if (url.isEmpty()) return
+        intent?.removeExtra("wp_url")
+        val channel = notifyChannel
+        if (channel != null) {
+            channel.invokeMethod("onNotificationTap", url)
+        } else {
+            pendingNotificationUrl = url
+        }
+    }
+
+    private fun showSystemNotification(title: String, body: String, url: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        ensureNotificationChannel()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val launch = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (url.isNotEmpty()) putExtra("wp_url", url)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val pending = PendingIntent.getActivity(this, System.currentTimeMillis().toInt(), launch, flags)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, NOTIFY_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .apply {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    @Suppress("DEPRECATION")
+                    setPriority(Notification.PRIORITY_HIGH)
+                }
+            }
+            .build()
+        manager.notify((System.currentTimeMillis() % 100000).toInt(), notification)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -53,6 +141,26 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+
+        val localNotify = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFY_CHANNEL)
+        notifyChannel = localNotify
+        localNotify.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> {
+                    val title = call.argument<String>("title") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    val url = call.argument<String>("url") ?: ""
+                    showSystemNotification(title, body, url)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        val pending = pendingNotificationUrl
+        if (!pending.isNullOrEmpty()) {
+            pendingNotificationUrl = null
+            localNotify.invokeMethod("onNotificationTap", pending)
         }
     }
 

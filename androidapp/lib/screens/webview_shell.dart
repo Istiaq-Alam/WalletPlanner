@@ -263,9 +263,9 @@ class _WebViewShellState extends State<WebViewShell>
     };
   }
 
-  // Native Android push bridge. The page asks for permission and the FCM
+  // Native Android/iOS push bridge. The page asks for permission and the FCM
   // token, then registers that token with the Cloudflare API itself.
-  if (${android ? 'true' : 'false'}) {
+  if (${(Platform.isAndroid || Platform.isIOS) ? 'true' : 'false'}) {
     var pushCall = function (method) {
       return new Promise(function (resolve) {
         var tries = 0;

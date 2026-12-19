@@ -86,19 +86,19 @@ function nativePlatformFor(status) {
   return nativePlatformHint();
 }
 
-async function registerNativeDevice({ request = true } = {}) {
+async function registerNativeDevice({ ask = true } = {}) {
   let status = await nativeCall('getStatus').catch(() => null);
-  if (request && (!status || status.permission === 'default')) {
+  if (ask && (!status || status.permission === 'default')) {
     status = await nativeCall('requestPermission').catch(() => status);
   }
   const permission = status?.permission || 'default';
   if (permission !== 'granted') {
-    if (request) throw Object.assign(new Error('permission_denied'), { code: 'permission_denied' });
+    if (ask) throw Object.assign(new Error('permission_denied'), { code: 'permission_denied' });
     return null;
   }
   const token = String(status?.token || '').trim() || String((await nativeCall('getToken'))?.token || '').trim();
   if (!token) {
-    if (request) throw Object.assign(new Error('no_token'), { code: 'no_token' });
+    if (ask) throw Object.assign(new Error('no_token'), { code: 'no_token' });
     return null;
   }
   const platform = nativePlatformFor(status);
@@ -115,7 +115,7 @@ async function registerNativeDevice({ request = true } = {}) {
 }
 
 async function registerNative() {
-  return registerNativeDevice({ request: true });
+  return registerNativeDevice({ ask: true });
 }
 
 async function currentWebSubscription() {
@@ -235,7 +235,7 @@ export async function initNotifications() {
   // notifications arrive even when the insights switch is off.
   if (hasNativePush()) {
     try {
-      await registerNativeDevice({ request: true });
+      await registerNativeDevice({ ask: true });
     } catch { /* permission denied or offline: try again next start */ }
     return;
   }

@@ -13,7 +13,7 @@ const Color kForestCanvas = Color(0xFF0F1412);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isAndroid) {
+  if (Platform.isAndroid || Platform.isIOS) {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   }
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

@@ -25,6 +25,7 @@ import { animateBars, staggerIn } from '../animate.js';
 import { t, localizeDigits, translateCategoryName, translateWalletName } from '../i18n.js';
 import { openEntrySheet } from './entry-sheet.js';
 import { downloadBlobFile, exportHtmlReport } from '../export-utils.js';
+import { navigate } from '../router.js';
 
 const state = {
   tab: 'feed',
@@ -53,6 +54,8 @@ function planLabel(entitlements) {
   if (!entitlements) return t('plans.status.free');
   if (entitlements.status === 'grace') return t('plans.status.grace');
   if (entitlements.status === 'expired') return t('plans.status.expired');
+  if (entitlements.plan_code === 'bundle') return t('plans.bundleName');
+  if (entitlements.plan_code === 'trip') return t('plans.tripName');
   if (entitlements.plan_code === 'family') return t('plans.familyName');
   if (entitlements.plan_code === 'plan_2') return t('plans.plan2Name');
   return t('plans.status.free');
@@ -1498,6 +1501,92 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
   const methodLabel = (method) => t(`premium.method.${method}`);
   let selectedMonths = 1;
   let selectedMethod = payment.bkash_number || !payment.nagad_number ? 'bkash' : 'nagad';
+
+  // Paid (or admin free-premium) users get a dedicated member page instead of
+  // the purchase flow.
+  const isPremiumMember = Boolean(entitlements && (
+    entitlements.free_premium === true
+    || (entitlements.plan_code && entitlements.plan_code !== 'free'
+      && ['active', 'grace'].includes(entitlements.status))
+  ));
+  if (isPremiumMember) {
+    const isFreeAccess = entitlements.free_premium === true;
+    const memberPlanCode = entitlements.plan_code === 'trip' ? 'trip'
+      : entitlements.plan_code === 'family' ? 'family' : 'bundle';
+    const memberPlanName = planName(memberPlanCode);
+    const expiresAt = Number(entitlements.expires_at || 0);
+    const validityText = expiresAt
+      ? fmtDate(expiresAt, 'long')
+      : (isFreeAccess ? t('premium.memberNoExpiry') : t('premium.memberActive'));
+    openSheet({
+      title: t('premium.memberTopTitle'),
+      fullscreen: true,
+      className: 'premium-full-sheet premium-member-sheet',
+      render: () => `
+        <div class="sheet-head">
+          <div>
+            <p class="field-hint">${escapeHtml(t('premium.currentPlan', { plan: planLabel(entitlements) }))}</p>
+            <h2 class="sheet-title">${t('premium.memberTopTitle')}</h2>
+          </div>
+          <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+        </div>
+        <div class="sheet-body premium-sheet premium-member-body">
+          <section class="premium-member-hero">
+            <span class="premium-member-seal" aria-hidden="true">${icon('sparkles', 30)}</span>
+            <p class="premium-member-eyebrow">${icon('check', 14)} ${escapeHtml(isFreeAccess ? t('premium.memberFreeAccess') : t('premium.memberActive'))}</p>
+            <h1 class="premium-member-title">${escapeHtml(t('premium.memberCongrats'))}</h1>
+            <p class="premium-member-sub">${escapeHtml(t('premium.memberCongratsBody'))}</p>
+            <div class="premium-member-plan">
+              <span class="premium-member-plan-icon" aria-hidden="true">${icon(planIcon(memberPlanCode), 18)}</span>
+              <div>
+                <strong>${escapeHtml(memberPlanName)}</strong>
+                <span>${escapeHtml(t('premium.memberPlanActive'))}</span>
+              </div>
+              <span class="premium-member-active-badge">${escapeHtml(t('premium.memberBadge'))}</span>
+            </div>
+          </section>
+
+          <section class="premium-member-card">
+            <h2 class="premium-member-card-title">${escapeHtml(t('premium.memberIncluded'))}</h2>
+            <ul class="premium-member-features">
+              ${featureKeys('bundle').map((key, index) => `<li style="--feature-index:${index}">
+                <span class="premium-member-check" aria-hidden="true">${icon('check', 14)}</span>
+                <span>${escapeHtml(t(key, { members: localizeDigits(entitlements.max_family_members || 6) }))}</span>
+              </li>`).join('')}
+            </ul>
+          </section>
+
+          <section class="premium-member-meta">
+            <div>
+              <span>${escapeHtml(t('premium.memberStatusLabel'))}</span>
+              <strong>${escapeHtml(t('premium.memberBadge'))}</strong>
+            </div>
+            <div>
+              <span>${escapeHtml(t('premium.memberValidity'))}</span>
+              <strong>${escapeHtml(validityText)}</strong>
+            </div>
+          </section>
+          ${isFreeAccess ? `<p class="premium-member-note">${icon('info', 15)} ${escapeHtml(t('premium.memberFreeNote'))}</p>` : ''}
+
+          <div class="premium-member-actions">
+            <button class="btn primary block" type="button" data-member-go="/family">${icon('family', 18)} ${escapeHtml(t('premium.memberOpenFamily'))} ${icon('arrowRight', 16)}</button>
+            <button class="btn block" type="button" data-member-go="/trips">${icon('plane', 18)} ${escapeHtml(t('premium.memberOpenTrips'))} ${icon('arrowRight', 16)}</button>
+            <button class="btn ghost block" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
+          </div>
+        </div>`,
+      mount: (sheet, close) => {
+        sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+        sheet.querySelectorAll('[data-member-go]').forEach((button) => {
+          button.addEventListener('click', () => {
+            const target = button.dataset.memberGo || '/';
+            close();
+            navigate(target);
+          });
+        });
+      },
+    });
+    return;
+  }
 
   function instructionsHtml(months, method, row = plan) {
     const amount = fmtMoney(Number(row.price_minor) * months, { currency: planCurrency(row) });

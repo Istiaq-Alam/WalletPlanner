@@ -4,6 +4,11 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+const MethodChannel _notifyChannel = MethodChannel(
+  'dev.pages.walletplanner/notify',
+);
 
 /// Runs when a data message arrives while the app is in the background.
 /// The server sends a notification payload, so Android shows it in the tray.
@@ -22,6 +27,8 @@ class PushService {
   static bool _available = false;
   static String _permission = 'default';
 
+  static String get _platformName => Platform.isIOS ? 'ios' : 'android';
+
   static void Function(String token)? _onTokenRefresh;
   static void Function(String path)? _onNotificationTap;
   static void Function(String title, String body)? _onForeground;
@@ -36,7 +43,17 @@ class PushService {
     _onTokenRefresh = onTokenRefresh;
     _onNotificationTap = onNotificationTap;
     _onForeground = onForeground;
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+
+    _notifyChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onNotificationTap') {
+        final path = (call.arguments as String?) ?? '';
+        if (path.isNotEmpty) {
+          _onNotificationTap?.call(path.startsWith('/') ? path : '/analytics');
+        }
+      }
+      return null;
+    });
 
     try {
       await Firebase.initializeApp();
@@ -57,20 +74,43 @@ class PushService {
       final initialMessage = await messaging.getInitialMessage();
       if (initialMessage != null) _handleTap(initialMessage);
 
-      FirebaseMessaging.onMessage.listen((message) {
+      FirebaseMessaging.onMessage.listen((message) async {
         final notification = message.notification;
         if (notification == null) return;
         final title = notification.title ?? '';
         final body = notification.body ?? '';
         if (title.isNotEmpty || body.isNotEmpty) {
+          // FCM does not show a tray notification while the app is open.
+          // Show a real system notification here too.
+          await _showSystemNotification(
+            title,
+            body,
+            (message.data['url'] ?? '').toString(),
+          );
           _onForeground?.call(title, body);
         }
       });
     } catch (error) {
-      // No google-services.json yet, or the build is not configured for FCM.
+      // No Firebase config yet, or the build is not configured for FCM.
       // The web app still works; notifications stay off.
       _available = false;
       debugPrint('Push setup skipped: $error');
+    }
+  }
+
+  static Future<void> _showSystemNotification(
+    String title,
+    String body,
+    String url,
+  ) async {
+    try {
+      await _notifyChannel.invokeMethod('show', <String, dynamic>{
+        'title': title,
+        'body': body,
+        'url': url,
+      });
+    } catch (error) {
+      debugPrint('System notification failed: $error');
     }
   }
 
@@ -105,7 +145,7 @@ class PushService {
     if (!_available || _messaging == null) {
       return <String, dynamic>{
         'supported': false,
-        'platform': 'android',
+        'platform': _platformName,
         'permission': 'default',
         'token': '',
       };
@@ -122,7 +162,7 @@ class PushService {
     final token = await _readToken();
     return <String, dynamic>{
       'supported': true,
-      'platform': 'android',
+      'platform': _platformName,
       'permission': permission,
       'token': token,
     };
@@ -132,7 +172,7 @@ class PushService {
     if (!_available || _messaging == null) {
       return <String, dynamic>{
         'supported': false,
-        'platform': 'android',
+        'platform': _platformName,
         'permission': 'denied',
         'token': '',
         'error': 'unsupported',
@@ -149,14 +189,14 @@ class PushService {
       final token = await _readToken();
       return <String, dynamic>{
         'supported': true,
-        'platform': 'android',
+        'platform': _platformName,
         'permission': _permission,
         'token': token,
       };
     } catch (error) {
       return <String, dynamic>{
         'supported': true,
-        'platform': 'android',
+        'platform': _platformName,
         'permission': _permission,
         'token': await _readToken(),
         'error': error.toString(),
@@ -168,7 +208,7 @@ class PushService {
     final token = await _readToken();
     return <String, dynamic>{
       'supported': _available,
-      'platform': 'android',
+      'platform': _platformName,
       'token': token,
     };
   }
