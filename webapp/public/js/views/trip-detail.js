@@ -305,9 +305,21 @@ export async function render(root) {
   };
   window.__wpTripOpenChat = () => {
     if (!ctx?.trip) return false;
+    if (!history.state?.wpTripChat) {
+      try { history.pushState({ ...(history.state || {}), wpTripChat: tripId }, '', window.location.pathname); } catch { /* ignore */ }
+    }
     activeTab = 'chat';
     paintView(root, ctx);
     hydratePhotos(root);
+    return true;
+  };
+  window.__wpTripBackHandler = () => {
+    if (activeTab !== 'chat') return false;
+    activeTab = 'ledger';
+    lastTripTab = 'ledger';
+    paintView(root, ctx);
+    hydratePhotos(root);
+    window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId } }));
     return true;
   };
   if (window.__wpOpenChatTripId === tripId) {
@@ -528,6 +540,7 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
       if (repaintTimer) { clearTimeout(repaintTimer); repaintTimer = null; }
       window.__wpTripOpenEntry = null;
       window.__wpTripOpenChat = null;
+      window.__wpTripBackHandler = null;
       document.body.classList.remove('is-trip-detail');
       document.body.classList.remove('is-chat-open');
       if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
@@ -563,7 +576,12 @@ function paintView(root, ctx) {
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
     root.querySelectorAll('[data-chat-back]').forEach((button) => {
       button.addEventListener('click', () => {
-        activeTab = lastTripTab || 'ledger';
+        if (history.state?.wpTripChat) {
+          history.back();
+          return;
+        }
+        activeTab = 'ledger';
+        lastTripTab = 'ledger';
         paintView(root, ctx);
         hydratePhotos(root);
         window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
@@ -596,6 +614,7 @@ function paintView(root, ctx) {
 
     ${expired ? `<div class="card trip-expired-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.chatExpiredBanner'))}</span></div>` : ''}
 
+    ${(activeTab === 'ledger' || activeTab === 'insights') ? `
     <section class="hero hero-compact trip-hero" aria-labelledby="trip-balance-label">
       <div class="hero-top">
         <p class="hero-label" id="trip-balance-label">${escapeHtml(t('trip.balanceLabel'))}</p>
@@ -622,7 +641,7 @@ function paintView(root, ctx) {
           </div>
         </div>
       </div>
-    </section>
+    </section>` : ''}
 
     <div class="trip-tab-body">
       ${activeTab === 'ledger' ? ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) : ''}
@@ -678,8 +697,9 @@ function budgetHtml({ summary, currency }) {
     <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="trip-ring-gradient" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="var(--accent-bright)" />
-          <stop offset="100%" stop-color="var(--accent-primary)" />
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="55%" stop-color="#0f9d8f" />
+          <stop offset="100%" stop-color="#2563eb" />
         </linearGradient>
       </defs>
     </svg>
@@ -702,7 +722,7 @@ function budgetHtml({ summary, currency }) {
           <p class="ring-foot-value text-expense tnum">${escapeHtml(money(spent, currency))}</p>
         </div>
         <div class="ring-foot-right">
-          <p class="ring-foot-label">${escapeHtml(t('dashboard.monthlyBudget'))}</p>
+          <p class="ring-foot-label">${escapeHtml(t('trip.tripBudgetLabel'))}</p>
           <p class="ring-foot-value tnum">${escapeHtml(money(budget, currency))}</p>
         </div>
       </div>

@@ -116,6 +116,9 @@ export function startRouter() {
   });
 
   window.addEventListener('popstate', () => {
+    // An open trip chat owns one history entry: back returns to the trip home
+    // screen instead of leaving the trip.
+    if (typeof window.__wpTripBackHandler === 'function' && window.__wpTripBackHandler()) return;
     current = window.location.pathname.replace(/\/+$/, '') || '/';
     renderRoute(current);
   });
