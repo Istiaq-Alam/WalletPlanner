@@ -2,7 +2,8 @@
  * /info — landing and install page.
  *
  * Vanilla ES module, no build step and no framework. Three parts:
- *   1. the 3D stage (CSS 3D rig, pointer tilt, touch orbit, Canvas grid)
+ *   1. the 3D stage (Three.js phone, scroll-driven screen swipe, drag orbit,
+ *      CSS fallback rig when WebGL is unavailable)
  *   2. the phone and gallery previews (the same markup, two sizes)
  *   3. the install engine (beforeinstallprompt, iOS walkthrough, QR fallback)
  *
@@ -141,166 +142,690 @@ function placeholder(body, number, label) {
 
 /* ------------------------------ 3D stage --------------------------------- */
 
-const rig = $('#stage-rig');
+// Five real app screens, linked to the page scroll: as the page scrolls the
+// phone turns and the next screen swipes up. Three.js and the WebGL renderer
+// are loaded on demand, so the rest of the page still works if 3D cannot start.
+const SCREEN_KEYS = ['home', 'metro', 'budgets', 'insights', 'goals'];
 const stage = $('#stage');
-let ry = -14;
-let rx = 0;
+const heroScroll = $('#hero-scroll');
+const stageCenter = $('#stage-center');
+const stageCanvas = $('#stage-canvas');
+const fallbackRig = $('#stage-rig');
+
+let activeScreen = 'home';
 let autoOrbit = false;
-let dragging = false;
-let pointer = { x: 0, y: 0 };
-let velocity = { x: 0, y: 0 };
+let stage3d = null;
+let fallbackControls = false;
+let fallbackOrbitRaf = 0;
+let fbRy = -14;
+let fbRx = 0;
+let fbDrag = null;
 
-function paintRig() {
-  if (!rig) return;
-  const safeRy = Math.max(-34, Math.min(34, ry));
-  const safeRx = Math.max(-18, Math.min(18, rx));
-  rig.style.setProperty('--ry', `${safeRy.toFixed(2)}deg`);
-  rig.style.setProperty('--rx', `${safeRx.toFixed(2)}deg`);
-  // Floating layers separate a little more as the rig turns away from centre.
-  for (const card of $$('.float-card', rig)) {
-    const depth = Number(card.dataset.depth || 0);
-    const extra = Math.abs(safeRy) / 34 * 10;
-    card.style.transform = `translate3d(${safeRy * 0.22}px, ${-safeRx * 0.22}px, ${(depth + extra).toFixed(1)}px)`;
+const clampValue = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function absTop(el) {
+  let y = 0;
+  let node = el;
+  while (node) {
+    y += node.offsetTop || 0;
+    node = node.offsetParent;
+  }
+  return y;
+}
+
+function fallbackScrollRange() {
+  if (!heroScroll || !stage) return { start: 0, end: 1 };
+  const stickyTop = parseFloat(getComputedStyle(stage).top) || 0;
+  const start = absTop(stage) - stickyTop;
+  const end = absTop(heroScroll) + heroScroll.offsetHeight - stickyTop - stage.offsetHeight;
+  return { start, end: Math.max(start + 1, end) };
+}
+
+function setPressedTab(key) {
+  if (activeScreen === key) return;
+  activeScreen = key;
+  phoneTab = key;
+  for (const tab of $$('[data-phone-tab]')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.phoneTab === key));
+  }
+  if (stage) stage.dataset.screen = key;
+  if (!stage3d) paintPhone();
+}
+
+function paintFallbackRig() {
+  if (!fallbackRig) return;
+  const ry = clampValue(fbRy, -34, 34);
+  const rx = clampValue(fbRx, -18, 18);
+  fallbackRig.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+  fallbackRig.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+  for (const card of $$('.float-card')) {
+    card.style.transform = `translate3d(${(ry * 0.14).toFixed(1)}px, ${(-rx * 0.16).toFixed(1)}px, 0)`;
   }
 }
 
-function stagePointerMove(event) {
-  if (reduced.matches) return;
-  const rect = stage.getBoundingClientRect();
-  const dx = (event.clientX - rect.left) / rect.width - 0.5;
-  const dy = (event.clientY - rect.top) / rect.height - 0.5;
-  velocity.x = (event.clientX - pointer.x) * 0.5;
-  velocity.y = (event.clientY - pointer.y) * 0.5;
-  pointer = { x: event.clientX, y: event.clientY };
-  if (!dragging) {
-    ry = -14 + dx * 30;
-    rx = -dy * 18;
-  }
-  paintRig();
-  canvasPoke(dx, dy);
-}
-
-function stageDown(event) {
-  if (reduced.matches) return;
-  // Buttons and cards inside the stage stay clickable: only the empty stage
-  // starts a drag. No pointer capture, so a click still reaches its target.
-  if (event.target.closest('button, a, .float-card, .phone-tabs')) return;
-  dragging = true;
-  rig?.classList.add('dragging');
-}
-
-function stageDrag(event) {
-  if (!dragging) return;
-  ry += event.movementX * 0.4;
-  rx -= event.movementY * 0.3;
-  paintRig();
-}
-
-function stageUp() {
-  dragging = false;
-  rig?.classList.remove('dragging');
-  if (!autoOrbit) {
-    // Ease back to a readable angle, the same way the app settles.
-    ry = ry > 0 ? 8 : -14;
-    rx = 0;
-    paintRig();
-  }
+function fallbackOrbitLoop(now) {
+  if (!autoOrbit || reduced.matches || stage3d) return;
+  fbRy = -14 + Math.sin(now / 2600) * 16;
+  fbRx = Math.sin(now / 4200) * 5;
+  paintFallbackRig();
+  fallbackOrbitRaf = requestAnimationFrame(fallbackOrbitLoop);
 }
 
 function resetView() {
-  ry = -14;
-  rx = 0;
   autoOrbit = false;
   $('#auto-orbit')?.setAttribute('aria-pressed', 'false');
-  paintRig();
+  if (stage3d) stage3d.resetOrbit();
+  fbRy = -14;
+  fbRx = 0;
+  paintFallbackRig();
 }
 
-/* ------------------------------ canvas ----------------------------------- */
+function goToScreen(key) {
+  if (!SCREEN_KEYS.includes(key)) return;
+  const index = SCREEN_KEYS.indexOf(key);
+  const range = stage3d
+    ? { start: stage3d.scrollStart, end: stage3d.scrollEnd }
+    : fallbackScrollRange();
+  const top = range.start + (index / (SCREEN_KEYS.length - 1)) * (range.end - range.start);
+  if (stage3d) stage3d.setTarget(index);
+  else setPressedTab(key);
+  window.scrollTo({
+    top: Math.max(0, Math.round(top)),
+    behavior: reduced.matches ? 'auto' : 'smooth',
+  });
+}
 
-const canvas = $('#stage-canvas');
-let ctx = null;
-let dots = [];
-let pointerInfluence = { x: 0, y: 0 };
-let scrollDepth = 0;
-let rafId = 0;
+// Keep the fallback CSS rig usable when WebGL or the Three.js module fails.
+function enableFallbackStage(reason) {
+  if (stage3d) return;
+  console.warn('2D fallback stage:', reason);
+  stage?.classList.add('no-webgl');
+  if (fallbackRig) fallbackRig.hidden = false;
+  paintPhone();
+  paintFallbackRig();
+  if (fallbackControls || !stage) return;
+  fallbackControls = true;
+  const syncFromScroll = () => {
+    const { start, end } = fallbackScrollRange();
+    const frac = clampValue((window.scrollY - start) / (end - start), 0, 1);
+    setPressedTab(SCREEN_KEYS[Math.round(frac * (SCREEN_KEYS.length - 1))]);
+    paintFallbackRig();
+  };
+  window.addEventListener('scroll', syncFromScroll, { passive: true });
+  window.addEventListener('resize', syncFromScroll);
+  syncFromScroll();
+  stage.addEventListener('pointerdown', (event) => {
+    if (reduced.matches) return;
+    if (event.target.closest('button, a, .float-card, .phone-tabs')) return;
+    fbDrag = { x: event.clientX, y: event.clientY };
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (reduced.matches) return;
+    if (fbDrag) {
+      fbRy += (event.clientX - fbDrag.x) * 0.4;
+      fbRx -= (event.clientY - fbDrag.y) * 0.3;
+      fbDrag.x = event.clientX;
+      fbDrag.y = event.clientY;
+    } else if (event.pointerType !== 'touch') {
+      const rect = stage.getBoundingClientRect();
+      const dx = (event.clientX - rect.left) / rect.width - 0.5;
+      const dy = (event.clientY - rect.top) / rect.height - 0.5;
+      fbRy = -14 + dx * 30;
+      fbRx = -dy * 18;
+    }
+    paintFallbackRig();
+  });
+  const endDrag = () => { fbDrag = null; };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  stage.addEventListener('pointerleave', endDrag);
+}
 
-function sizeCanvas() {
-  if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = Math.max(1, Math.round(rect.width * dpr));
-  canvas.height = Math.max(1, Math.round(rect.height * dpr));
-  ctx = canvas.getContext('2d');
-  ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (!dots.length) {
-    dots = Array.from({ length: 34 }, () => ({
-      x: Math.random(), y: Math.random(),
-      z: 0.3 + Math.random() * 0.7,
-      v: 0.0002 + Math.random() * 0.0005,
-    }));
+function syncStageTheme() {
+  if (stage3d) stage3d.applyTheme();
+  paintFallbackRig();
+}
+
+function roundedShape(THREE, width, height, radius) {
+  const shape = new THREE.Shape();
+  const x = -width / 2;
+  const y = -height / 2;
+  const r = radius;
+  shape.moveTo(x + r, y);
+  shape.lineTo(x + width - r, y);
+  shape.quadraticCurveTo(x + width, y, x + width, y + r);
+  shape.lineTo(x + width, y + height - r);
+  shape.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  shape.lineTo(x + r, y + height);
+  shape.quadraticCurveTo(x, y + height, x, y + height - r);
+  shape.lineTo(x, y + r);
+  shape.quadraticCurveTo(x, y, x + r, y);
+  return shape;
+}
+
+async function initStage3d() {
+  if (!stage || !stageCanvas || !stageCenter) {
+    enableFallbackStage('stage markup missing');
+    return;
   }
-}
+  let THREE;
+  try {
+    THREE = await import('/vendor/three.module.js');
+  } catch (error) {
+    enableFallbackStage(error);
+    return;
+  }
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas: stageCanvas,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+  } catch (error) {
+    enableFallbackStage(error);
+    return;
+  }
 
-function canvasPoke(dx, dy) {
-  pointerInfluence = { x: dx, y: dy };
-}
+  const SHOT_W = 780;
+  const SHOT_H = 1688;
+  const PHONE_W = 2.52;
+  const PHONE_H = 5.24;
+  const LAST_INDEX = SCREEN_KEYS.length - 1;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedMotion = reduced.matches;
 
-function drawCanvas() {
-  rafId = 0;
-  if (!ctx || !canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  const w = rect.width;
-  const h = rect.height;
-  ctx.clearRect(0, 0, w, h);
-  if (reduced.matches) return;
+  const readColors = () => {
+    const styles = getComputedStyle(document.documentElement);
+    return {
+      accent: styles.getPropertyValue('--accent-bright').trim() || '#00C698',
+      accentPrimary: styles.getPropertyValue('--accent-primary').trim() || '#078A6E',
+      dark: document.documentElement.dataset.theme === 'dark',
+    };
+  };
+  const colors = readColors();
 
-  const styles = getComputedStyle(document.documentElement);
-  const line = styles.getPropertyValue('--border-subtle').trim() || '#E8ECEA';
-  const accent = styles.getPropertyValue('--accent-bright').trim() || '#00C698';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  // Isometric mint grid, tipped to sit under the phone.
-  const step = Math.max(34, w / 12);
-  ctx.save();
-  ctx.translate(w / 2, h * 0.5);
-  ctx.rotate(-0.32);
-  ctx.scale(1, 0.52);
-  ctx.strokeStyle = line;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 1;
-  const skew = pointerInfluence.x * 26;
-  for (let x = -w; x <= w; x += step) {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 80);
+  camera.position.set(0, 0, 13);
+  const root = new THREE.Group();
+  scene.add(root);
+
+  // Lights: soft studio key, mint rim and a low emerald glow.
+  scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 3.2);
+  keyLight.position.set(3.4, 5.4, 7.5);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.radius = 6;
+  keyLight.shadow.camera.left = -4;
+  keyLight.shadow.camera.right = 4;
+  keyLight.shadow.camera.top = 4;
+  keyLight.shadow.camera.bottom = -4;
+  keyLight.shadow.camera.near = 1;
+  keyLight.shadow.camera.far = 24;
+  keyLight.shadow.bias = -0.0005;
+  scene.add(keyLight);
+  const rimLight = new THREE.DirectionalLight(0xbff5e8, 1.6);
+  rimLight.position.set(-5, 2.5, 3);
+  scene.add(rimLight);
+  const accentLight = new THREE.PointLight(colors.accent, 12, 18, 2);
+  accentLight.position.set(-3.4, -1.6, 3.2);
+  scene.add(accentLight);
+
+  // Phone materials.
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: colors.dark ? '#22322c' : '#1c2a25',
+    metalness: 0.55,
+    roughness: 0.3,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.3,
+  });
+  const buttonMat = new THREE.MeshStandardMaterial({
+    color: '#3a4b44', metalness: 0.7, roughness: 0.28,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#070c0a', metalness: 0.3, roughness: 0.14,
+  });
+
+  // Screen texture on a 2D canvas so two captures can slide during a swipe.
+  const texCanvas = document.createElement('canvas');
+  texCanvas.width = SHOT_W;
+  texCanvas.height = SHOT_H;
+  const texCtx = texCanvas.getContext('2d');
+  const screenTexture = new THREE.CanvasTexture(texCanvas);
+  screenTexture.colorSpace = THREE.SRGBColorSpace;
+  screenTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+  const phone = new THREE.Group();
+  root.add(phone);
+
+  const bodyGeo = new THREE.ExtrudeGeometry(roundedShape(THREE, PHONE_W, PHONE_H, 0.46), {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.06,
+    bevelSegments: 4,
+    curveSegments: 20,
+  });
+  bodyGeo.center();
+  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+  bodyMesh.castShadow = true;
+  phone.add(bodyMesh);
+
+  const glassMesh = new THREE.Mesh(
+    new THREE.ShapeGeometry(roundedShape(THREE, 2.4, 5.08, 0.39), 20),
+    glassMat,
+  );
+  glassMesh.position.z = 0.186;
+  phone.add(glassMesh);
+
+  const screenMat = new THREE.MeshBasicMaterial({
+    map: screenTexture,
+    transparent: true,
+    toneMapped: false,
+  });
+  const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.28, 4.94), screenMat);
+  screenMesh.position.z = 0.192;
+  phone.add(screenMesh);
+
+  // Side buttons give the frame a real edge when it turns.
+  const edgeX = PHONE_W / 2 + 0.06;
+  const power = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.15), buttonMat);
+  power.position.set(edgeX, 0.45, 0);
+  phone.add(power);
+  const volume = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.46, 0.15), buttonMat);
+  volume.position.set(-edgeX, 0.56, 0);
+  phone.add(volume);
+  const volume2 = volume.clone();
+  volume2.position.y = -0.02;
+  phone.add(volume2);
+
+  // Soft contact shadow under the phone.
+  const floorMat = new THREE.ShadowMaterial({ opacity: colors.dark ? 0.36 : 0.16 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -3.32, -0.4);
+  floor.receiveShadow = true;
+  root.add(floor);
+
+  // Orbit rings, depth particles and two floating coins behind the phone.
+  const decor = new THREE.Group();
+  root.add(decor);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: colors.accent, transparent: true, opacity: 0.5, toneMapped: false,
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.028, 20, 160), ringMat);
+  ring.position.set(0, 0, -0.9);
+  ring.rotation.set(0.3, -0.18, 0.15);
+  decor.add(ring);
+  const ringMat2 = new THREE.MeshBasicMaterial({
+    color: colors.accentPrimary, transparent: true, opacity: 0.22, toneMapped: false,
+  });
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.014, 12, 160), ringMat2);
+  ring2.position.set(0, 0, -1.35);
+  ring2.rotation.set(-0.25, 0.22, 0);
+  decor.add(ring2);
+
+  const dotPositions = new Float32Array(70 * 3);
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 70; i += 1) {
+    dotPositions[i * 3] = (rand() - 0.5) * 7.2;
+    dotPositions[i * 3 + 1] = (rand() - 0.5) * 6.4;
+    dotPositions[i * 3 + 2] = -2.5 + rand() * 1.9;
+  }
+  const dotGeo = new THREE.BufferGeometry();
+  dotGeo.setAttribute('position', new THREE.BufferAttribute(dotPositions, 3));
+  const dotMat = new THREE.PointsMaterial({
+    color: colors.accent, size: 0.05, transparent: true, opacity: 0.6,
+    depthWrite: false, toneMapped: false,
+  });
+  const dots = new THREE.Points(dotGeo, dotMat);
+  decor.add(dots);
+
+  const coinMat = new THREE.MeshStandardMaterial({
+    color: colors.accent, metalness: 0.65, roughness: 0.25,
+    emissive: colors.accentPrimary, emissiveIntensity: 0.3,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: '#f2b84b', metalness: 0.7, roughness: 0.3,
+    emissive: '#6b4200', emissiveIntensity: 0.25,
+  });
+  const coinGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.04, 36);
+  const coinA = new THREE.Mesh(coinGeo, coinMat);
+  coinA.rotation.x = Math.PI / 2 - 0.25;
+  coinA.position.set(-1.72, 1.25, 0.45);
+  coinA.castShadow = true;
+  decor.add(coinA);
+  const coinB = new THREE.Mesh(coinGeo, goldMat);
+  coinB.rotation.x = Math.PI / 2 + 0.2;
+  coinB.position.set(1.78, -1.1, 0.32);
+  coinB.castShadow = true;
+  decor.add(coinB);
+  const coinC = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 28), goldMat);
+  coinC.rotation.x = Math.PI / 2;
+  coinC.position.set(1.55, 1.6, 0.1);
+  decor.add(coinC);
+
+  // Screenshot textures and the swipe painter.
+  const shots = {};
+  let shotsLoaded = 0;
+  const shotsReady = Object.keys(PHONE_SHOTS).map((key) => new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      shots[key] = img;
+      shotsLoaded += 1;
+      lastScreenKey = '';
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = PHONE_SHOTS[key];
+  }));
+
+  function roundRectPath(ctx, x, y, w, h, r) {
     ctx.beginPath();
-    ctx.moveTo(x + skew, -h);
-    ctx.lineTo(x - skew, h);
-    ctx.stroke();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
   }
-  for (let y = -h; y <= h; y += step) {
-    ctx.beginPath();
-    ctx.moveTo(-w, y + scrollDepth * 40);
-    ctx.lineTo(w, y - scrollDepth * 40);
-    ctx.stroke();
-  }
-  ctx.restore();
 
-  // Depth particles drift up and lean with the cursor.
-  for (const dot of dots) {
-    if (!dragging) dot.y -= dot.v * (1 + Math.abs(pointerInfluence.x) * 2);
-    if (dot.y < -0.05) dot.y = 1.05;
-    const x = dot.x * w + pointerInfluence.x * 30 * dot.z;
-    const y = dot.y * h - scrollDepth * 24;
-    ctx.beginPath();
-    ctx.globalAlpha = 0.14 + dot.z * 0.3;
-    ctx.fillStyle = dot.z > 0.7 ? accent : line;
-    ctx.arc(x, y, dot.z * 1.9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  rafId = requestAnimationFrame(drawCanvas);
-}
+  let lastScreenKey = '';
+  let currentProgress = 0;
+  let targetProgress = 0;
 
-function startCanvas() {
-  sizeCanvas();
-  if (!rafId && !reduced.matches) rafId = requestAnimationFrame(drawCanvas);
+  function drawShot(img, y) {
+    if (img && img.complete && img.naturalWidth) {
+      texCtx.drawImage(img, 0, y, SHOT_W, SHOT_H);
+    } else {
+      texCtx.fillStyle = '#0f1412';
+      texCtx.fillRect(0, y, SHOT_W, SHOT_H);
+    }
+  }
+
+  function paintScreen(progress, force = false) {
+    const clamped = clampValue(progress, 0, LAST_INDEX);
+    const idx = Math.min(LAST_INDEX - 1, Math.floor(clamped));
+    const raw = clamped - idx;
+    const frac = raw <= 0 || raw >= 1 ? raw : raw * raw * (3 - 2 * raw);
+    const key = `${idx}:${Math.round(frac * 500)}:${shotsLoaded}`;
+    if (!force && key === lastScreenKey) return false;
+    lastScreenKey = key;
+
+    texCtx.clearRect(0, 0, SHOT_W, SHOT_H);
+    texCtx.save();
+    roundRectPath(texCtx, 0, 0, SHOT_W, SHOT_H, 92);
+    texCtx.clip();
+    texCtx.fillStyle = '#0f1412';
+    texCtx.fillRect(0, 0, SHOT_W, SHOT_H);
+    const cur = shots[SCREEN_KEYS[idx]];
+    const next = shots[SCREEN_KEYS[Math.min(LAST_INDEX, idx + 1)]];
+    drawShot(cur, -frac * SHOT_H);
+    if (frac > 0) drawShot(next, (1 - frac) * SHOT_H);
+    texCtx.restore();
+    screenTexture.needsUpdate = true;
+    return true;
+  }
+
+  // Scroll journey range: from when the stage pins to when it releases.
+  let scrollStart = 0;
+  let scrollEnd = 1;
+  function docTop(el) {
+    let y = 0;
+    let node = el;
+    while (node) {
+      y += node.offsetTop || 0;
+      node = node.offsetParent;
+    }
+    return y;
+  }
+  function readProgress() {
+    const t = (window.scrollY - scrollStart) / Math.max(1, scrollEnd - scrollStart);
+    return clampValue(t, 0, 1) * LAST_INDEX;
+  }
+  function measureScroll() {
+    if (!heroScroll) {
+      scrollStart = 0;
+      scrollEnd = 1;
+      return;
+    }
+    const stickyTop = parseFloat(getComputedStyle(stage).top) || 0;
+    scrollStart = docTop(stage) - stickyTop;
+    scrollEnd = docTop(heroScroll) + heroScroll.offsetHeight - stickyTop - stage.offsetHeight;
+    if (!Number.isFinite(scrollEnd) || scrollEnd <= scrollStart + 20) {
+      scrollEnd = scrollStart + Math.max(240, heroScroll.offsetHeight - stage.offsetHeight);
+    }
+  }
+
+  // Pointer / drag orbit state.
+  let orbitY = 0;
+  let orbitX = 0;
+  let hoverY = 0;
+  let hoverX = 0;
+  let dragging = false;
+  let dragState = null;
+  let inView = true;
+  let needsRender = true;
+  let lastFrame = performance.now();
+  const markDirty = () => { needsRender = true; };
+
+  function resize() {
+    const rect = stage.getBoundingClientRect();
+    const cRect = stageCenter.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    // 6% margin so the rendered phone (which leans toward the camera) never
+    // touches the tab bar below its layout box.
+    const visibleHeight = PHONE_H * 1.06 * (h / Math.max(1, cRect.height));
+    const dist = visibleHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    camera.position.set(0, 0, dist);
+    camera.lookAt(0, 0, 0);
+    // Line the rendered phone up with the HTML card overlay (.stage-center).
+    const deltaPx = (rect.top + rect.height / 2) - (cRect.top + cRect.height / 2);
+    root.position.y = (deltaPx / h) * visibleHeight;
+    const visibleWidth = visibleHeight * camera.aspect;
+    decor.scale.setScalar(clampValue(visibleWidth / 4.8, 0.62, 1));
+  }
+
+  function updateFloaters(now, motion) {
+    const ry = phone.rotation.y;
+    const rx = phone.rotation.x;
+    for (const card of $$('.float-card')) {
+      const depth = Number(card.dataset.depth || 0);
+      const bob = motion ? Math.sin(now / 1700 + depth) * 0.2 : 0;
+      const dx = (ry + 0.18) * 80 + bob * 3;
+      const dy = rx * -70 + bob * 4;
+      card.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    }
+  }
+
+  function applyTheme() {
+    const c = readColors();
+    ringMat.color.set(c.accent);
+    ringMat2.color.set(c.accentPrimary);
+    dotMat.color.set(c.accent);
+    coinMat.color.set(c.accent);
+    coinMat.emissive.set(c.accentPrimary);
+    accentLight.color.set(c.accent);
+    floorMat.opacity = c.dark ? 0.36 : 0.16;
+    bodyMat.color.set(c.dark ? '#22322c' : '#1c2a25');
+    markDirty();
+  }
+
+  function resetOrbit() {
+    orbitY = 0;
+    orbitX = 0;
+    hoverY = 0;
+    hoverX = 0;
+    markDirty();
+  }
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!inView) return;
+    if (reduced.matches !== reducedMotion) {
+      reducedMotion = reduced.matches;
+      markDirty();
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+    lastFrame = now;
+    const motion = !reducedMotion;
+    const goal = motion ? targetProgress : Math.round(targetProgress);
+    if (!motion) {
+      currentProgress = goal;
+    } else {
+      currentProgress += (goal - currentProgress) * (1 - Math.exp(-dt * 12));
+      if (Math.abs(goal - currentProgress) < 0.0008) currentProgress = goal;
+    }
+    const screenChanged = paintScreen(currentProgress);
+    const activeIndex = Math.round(clampValue(currentProgress, 0, LAST_INDEX));
+    setPressedTab(SCREEN_KEYS[activeIndex]);
+    if (!motion && !needsRender && !screenChanged) return;
+    needsRender = false;
+
+    const time = now / 1000;
+    const baseY = -0.18;
+    const scrollTurn = (currentProgress / LAST_INDEX - 0.5) * 0.26;
+    const autoY = motion && autoOrbit ? Math.sin(time * 0.55) * 0.42 : 0;
+    const targetY = baseY + scrollTurn + orbitY + hoverY + autoY;
+    const targetX = orbitX + hoverX + (motion ? Math.sin(time * 0.7) * 0.012 : 0);
+    const ease = motion ? 1 - Math.exp(-dt * 8) : 1;
+    phone.rotation.y += (targetY - phone.rotation.y) * ease;
+    phone.rotation.x += (targetX - phone.rotation.x) * ease;
+    phone.position.y = motion ? Math.sin(time * 0.9) * 0.035 : 0;
+
+    if (motion) {
+      ring.rotation.z = 0.15 + Math.sin(time * 0.25) * 0.08;
+      ring2.rotation.z = -0.1 - time * 0.04;
+      dots.rotation.z = Math.sin(time * 0.12) * 0.05;
+      coinA.position.y = 1.25 + Math.sin(time * 1.1) * 0.08;
+      coinA.rotation.y = time * 0.6;
+      coinB.position.y = -1.1 + Math.cos(time * 0.9) * 0.08;
+      coinB.rotation.y = -time * 0.5;
+      coinC.position.y = 1.6 + Math.sin(time * 0.8 + 1) * 0.06;
+    }
+    updateFloaters(now, motion);
+    renderer.render(scene, camera);
+  }
+
+  // Events.
+  stage.classList.add('has-3d');
+  if (fallbackRig) fallbackRig.hidden = true;
+  stage.dataset.screen = SCREEN_KEYS[0];
+
+  const onScroll = () => {
+    targetProgress = readProgress();
+    markDirty();
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  stage.addEventListener('pointerdown', (event) => {
+    if (reduced.matches) return;
+    if (event.target.closest('button, a, .float-card')) return;
+    dragging = true;
+    dragState = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    stage.classList.add('dragging');
+    try { stage.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (reduced.matches) return;
+    if (dragging && dragState && event.pointerId === dragState.id) {
+      orbitY = clampValue(orbitY + (event.clientX - dragState.x) * 0.006, -0.85, 0.85);
+      orbitX = clampValue(orbitX + (event.clientY - dragState.y) * 0.004, -0.4, 0.4);
+      dragState.x = event.clientX;
+      dragState.y = event.clientY;
+    } else if (event.pointerType !== 'touch') {
+      const rect = stage.getBoundingClientRect();
+      hoverY = ((event.clientX - rect.left) / rect.width - 0.5) * 0.24;
+      hoverX = ((event.clientY - rect.top) / rect.height - 0.5) * 0.18;
+    }
+    markDirty();
+  });
+  const endDrag = (event) => {
+    if (!dragging) return;
+    dragging = false;
+    dragState = null;
+    stage.classList.remove('dragging');
+    if (event?.pointerId != null) {
+      try { stage.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+    }
+    markDirty();
+  };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  stage.addEventListener('pointerleave', () => {
+    hoverY = 0;
+    hoverX = 0;
+    if (!reduced.matches) markDirty();
+  });
+
+  const observer = new IntersectionObserver((entries) => {
+    inView = entries.some((entry) => entry.isIntersecting);
+    if (inView) {
+      lastFrame = performance.now();
+      markDirty();
+    }
+  }, { rootMargin: '80px' });
+  observer.observe(stage);
+
+  const remeasure = () => {
+    resize();
+    measureScroll();
+    targetProgress = readProgress();
+    markDirty();
+  };
+  const resizeObserver = new ResizeObserver(remeasure);
+  resizeObserver.observe(stage);
+  resizeObserver.observe(stageCenter);
+  resizeObserver.observe(heroScroll);
+  const copy = $('.hero-copy');
+  if (copy) resizeObserver.observe(copy);
+  window.addEventListener('resize', remeasure);
+  document.fonts?.ready.then(remeasure).catch(() => {});
+  reduced.addEventListener?.('change', () => { reducedMotion = reduced.matches; markDirty(); });
+  Promise.all(shotsReady).then(() => { lastScreenKey = ''; markDirty(); });
+
+  stage3d = {
+    get scrollStart() { return scrollStart; },
+    get scrollEnd() { return scrollEnd; },
+    setTarget(value) { targetProgress = value; markDirty(); },
+    resetOrbit,
+    applyTheme,
+    measure: remeasure,
+    markDirty,
+  };
+
+  resize();
+  measureScroll();
+  targetProgress = readProgress();
+  currentProgress = reduced.matches ? Math.round(targetProgress) : targetProgress;
+  phone.rotation.y = -0.18;
+  paintScreen(currentProgress, true);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
 }
 
 /* ---------------------------- install engine ----------------------------- */
@@ -588,19 +1113,15 @@ function wire() {
     theme = theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('wp_info_theme', theme);
     applyTheme();
-    paintRig();
-    if (!reduced.matches) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-      startCanvas();
-    }
+    syncStageTheme();
   });
 
   $('#lang-toggle')?.addEventListener('click', () => {
     lang = lang === 'bn' ? 'en' : 'bn';
     localStorage.setItem('wp_info_lang', lang);
     applyLanguage();
-    paintRig();
+    syncStageTheme();
+    stage3d?.measure?.();
   });
 
   for (const button of $$('[data-install]')) {
@@ -615,13 +1136,7 @@ function wire() {
   });
 
   for (const tab of $$('[data-phone-tab]')) {
-    tab.addEventListener('click', () => {
-      phoneTab = tab.dataset.phoneTab;
-      for (const other of $$('[data-phone-tab]')) {
-        other.setAttribute('aria-pressed', String(other === tab));
-      }
-      paintPhone();
-    });
+    tab.addEventListener('click', () => goToScreen(tab.dataset.phoneTab));
   }
 
   const eye = $('#eye-toggle');
@@ -637,16 +1152,11 @@ function wire() {
   $('#auto-orbit')?.addEventListener('click', (event) => {
     autoOrbit = !autoOrbit;
     event.currentTarget.setAttribute('aria-pressed', String(autoOrbit));
+    cancelAnimationFrame(fallbackOrbitRaf);
+    if (autoOrbit && !stage3d && !reduced.matches) {
+      fallbackOrbitRaf = requestAnimationFrame(fallbackOrbitLoop);
+    }
   });
-
-  stage?.addEventListener('pointermove', (event) => {
-    stagePointerMove(event);
-    stageDrag(event);
-  });
-  stage?.addEventListener('pointerdown', stageDown);
-  stage?.addEventListener('pointerup', stageUp);
-  stage?.addEventListener('pointercancel', stageUp);
-  stage?.addEventListener('pointerleave', stageUp);
 
   // A mouse wheel over any screenshot rail moves it sideways with an eased
   // glide, the way a trackpad does. The page only takes the wheel once the row
@@ -803,7 +1313,6 @@ function wire() {
   const top = $('#site-top');
   const onScroll = () => {
     top?.classList.toggle('scrolled', window.scrollY > 8);
-    scrollDepth = Math.min(1, window.scrollY / 900);
     if (dock && card) {
       // The bar follows the reader on every size once the store card is gone.
       dock.hidden = !(card.getBoundingClientRect().bottom < 40);
@@ -827,34 +1336,17 @@ function wire() {
   }
 }
 
-function orbitLoop(timestamp) {
-  if (autoOrbit && !reduced.matches && !dragging) {
-    ry = -14 + Math.sin(timestamp / 2600) * 16;
-    rx = Math.sin(timestamp / 4200) * 5;
-    paintRig();
-  }
-  if (autoOrbit) requestAnimationFrame(orbitLoop);
-}
-
 applyTheme();
 applyLanguage();
-paintRig();
+paintFallbackRig();
 wire();
 setInstallState(isStandalone() ? 'standalone' : 'idle');
-startCanvas();
-$('#auto-orbit')?.addEventListener('click', () => { if (autoOrbit) requestAnimationFrame(orbitLoop); });
+initStage3d().catch((error) => enableFallbackStage(error));
 
-window.addEventListener('resize', () => {
-  sizeCanvas();
-  if (!reduced.matches) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-    startCanvas();
-  }
-});
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (!localStorage.getItem('wp_info_theme')) {
     theme = prefersDark.matches ? 'dark' : 'light';
     applyTheme();
+    syncStageTheme();
   }
 });

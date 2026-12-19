@@ -14,6 +14,8 @@ const SHELL = [
   '/info',
   '/css/info.css',
   '/js/info.js',
+  '/vendor/three.module.js',
+  '/vendor/three.core.js',
   '/img/qr-info.svg',
   '/manifest.webmanifest',
   '/css/theme.css',
