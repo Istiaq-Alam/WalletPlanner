@@ -1259,24 +1259,15 @@ function poolLineSeries(trip, summary, mode) {
   const buckets = Math.ceil(totalHours / step) + 1;
   const inHour = new Array(buckets).fill(0);
   const outHour = new Array(buckets).fill(0);
-  let recordedIn = 0;
   for (const tx of rows) {
     const txMode = tx.payment_mode === 'card' ? 'card' : 'cash';
     if (txMode !== mode) continue;
+    // Each point is placed at the transaction's own timestamp, in hour slots.
     const at = Number(tx.tx_at || 0) || start;
     const amount = tripTxAmountMinor(tx);
     const idx = Math.min(buckets - 1, Math.max(0, Math.floor((((at - start) / 3600000) / step))));
-    if (tx.type === 'income') {
-      inHour[idx] += amount;
-      recordedIn += amount;
-    } else if (tx.type === 'expense' && !tx.member_id) {
-      outHour[idx] += amount;
-    }
-  }
-  // Cash pool also holds confirmed tour fees that are not separate entries.
-  if (mode === 'cash') {
-    const baseline = Math.max(0, Number(summary.cashSummary?.in || 0) - recordedIn);
-    if (baseline > 0) inHour[0] += baseline;
+    if (tx.type === 'income') inHour[idx] += amount;
+    else if (tx.type === 'expense' && !tx.member_id) outHour[idx] += amount;
   }
   const pointsIn = [];
   const pointsOut = [];
