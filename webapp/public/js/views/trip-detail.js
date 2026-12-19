@@ -1907,7 +1907,7 @@ function openTripTourSheet({ trip, onDone }) {
   openSheet({
     title: t('trip.tourTitle'),
     className: 'trip-tour-sheet',
-    dismissible: true,
+    dismissible: false,
     render: () => `
       <div class="sheet-head"><div><p class="field-hint">${escapeHtml(trip.name)}</p><h2 class="sheet-title">${escapeHtml(t('trip.tourTitle'))}</h2></div>
         <button class="icon-btn" type="button" data-tour-skip aria-label="${escapeHtml(t('common.skip'))}">${icon('close', 18)}</button>

@@ -1500,11 +1500,15 @@ function walletLabelFor(wallet) {
 
 /* ---------------------------------- Data --------------------------------- */
 
-function download(filename, content, type) {
-  return downloadBlobFile(filename, content, type).catch((error) => {
+async function download(filename, content, type) {
+  try {
+    await downloadBlobFile(filename, content, type);
+    return true;
+  } catch (error) {
     console.error('Download failed', error);
     toast(error.message || t('common.error'), 'error');
-  });
+    return false;
+  }
 }
 
 async function exportJson() {
@@ -1513,8 +1517,9 @@ async function exportJson() {
     return;
   }
   const data = await exportAll();
-  download(`wallet-planner-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json');
-  toast(t('settings.backupDownloaded'));
+  if (await download(`wallet-planner-backup-${todayInputValue()}.json`, JSON.stringify(data, null, 2), 'application/json')) {
+    toast(t('settings.backupDownloaded'));
+  }
 }
 
 /** Pick a format, then download that report. */
@@ -1694,7 +1699,7 @@ function csvCell(value) {
   return `"${String(value ?? '').replace(/"/g, '""')}"`;
 }
 
-function exportCsv(data) {
+async function exportCsv(data) {
   const { walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
   const lines = [];
   const push = (cells) => lines.push(cells.map(csvCell).join(','));
@@ -1740,12 +1745,13 @@ function exportCsv(data) {
   detailHead();
   cardRows.forEach(detailRow);
 
-  download(`wallet-planner-${todayInputValue()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
-  toast(t('settings.csvDownloaded'));
+  if (await download(`wallet-planner-${todayInputValue()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8')) {
+    toast(t('settings.csvDownloaded'));
+  }
 }
 
 /** Real .xls workbook (SpreadsheetML), so Excel opens it as a sheet. */
-function exportExcel(data) {
+async function exportExcel(data) {
   const { walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
   const cell = (value, style = 'body', numeric = false) => `<Cell ss:StyleID="${style}"><Data ss:Type="${numeric ? 'Number' : 'String'}">${escapeHtml(String(value ?? ''))}</Data></Cell>`;
   const row = (values) => `<Row>${values.join('')}</Row>`;
@@ -1802,8 +1808,9 @@ function exportExcel(data) {
  ${buildSheet('Wallets', t('settings.reportWalletSummary'), walletSummaries, walletRows)}
  ${buildSheet('Cards', t('settings.reportCardSummary'), cardSummaries, cardRows)}
 </Workbook>`;
-  download(`wallet-planner-${todayInputValue()}.xls`, xml, 'application/vnd.ms-excel');
-  toast(t('settings.excelDownloaded'));
+  if (await download(`wallet-planner-${todayInputValue()}.xls`, xml, 'application/vnd.ms-excel')) {
+    toast(t('settings.excelDownloaded'));
+  }
 }
 
 /** Plain-language lines for the PDF report. */

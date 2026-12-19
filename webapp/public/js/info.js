@@ -470,15 +470,26 @@ async function runAndroidDownload() {
   }
 
   if (target) {
+    const bridge = window.WalletPlannerUpdate;
+    let startedNative = false;
+    if (bridge && bridge.available === true && bridge.platform === 'android'
+      && typeof bridge.downloadAndInstall === 'function' && /^https:\/\/github\.com\//.test(target.url)) {
+      try {
+        const result = await bridge.downloadAndInstall(target.url);
+        startedNative = Boolean(result && result.ok !== false && !result.error);
+      } catch { startedNative = false; }
+    }
     status.textContent = t('Download started. Open the APK file to install.', 'ডাউনলোড শুরু হয়েছে। ইন্সটল করতে APK ফাইলটি খুলুন।');
-    const link = document.createElement('a');
-    link.href = target.url;
-    if (target.name) link.download = target.name;
-    link.rel = 'noopener';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    if (!startedNative) {
+      const link = document.createElement('a');
+      link.href = target.url;
+      if (target.name) link.download = target.name;
+      link.rel = 'noopener';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
   } else {
     status.textContent = t('Could not load the latest release. Opening GitHub releases…', 'সর্বশেষ রিলিজ লোড হয়নি। GitHub রিলিজ খোলা হচ্ছে…');
     window.location.href = GITHUB_RELEASE_PAGE;

@@ -153,6 +153,7 @@ const EXPORT_TYPES = {
   'application/json': 'json',
   'image/jpeg': 'jpg',
   'image/png': 'png',
+  'image/webp': 'webp',
   'text/plain': 'txt',
 };
 

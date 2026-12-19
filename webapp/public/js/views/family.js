@@ -1253,11 +1253,15 @@ function openFamilyBudgetSheet({ family, root }) {
 
 /* ------------------------------- export ---------------------------------- */
 
-function downloadFamilyFile(filename, content, type) {
-  return downloadBlobFile(filename, content, type).catch((error) => {
+async function downloadFamilyFile(filename, content, type) {
+  try {
+    await downloadBlobFile(filename, content, type);
+    return true;
+  } catch (error) {
     console.error('Family download failed', error);
     toast(error.message || t('common.error'), 'error');
-  });
+    return false;
+  }
 }
 
 function familyExportRows({ family, fam, members, base }) {
@@ -1301,19 +1305,20 @@ function familyExportLine(row) {
   return [row.date, row.type, row.member, row.category, row.amount, row.currency, row.note];
 }
 
-function exportFamilyCsv(rows) {
+async function exportFamilyCsv(rows) {
   const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const lines = [familyExportHeaders().map(csvCell).join(',')];
   for (const row of rows) lines.push(familyExportLine(row).map(csvCell).join(','));
-  downloadFamilyFile(
+  if (await downloadFamilyFile(
     `${t('family.exportFilePrefix')}-${todayInputValue()}.csv`,
     '\ufeff' + lines.join('\r\n'),
     'text/csv;charset=utf-8',
-  );
-  toast(t('family.csvDownloaded'));
+  )) {
+    toast(t('family.csvDownloaded'));
+  }
 }
 
-function exportFamilyExcel({ family, rows }) {
+async function exportFamilyExcel({ family, rows }) {
   const cell = (value, style = 'body', numeric = false) => `<Cell ss:StyleID="${style}"><Data ss:Type="${numeric ? 'Number' : 'String'}">${escapeHtml(String(value ?? ''))}</Data></Cell>`;
   const line = (values) => `<Row>${values.join('')}</Row>`;
   const head = line(familyExportHeaders().map((value) => cell(value, 'head')));
@@ -1337,11 +1342,12 @@ function exportFamilyExcel({ family, rows }) {
   </Table>
  </Worksheet>
 </Workbook>`;
-  downloadFamilyFile(
+  if (await downloadFamilyFile(
     `${t('family.exportFilePrefix')}-${todayInputValue()}.xls`,
     xml, 'application/vnd.ms-excel',
-  );
-  toast(t('family.excelDownloaded'));
+  )) {
+    toast(t('family.excelDownloaded'));
+  }
 }
 
 async function exportFamilyPdf({ family, rows }) {

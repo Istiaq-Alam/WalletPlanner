@@ -336,8 +336,8 @@ async function sendViaResend(env, { to, subject, html, text }) {
     to: [to],
     subject,
     html,
+    text: String(text || '').trim() || htmlToPlain(html) || `WalletPlanner notification: ${subject}`,
   };
-  if (text) body.text = text;
   const replyTo = supportEmail(env);
   if (replyTo) body.reply_to = replyTo;
   const response = await fetch('https://api.resend.com/emails', {
@@ -402,7 +402,8 @@ export async function sendMail(env, { to, subject, html, text }) {
   const support = supportEmail(env);
   const cleanSubject = String(subject || '').replace(/[\r\n]+/g, ' ').trim() || 'WalletPlanner notification';
   const htmlBody = String(html || '');
-  const plainText = String(text || '').trim() || htmlToPlain(htmlBody);
+  let plainText = String(text || '').trim() || htmlToPlain(htmlBody);
+  if (!plainText) plainText = `WalletPlanner notification: ${cleanSubject}`;
   if (resendConfigured(env)) {
     await sendViaResend(env, { to, subject: cleanSubject, html: htmlBody, text: plainText });
     return { ok: true };
