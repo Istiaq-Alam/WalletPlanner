@@ -24,7 +24,7 @@ function sheetOpen() {
 
 function blockedTarget(node) {
   return node instanceof Element && Boolean(node.closest(
-    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .segmented, .keypad',
+    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .segmented, .keypad, .trip-chat-screen',
   ));
 }
 
@@ -129,8 +129,10 @@ function pullToSync(onSync) {
   };
 
   document.addEventListener('touchstart', (event) => {
-    if (busy || isTourActive() || event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target) || window.scrollY > 0) {
+    if (busy || isTourActive() || event.touches.length !== 1 || sheetOpen() || blockedTarget(event.target)
+      || document.body.classList.contains('is-chat-open') || window.scrollY > 0) {
       startY = null;
+      reset();
       return;
     }
     startY = event.touches[0].clientY;

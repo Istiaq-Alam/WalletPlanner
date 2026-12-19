@@ -114,12 +114,15 @@ function paintGallery() {
     const kind = figure.dataset.screen;
     const entry = GALLERY[kind] || GALLERY.home;
     const number = GALLERY_ORDER.indexOf(kind) + 1;
-    const sources = [`/assets/screenshots/screen-${number}.png`, `/screenshots/${entry.file}.png`];
+    // Use the shipped file first so normal loads never hit a 404. A drop-in
+    // capture at /assets/screenshots/screen-N.png still works as a fallback.
+    const sources = [`/screenshots/${entry.file}.png`, `/assets/screenshots/screen-${number}.png`];
 
     body.innerHTML = '';
     const img = document.createElement('img');
     img.alt = `${entry.label} in WalletPlanner`;
-    img.loading = 'lazy';
+    // Load eagerly: lazy images inside a sideways rail can stay unloaded.
+    img.loading = 'eager';
     img.decoding = 'async';
     img.dataset.slot = kind;
     let next = 0;

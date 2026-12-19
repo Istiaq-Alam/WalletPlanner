@@ -69,11 +69,23 @@ export async function exportTripPdf(trip, members, categoryBudgets, transactions
     const member = memberOptions.find((row) => row.id === tx.member_id);
     return member?.display_name || tx.title;
   };
-  const incomeRows = summary.income.map((tx, index) => `
-    <tr${tx.payment_mode === 'card' ? '' : ''}>
+  // When no income entries are recorded, the total comes from confirmed
+  // member fees. Show those members so the income ledger is not blank.
+  const fallbackIncome = summary.income.length ? [] : summary.settlements
+    .filter((row) => row.paidMinor > 0)
+    .map((row) => ({ name: row.displayName, amountMinor: row.paidMinor, paymentMode: 'cash', pending: row.paymentStatus === 'pending' }));
+  const incomeRows = summary.income.length
+    ? summary.income.map((tx, index) => `
+    <tr>
       <td class="center">${index + 1}</td>
       <td>${escapeHtml(memberName(tx))}${tx.payment_mode === 'card' ? ` <span class="badge-inline badge-card">${escapeHtml(t('trip.card'))}</span>` : ''}${memberOptions.find((m) => m.id === tx.member_id)?.payment_status === 'pending' ? ` <span class="badge-inline badge-pending">${escapeHtml(t('trip.pending'))}</span>` : ''}</td>
       <td class="num">${escapeHtml(money(Number(tx.total_amount_minor) || 0, currency))}</td>
+    </tr>`).join('')
+    : fallbackIncome.map((row, index) => `
+    <tr>
+      <td class="center">${index + 1}</td>
+      <td>${escapeHtml(row.name)}${row.pending ? ` <span class="badge-inline badge-pending">${escapeHtml(t('trip.pending'))}</span>` : ''}</td>
+      <td class="num">${escapeHtml(money(row.amountMinor, currency))}</td>
     </tr>`).join('');
   const expenseRows = summary.expense.map((tx, index) => {
     const qty = Number(tx.quantity || 1);
@@ -86,7 +98,7 @@ export async function exportTripPdf(trip, members, categoryBudgets, transactions
       <td class="num">${escapeHtml(money(Number(tx.total_amount_minor) || 0, currency))}</td>
     </tr>`;
   }).join('');
-  const blankIncome = Math.max(0, 10 - summary.income.length);
+  const blankIncome = Math.max(0, 10 - (summary.income.length || fallbackIncome.length));
   const blankExpense = Math.max(0, 14 - summary.expense.length);
   const blankRow = (cols) => `<tr class="is-blank">${'<td>&nbsp;</td>'.repeat(cols)}</tr>`;
   const categoryRows = summary.categoryBreakdown.length ? `

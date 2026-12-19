@@ -46,6 +46,7 @@ let repaintTimer = null;
 let presenceTimer = null;
 let chatPollTimer = null;
 let chatPollBusy = false;
+let chatScrollMemory = null;
 const deletedChatIds = new Set();
 
 function tripIdFromPath() {
@@ -129,9 +130,11 @@ async function hydratePhotoNode(node) {
       const chatScroll = node.closest?.('#trip-chat-scroll');
       const img = node.querySelector('img');
       if (chatScroll && img) {
-        img.addEventListener('load', () => scrollChatToBottom(chatScroll), { once: true });
+        // Keep the reader's place: follow the photo only when already at the bottom.
+        img.addEventListener('load', () => {
+          if (isNearChatBottom(chatScroll)) scrollChatToBottom(chatScroll);
+        }, { once: true });
       }
-      if (chatScroll) scrollChatToBottom(chatScroll);
     }
   } catch { /* keep placeholder */ }
 }
@@ -211,17 +214,21 @@ function chatMessageHtml(msg, memberList, userId) {
 }
 
 /** Add one live chat message without rebuilding the whole trip screen. */
+function isNearChatBottom(scroll) {
+  if (!scroll) return true;
+  return scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 96;
+}
+
 function scrollChatToBottom(scroll) {
   if (!scroll) return;
   const jump = () => { scroll.scrollTop = scroll.scrollHeight; };
   jump();
-  // Run after layout, after paint, and once more after images settle.
+  // Run after layout and after paint so late layout changes settle at the bottom.
   requestAnimationFrame(() => {
     jump();
     requestAnimationFrame(jump);
   });
   setTimeout(jump, 80);
-  setTimeout(jump, 300);
 }
 
 function appendChatMessage(root, ctx, message) {
@@ -229,12 +236,14 @@ function appendChatMessage(root, ctx, message) {
   const scroll = root.querySelector('#trip-chat-scroll');
   if (!scroll) return false;
   if ([...scroll.querySelectorAll('[data-msg-id]')].some((node) => node.dataset.msgId === message.id)) return false;
+  // Follow new messages only when the reader is at the bottom or sent it.
+  const stick = isNearChatBottom(scroll) || message.sender_user_id === getActiveUserId();
   scroll.querySelector('.trip-chat-empty')?.remove();
   const memberList = tripMembers(ctx.trip.id, ctx.members);
   scroll.insertAdjacentHTML('beforeend', chatMessageHtml(message, memberList, getActiveUserId()));
   const node = scroll.lastElementChild;
   if (node) hydratePhotos(node);
-  scrollChatToBottom(scroll);
+  if (stick) scrollChatToBottom(scroll);
   return true;
 }
 
@@ -635,6 +644,13 @@ function paintView(root, ctx) {
     document.body.classList.add('is-chat-open');
     markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
     window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
+    // Remember the reading position so a repaint does not jump the chat.
+    const previousChatScroll = root.querySelector('#trip-chat-scroll');
+    chatScrollMemory = previousChatScroll ? {
+      tripId: trip.id,
+      top: previousChatScroll.scrollTop,
+      stick: isNearChatBottom(previousChatScroll),
+    } : null;
     root.innerHTML = chatHtml({ trip, members, myMember, userId, expired });
     root.querySelectorAll('[data-chat-back]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -1638,7 +1654,19 @@ function wireChat(root, ctx) {
     scroll.innerHTML = visible.length ? visible.map((msg) => chatMessageHtml(msg, memberList, userId)).join('')
       : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
     hydratePhotos(scroll);
-    scrollChatToBottom(scroll);
+    const memory = chatScrollMemory && chatScrollMemory.tripId === ctx.trip.id ? chatScrollMemory : null;
+    chatScrollMemory = null;
+    if (memory && !memory.stick) {
+      // Restore the old position after the new DOM lays out.
+      const restore = () => { scroll.scrollTop = memory.top; };
+      restore();
+      requestAnimationFrame(() => {
+        restore();
+        requestAnimationFrame(restore);
+      });
+    } else {
+      scrollChatToBottom(scroll);
+    }
   }
 
   const input = root.querySelector('#trip-chat-input');
