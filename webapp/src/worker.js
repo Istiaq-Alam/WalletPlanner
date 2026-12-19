@@ -145,6 +145,16 @@ const FILE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'applicatio
 const FILE_EXTENSION = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf',
 };
+/** Temporary generated export files that the app downloads on Android/iOS. */
+const EXPORT_TYPES = {
+  'application/pdf': 'pdf',
+  'text/csv': 'csv',
+  'application/vnd.ms-excel': 'xls',
+  'application/json': 'json',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'text/plain': 'txt',
+};
 
 /** Sign-in guard: 5 failures in 15 minutes lock the address for 15 minutes. */
 const LOGIN_MAX_FAILURES = 5;
@@ -2791,6 +2801,54 @@ async function handleFiles(request, env, path, auth) {
   if (!bucket) return fail(503, 'R2 bucket is not configured. Bind it as BUCKET.', 'no_storage');
   const userId = auth.user.id;
   const isAdmin = auth.user.role === 'admin';
+
+  if (path === '/api/files/export' && request.method === 'POST') {
+    const type = String(request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const ext = EXPORT_TYPES[type];
+    if (!ext) return fail(415, 'Unsupported export file type', 'unsupported_type');
+    const bytes = await request.arrayBuffer();
+    if (!bytes.byteLength) return fail(422, 'Empty export', 'invalid_export');
+    if (bytes.byteLength > MAX_FILE_BYTES) return fail(413, 'Export is larger than 10 MB', 'too_large');
+    const rawName = String(new URL(request.url).searchParams.get('name') || `walletplanner-export.${ext}`);
+    const safeName = rawName.replace(/[^\w.\-]/g, '_').replace(/^\.+/, '').slice(0, 80) || `walletplanner-export.${ext}`;
+    const storedName = /\.[A-Za-z0-9]{2,5}$/.test(safeName) ? safeName : `${safeName}.${ext}`;
+    const key = `exports/${userId}/${crypto.randomUUID()}-${storedName}`;
+    await bucket.put(key, bytes, { httpMetadata: { contentType: type } });
+    return json({ data: { key, name: storedName, size: bytes.byteLength, url: `/api/files-download?key=${encodeURIComponent(key)}` } }, 201);
+  }
+
+  if (path === '/api/files-download' && request.method === 'GET') {
+    const key = new URL(request.url).searchParams.get('key') || '';
+    if (!key) return fail(400, 'Missing file key', 'bad_request');
+    if (!key.startsWith('receipts/') && !key.startsWith('trips/') && !key.startsWith('exports/')) {
+      return fail(403, 'Only receipt files can be read', 'forbidden');
+    }
+    let allowed = key.startsWith(`receipts/${userId}/`) || key.startsWith(`exports/${userId}/`) || isAdmin;
+    if (!allowed) {
+      const familyMatch = key.match(/^receipts\/family\/([^/]+)\//);
+      if (familyMatch) allowed = await canAccessFamilyReceipt(env, familyMatch[1], userId);
+    }
+    if (!allowed) {
+      const tripMatch = key.match(/^trips\/([^/]+)\/(?:receipts|chat|reports)\//);
+      if (tripMatch) allowed = await canAccessTripReceipt(env, tripMatch[1], userId);
+    }
+    if (!allowed) return fail(403, 'You cannot open this file', 'forbidden');
+    const object = await bucket.get(key);
+    if (!object) return fail(404, 'File not found', 'not_found');
+    const bytes = await object.arrayBuffer();
+    const headers = new Headers();
+    // Octet-stream with a non-.pdf path makes the Android/iOS WebView save the
+    // file and open the share sheet instead of sending it to a browser tab.
+    headers.set('content-type', 'application/octet-stream');
+    headers.set('content-disposition', `attachment; filename="${downloadName(key)}"`);
+    headers.set('content-length', String(bytes.byteLength));
+    headers.set('x-content-type-options', 'nosniff');
+    headers.set('cache-control', 'no-store');
+    if (key.startsWith('exports/')) {
+      try { await bucket.delete(key); } catch { /* one-time file */ }
+    }
+    return new Response(bytes, { headers });
+  }
 
   if (path === '/api/files/upload' && request.method === 'POST') {
     const uploadUrl = new URL(request.url);

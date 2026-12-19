@@ -108,6 +108,18 @@ async function cleanupOrphanReceipts(env, now) {
     if (!listed.truncated || !listed.cursor) break;
     cursor = listed.cursor;
   }
+  // Temporary download exports are deleted after one day if never fetched.
+  cursor = undefined;
+  for (;;) {
+    const listed = await bucket.list({ prefix: 'exports/', cursor, limit: 1000 });
+    for (const object of listed.objects || []) {
+      const uploaded = object.uploaded ? new Date(object.uploaded).getTime() : 0;
+      if (uploaded && now - uploaded < ORPHAN_RECEIPT_MS) continue;
+      stale.push(object.key);
+    }
+    if (!listed.truncated || !listed.cursor) break;
+    cursor = listed.cursor;
+  }
   if (!stale.length) return 0;
   return deleteReceiptKeys(bucket, stale);
 }
