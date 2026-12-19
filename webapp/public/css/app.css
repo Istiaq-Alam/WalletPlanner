@@ -6062,6 +6062,54 @@ a,
 
 .trip-pool-card { padding: 14px; }
 
+.trip-pool-chart {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+  height: 118px;
+  margin: 10px 0 8px;
+  padding: 18px 10px 0;
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.trip-pool-bar {
+  position: relative;
+  flex: 1 1 0;
+  max-width: 64px;
+  min-height: 6px;
+  border-radius: 8px 8px 3px 3px;
+  transition: height 300ms ease;
+}
+.trip-pool-bar.is-in { background: linear-gradient(180deg, #22c55e, #15803d); }
+.trip-pool-bar.is-out { background: linear-gradient(180deg, #ef4444, #b91c1c); }
+.trip-pool-tip {
+  position: absolute;
+  left: 50%;
+  top: -17px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.trip-pool-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  display: flex;
+  justify-content: center;
+  gap: 34px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.trip-pool-chart { position: relative; padding-bottom: 20px; }
+
 .trip-pool-rows {
   display: grid;
   gap: 6px;

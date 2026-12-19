@@ -740,11 +740,12 @@ function budgetHtml({ summary, currency }) {
     </section>
     <section class="card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.reportCategory'))}</h2></div>
-      ${cats.length ? `<div class="trip-cat-list">${cats.map((cat) => {
+      ${cats.length ? `<div class="trip-cat-list">${cats.map((cat, index) => {
         const ratio = cat.budgetMinor > 0 ? Math.min(cat.actualMinor / cat.budgetMinor, 1) : 0;
+        const color = TRIP_CHART_COLORS[index % TRIP_CHART_COLORS.length];
         return `<div class="trip-cat-row">
           <div class="trip-cat-head"><strong>${escapeHtml(t(`trip.cat.${cat.key}`) || cat.label)}</strong><span>${escapeHtml(money(cat.actualMinor, currency))}${cat.budgetMinor > 0 ? ` / ${escapeHtml(money(cat.budgetMinor, currency))}` : ''}</span></div>
-          ${cat.budgetMinor > 0 ? `<div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%"></span></div>` : ''}
+          ${cat.budgetMinor > 0 ? `<div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%;background:${color}"></span></div>` : ''}
         </div>`;
       }).join('')}</div>` : `<p class="field-hint">${escapeHtml(t('trip.noCategorySpend'))}</p>`}
     </section>`;
@@ -1137,6 +1138,23 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
 
 /* -------------------------------- insights -------------------------------- */
 
+const TRIP_CHART_COLORS = ['#0f9d8f', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#10b981', '#ef4444'];
+
+function poolGraphHtml(inMinor, outMinor, currency) {
+  const max = Math.max(Number(inMinor) || 0, Number(outMinor) || 0, 1);
+  const inPct = Math.max(4, Math.round(((Number(inMinor) || 0) / max) * 100));
+  const outPct = Math.max(4, Math.round(((Number(outMinor) || 0) / max) * 100));
+  return `<div class="trip-pool-chart" role="img" aria-label="${escapeHtml(`${t('trip.reportIn')} ${money(inMinor, currency)} · ${t('trip.reportOut')} ${money(outMinor, currency)}`)}">
+    <div class="trip-pool-bar is-in" style="height:${inPct}%">
+      <span class="trip-pool-tip">${escapeHtml(money(inMinor, currency))}</span>
+    </div>
+    <div class="trip-pool-bar is-out" style="height:${outPct}%">
+      <span class="trip-pool-tip">${escapeHtml(money(outMinor, currency))}</span>
+    </div>
+    <div class="trip-pool-labels"><span>${escapeHtml(t('trip.reportIn'))}</span><span>${escapeHtml(t('trip.reportOut'))}</span></div>
+  </div>`;
+}
+
 function insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) {
   const personalCash = Number(myMember?.personal_cash_minor || 0);
   return `
@@ -1150,6 +1168,7 @@ function insightsHtml({ trip, members, summary, myMember, userId, currency, mana
     <div class="trip-pool-grid">
       <section class="card trip-pool-card">
         <div class="family-card-head"><span class="tile tile-teal">${icon('cash', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cashPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cashIn'))} − ${escapeHtml(t('trip.cashOut'))}</p></div></div>
+        ${poolGraphHtml(summary.cashSummary.in, summary.cashSummary.out, currency)}
         <div class="trip-pool-rows">
           <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cashSummary.in, currency))}</strong></span>
           <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cashSummary.out, currency))}</strong></span>
@@ -1158,6 +1177,7 @@ function insightsHtml({ trip, members, summary, myMember, userId, currency, mana
       </section>
       <section class="card trip-pool-card">
         <div class="family-card-head"><span class="tile tile-blue">${icon('card', 20)}</span><div><h2 class="card-title">${escapeHtml(t('trip.cardPool'))}</h2><p class="chart-sub">${escapeHtml(t('trip.cardSub'))}</p></div></div>
+        ${poolGraphHtml(summary.cardSummary.in, summary.cardSummary.out, currency)}
         <div class="trip-pool-rows">
           <span><small>${escapeHtml(t('trip.reportIn'))}</small><strong>${escapeHtml(money(summary.cardSummary.in, currency))}</strong></span>
           <span><small>${escapeHtml(t('trip.reportOut'))}</small><strong>${escapeHtml(money(summary.cardSummary.out, currency))}</strong></span>
@@ -1168,11 +1188,12 @@ function insightsHtml({ trip, members, summary, myMember, userId, currency, mana
 
     <section class="card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.reportCategory'))}</h2></div>
-      ${summary.categoryBreakdown.length ? `<div class="trip-cat-list">${summary.categoryBreakdown.map((cat) => {
+      ${summary.categoryBreakdown.length ? `<div class="trip-cat-list">${summary.categoryBreakdown.map((cat, index) => {
         const ratio = cat.budgetMinor > 0 ? Math.min(cat.actualMinor / cat.budgetMinor, 1) : 0;
+        const color = TRIP_CHART_COLORS[index % TRIP_CHART_COLORS.length];
         return `<div class="trip-cat-row">
           <div class="trip-cat-head"><strong>${escapeHtml(t(`trip.cat.${cat.key}`) || cat.label)}</strong><span>${escapeHtml(money(cat.actualMinor, currency))}${cat.budgetMinor > 0 ? ` / ${escapeHtml(money(cat.budgetMinor, currency))}` : ''}</span></div>
-          <div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%"></span></div>
+          <div class="trip-bar"><span style="width:${(ratio * 100).toFixed(1)}%;background:${color}"></span></div>
         </div>`;
       }).join('')}</div>` : `<p class="field-hint">${escapeHtml(t('trip.noCategorySpend'))}</p>`}
     </section>
