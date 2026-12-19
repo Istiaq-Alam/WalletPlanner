@@ -690,7 +690,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       paintMailTag(mail);
 
       const body = document.getElementById('admin-sheet-body');
-      body.innerHTML = premiumSection(premium) + '\n        <div class="set-block">' + mailSection(mail) + '</div>\n        ' + notificationSection(notifications) + '\n        ' + passwordSection() + '\n        ' + appearanceSection();
+      body.innerHTML = premiumSection(premium) + ' <div class="set-block">' + mailSection(mail) + '</div> ' + notificationSection(notifications) + ' ' + passwordSection() + ' ' + appearanceSection();
       wirePremiumToggle(body);
       wireMailButtons(mail);
       wireNotificationForm();
