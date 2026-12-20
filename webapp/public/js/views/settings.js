@@ -331,6 +331,13 @@ export async function render(root) {
     <p class="settings-section-title">${t('settings.sectionAppearance')}</p>
     <div class="list-card">
       <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-soft">${icon('bolt', 20)}</span>
+        <span class="setting-main"><span class="setting-title">${t('settings.performance')}</span><span class="setting-sub">${t('settings.performanceSub')}</span></span>
+        <div class="segmented" role="group" aria-label="${t('settings.performance')}">
+          ${PERF_OPTIONS.map((value) => `<button type="button" data-perf-mode="${value}" aria-pressed="${perfMode === value}">${t(`settings.perf${value[0].toUpperCase()}${value.slice(1)}`)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="setting-row setting-row-block">
         <span class="setting-icon setting-icon-clay">${icon('sun', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.theme')}</span><span class="setting-sub">${t('settings.themeSub')}</span></span>
         <div class="segmented" role="group" aria-label="${t('settings.theme')}">
@@ -359,13 +366,6 @@ export async function render(root) {
           ${glassBg ? `<button class="btn danger" type="button" data-clear-glass-bg>${t('settings.glassBackgroundRemove')}</button>` : ''}
         </div>
       </div>` : ''}
-      <div class="setting-row setting-row-block">
-        <span class="setting-icon setting-icon-soft">${icon('bolt', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('settings.performance')}</span><span class="setting-sub">${t('settings.performanceSub')}</span></span>
-        <div class="segmented" role="group" aria-label="${t('settings.performance')}">
-          ${PERF_OPTIONS.map((value) => `<button type="button" data-perf-mode="${value}" aria-pressed="${perfMode === value}">${t(`settings.perf${value[0].toUpperCase()}${value.slice(1)}`)}</button>`).join('')}
-        </div>
-      </div>
       ${skin === 'classic' ? `
       <div class="setting-row setting-row-block">
         <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
