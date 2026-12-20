@@ -567,6 +567,22 @@ export async function render(root) {
         </span>
         <span class="setting-chevron">${icon('chevronRight', 18)}</span>
       </a>
+      <a class="setting-row" href="/privacy" target="_blank" rel="noopener">
+        <span class="setting-icon setting-icon-soft">${icon('lock', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.privacy')}</span>
+          <span class="setting-sub">${t('settings.privacySub')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>
+      <a class="setting-row" href="/terms" target="_blank" rel="noopener">
+        <span class="setting-icon setting-icon-soft">${icon('receipt', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.terms')}</span>
+          <span class="setting-sub">${t('settings.termsSub')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </a>
       <div class="setting-row">
         <span class="setting-main"><span class="setting-sub">${escapeHtml(t('settings.aboutBuilt', { currency: currencyName(settings.currency) }))}</span></span>
       </div>

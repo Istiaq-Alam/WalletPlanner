@@ -3,7 +3,7 @@
    scripts and styles arrive on the next load without a version change.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.1.6';
+const VERSION = 'wallet-planner-v1.1.7';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -12,8 +12,11 @@ const DATA_CACHE = `${VERSION}-data`;
 const SHELL = [
   '/',
   '/info',
+  '/privacy',
+  '/terms',
   '/css/info.css',
   '/js/info.js',
+  '/js/legal.js',
   '/vendor/three.module.js',
   '/vendor/three.core.js',
   '/img/qr-info.svg',
@@ -213,15 +216,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    // The landing page (/info) is a separate document. It falls back to its
-    // own cached copy, never to the app shell.
-    const isLanding = url.pathname === '/info' || url.pathname.startsWith('/info/');
-    const fallback = isLanding ? '/info' : '/';
+    // The landing page (/info) and legal pages are separate documents. Each
+    // falls back to its own cached copy, never to the app shell.
+    const docPath = url.pathname === '/info' || url.pathname.startsWith('/info/') ? '/info'
+      : url.pathname === '/privacy' || url.pathname.startsWith('/privacy/') ? '/privacy'
+      : url.pathname === '/terms' || url.pathname.startsWith('/terms/') ? '/terms'
+      : '';
+    const fallback = docPath || '/';
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
         // Keep the app shell fresh, but never cache a private admin document.
-        if (response.ok && !isLanding && !isPrivatePath(url.pathname)) {
+        if (response.ok && !docPath && !isPrivatePath(url.pathname)) {
           const copy = response.clone();
           caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy));
         }

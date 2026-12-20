@@ -317,7 +317,7 @@ export async function render(root) {
         </div>
       </div>
 
-      <p class="auth-foot">${t('auth.offlineNote')} <a href="/info">${t('auth.howItWorks')}</a> · <a href="/info" target="_blank" rel="noopener">${t('auth.aboutInstall')}</a></p>
+      <p class="auth-foot">${t('auth.offlineNote')} <a href="/info">${t('auth.howItWorks')}</a> · <a href="/info" target="_blank" rel="noopener">${t('auth.aboutInstall')}</a> · <a href="/privacy" target="_blank" rel="noopener">${t('auth.privacy')}</a> · <a href="/terms" target="_blank" rel="noopener">${t('auth.terms')}</a></p>
     </div>`;
 
   const $ = (selector) => root.querySelector(selector);
