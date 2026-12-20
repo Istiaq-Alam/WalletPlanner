@@ -722,13 +722,15 @@ class _WebViewShellState extends State<WebViewShell>
           error.code == 'canceled') {
         return <String, dynamic>{'error': 'cancelled'};
       }
-      if (error.code == GoogleSignIn.kNetworkError) {
+      if (error.code == GoogleSignIn.kNetworkError ||
+          error.code == 'network_error') {
         return <String, dynamic>{'error': 'network'};
       }
-      return <String, dynamic>{
-        'error': 'failed',
-        'message': error.message ?? '',
-      };
+      final message = error.message ?? '';
+      if (RegExp(r'ApiException:\s*(10|12500)\b|DEVELOPER_ERROR|Developer console|28444').hasMatch(message)) {
+        return <String, dynamic>{'error': 'not_configured', 'message': message};
+      }
+      return <String, dynamic>{'error': 'failed', 'message': message};
     } catch (error) {
       return <String, dynamic>{'error': 'failed', 'message': error.toString()};
     }

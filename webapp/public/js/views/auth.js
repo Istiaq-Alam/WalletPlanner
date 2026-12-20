@@ -552,12 +552,20 @@ export async function render(root) {
       const result = await window.WalletPlannerAuth.signIn();
       if (!result || result.error) {
         if (result?.error === 'cancelled') return;
-        console.warn('Google sign-in failed:', result?.error || 'unknown', result?.message || '');
-        showError(error, t('auth.googleFailed'));
+        const detail = String(result?.message || '');
+        console.warn('Google sign-in failed:', result?.error || 'unknown', detail);
+        // Google Play services reports a missing Android OAuth client or SHA-1
+        // as error 10 (or 12500). Show what to fix instead of a generic line.
+        const needsSetup = result?.error === 'not_configured'
+          || /ApiException:\s*(10|12500)\b|DEVELOPER_ERROR|Developer console|28444/.test(detail);
+        if (needsSetup) showError(error, t('auth.googleNotConfigured'));
+        else if (result?.error === 'network') showError(error, t('auth.googleNetwork'));
+        else if (result?.error === 'no_token') showError(error, t('auth.googleNoToken'));
+        else showError(error, t('auth.googleFailed'));
         return;
       }
       if (!result.credential) {
-        showError(error, t('auth.googleFailed'));
+        showError(error, t('auth.googleNoToken'));
         return;
       }
       await handleGoogleCredential({ credential: result.credential });
