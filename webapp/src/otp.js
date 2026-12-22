@@ -179,7 +179,8 @@ async function gmailAccessToken(env) {
     const detail = await response.text().catch(() => '');
     // invalid_grant means Google no longer honours this token: tell the admin.
     if (response.status === 400 || response.status === 401) {
-      await markMailBroken(env, `Gmail token refresh failed (${response.status}) ${detail.slice(0, 200)}`);
+      const message = `Gmail token refresh failed (${response.status}) ${detail.slice(0, 200)}`;
+      if (await markMailBroken(env, message)) await sendMailDisconnectNotice(env, message);
     }
     throw new Error(`Gmail token refresh failed (${response.status}) ${detail.slice(0, 200)}`);
   }
@@ -386,7 +387,8 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
     if (response.status === 401 || response.status === 403) {
-      await markMailBroken(env, `Gmail send failed (${response.status}) ${detail.slice(0, 200)}`);
+      const message = `Gmail send failed (${response.status}) ${detail.slice(0, 200)}`;
+      if (await markMailBroken(env, message)) await sendMailDisconnectNotice(env, message);
     }
     throw new Error(`Gmail send failed (${response.status}) ${detail.slice(0, 200)}`);
   }
@@ -419,11 +421,116 @@ export async function sendMail(env, { to, subject, html, text }) {
   if (!response.ok) {
     const detail = payload?.error?.message || JSON.stringify(payload).slice(0, 200);
     if (response.status === 401 || response.status === 403) {
-      await markMailBroken(env, `Gmail send failed (${response.status}) ${detail}`);
+      const message = `Gmail send failed (${response.status}) ${detail}`;
+      if (await markMailBroken(env, message)) await sendMailDisconnectNotice(env, message);
     }
     throw new Error(`Gmail send failed (${response.status}) ${detail}`);
   }
   return { id: String(payload.id || ''), threadId: String(payload.threadId || ''), from: support };
+}
+
+/* --------------------------- admin mail notices --------------------------- */
+
+function adminMailUrl(env) {
+  return String(env.APP_URL || 'https://walletplanner.pages.dev').replace(/\/+$/, '');
+}
+
+function adminNotice({ heading, lead, rows, note, appUrl }) {
+  const facts = rows.map(([key, value]) =>
+    `<tr><td style="padding:4px 12px 4px 0;color:#6C7873;font-size:12px;white-space:nowrap;vertical-align:top;">${escapeHtml(key)}</td><td style="padding:4px 0;color:#111413;font-size:13px;overflow-wrap:anywhere;">${escapeHtml(value)}</td></tr>`
+  ).join('');
+  const html = `<!doctype html>
+<html lang="en"><body style="margin:0;padding:0;background:#F6F8F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F8F7;padding:28px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #E3E8E5;border-radius:20px;overflow:hidden;">
+        <tr><td style="background:#078A6E;padding:22px 26px;color:#FFFFFF;">
+          <div style="font-size:18px;font-weight:800;letter-spacing:-0.01em;">WalletPlanner</div>
+          <div style="font-size:13px;opacity:.85;margin-top:2px;">Admin mail alert</div>
+        </td></tr>
+        <tr><td style="padding:26px;">
+          <h2 style="margin:0 0 10px;font-size:18px;color:#111413;">${escapeHtml(heading)}</h2>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#4B5651;">${escapeHtml(lead)}</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">${facts}</table>
+          <p style="margin:0 0 18px;font-size:13px;line-height:1.55;color:#4B5651;">${escapeHtml(note)}</p>
+          <a href="${escapeHtml(appUrl)}/admin" target="_blank" rel="noopener" style="display:inline-block;padding:11px 22px;border-radius:10px;background:#078A6E;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">Open admin console</a>
+        </td></tr>
+      </table>
+      <p style="margin:14px 0 0;font-size:11px;color:#8A9791;">WalletPlanner · admin notification</p>
+    </td></tr>
+  </table>
+</body></html>`;
+  const text = [
+    heading,
+    '',
+    lead,
+    '',
+    ...rows.map(([key, value]) => `${key}: ${value}`),
+    '',
+    note,
+    '',
+    `Open the admin console: ${appUrl}/admin`,
+    '',
+    'WalletPlanner - admin notification',
+  ].join('\r\n');
+  return { html, text };
+}
+
+/** Tell the admin mailbox that Gmail stopped working. Best effort: Gmail may be down. */
+export async function sendMailDisconnectNotice(env, reason) {
+  const to = supportEmail(env);
+  if (!to) return false;
+  const appUrl = adminMailUrl(env);
+  const when = new Date().toISOString();
+  const detail = String(reason || 'The Gmail token is no longer valid.').slice(0, 400);
+  const { html, text } = adminNotice({
+    heading: 'Gmail disconnected',
+    lead: 'Sending through the Gmail API stopped working. Account codes and password resets cannot go out until you reconnect the Google account.',
+    rows: [['Detected at', when], ['Reason', detail], ['How to fix', 'Open Admin console > Admin settings > Reconnect Gmail, then confirm the Google account.']],
+    note: 'This notice was sent automatically after the Gmail connection failed. You will get another mail after a successful reconnect.',
+    appUrl,
+  });
+  try {
+    await sendMail(env, { to, subject: 'WalletPlanner Gmail disconnected: reconnect needed', html, text });
+    return true;
+  } catch (error) {
+    console.error('Gmail disconnect notice did not send:', error?.message || error);
+    return false;
+  }
+}
+
+/** Confirm to the admin mailbox that Gmail is connected again. */
+export async function sendMailReconnectNotice(env, { accountEmail } = {}) {
+  const to = supportEmail(env);
+  if (!to) return false;
+  const appUrl = adminMailUrl(env);
+  const when = new Date().toISOString();
+  const { html, text } = adminNotice({
+    heading: 'Gmail reconnected successfully',
+    lead: 'The Gmail API connection is active again. Account codes and password resets can go out now.',
+    rows: [['Reconnected at', when], ['Sender account', accountEmail || to], ['Provider', 'Gmail API']],
+    note: 'This notice was sent automatically after the reconnect finished.',
+    appUrl,
+  });
+  try {
+    await sendMail(env, { to, subject: 'WalletPlanner Gmail reconnected successfully', html, text });
+    return true;
+  } catch (error) {
+    console.error('Gmail reconnect notice did not send:', error?.message || error);
+    return false;
+  }
+}
+
+/** Hourly cron probe: detect a dead Gmail token even when nobody is signing in. */
+export async function checkMailHealth(env) {
+  if (resendConfigured(env)) return;
+  const refresh = await gmailRefreshToken(env);
+  if (!refresh) return;
+  try {
+    await gmailAccessToken(env);
+  } catch {
+    // gmailAccessToken already marked the account broken and sent the notice.
+  }
 }
 
 /* ----------------------------- Google ID token ---------------------------- */

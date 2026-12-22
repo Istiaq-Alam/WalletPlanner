@@ -44,7 +44,10 @@ import {
   publicUser,
   sessionCookie,
 } from './auth.js';
-import { issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail } from './otp.js';
+import {
+  issueOtp, consumeOtp, verifyGoogleIdToken, supportEmail, sendMail,
+  sendMailReconnectNotice, checkMailHealth,
+} from './otp.js';
 import { hardenResponse } from './security.js';
 import { runAutoCleanup, deleteReceiptObject, deleteUserReceipts, deleteFamilyReceipts } from './cleanup.js';
 import { handleTripsRequest, handleTripWsConnection, runTripCron, canAccessTripReceipt, tripEntitlements } from './trips.js';
@@ -3530,6 +3533,9 @@ async function adminMailCallback(request, env) {
       scopes: granted.scopes,
       by: admin.id,
     });
+    // Tell the admin mailbox that the reconnect finished. This mail is sent
+    // with the new token and never blocks the redirect.
+    await sendMailReconnectNotice(env, { accountEmail: granted.accountEmail || '' });
     return back('mail=connected');
   } catch (error) {
     await markMailBroken(env, error.message);
@@ -3828,6 +3834,11 @@ export default {
       await runTripCron(env);
     } catch (error) {
       console.error('Trip cron failed:', error?.message || error);
+    }
+    try {
+      await checkMailHealth(env);
+    } catch (error) {
+      console.error('Mail health check failed:', error?.message || error);
     }
   },
   async fetch(request, env, ctx) {

@@ -97,10 +97,14 @@ export async function markMailBroken(env, message) {
   const text = String(message || 'Unknown error').slice(0, 400);
   try {
     await ensureTable(env);
+    const before = await mailCredential(env);
+    // True only when the account changes from healthy to broken, so callers
+    // send one disconnect mail per outage instead of one per failed send.
+    const firstBreak = !before || before.status !== 'invalid';
     await env.DB.prepare(`UPDATE mail_credentials
       SET status = 'invalid', last_error = ?, last_error_at = ?, updated_at = ?
       WHERE provider = ?`).bind(text, Date.now(), Date.now(), PROVIDER).run();
-    if (!(await mailCredential(env))) {
+    if (!before) {
       await env.DB.prepare(`INSERT INTO mail_credentials
           (provider, status, last_error, last_error_at, updated_at)
         VALUES (?, 'invalid', ?, ?, ?)
@@ -109,8 +113,10 @@ export async function markMailBroken(env, message) {
           last_error_at = excluded.last_error_at, updated_at = excluded.updated_at`)
         .bind(PROVIDER, text, Date.now(), Date.now()).run();
     }
+    return firstBreak;
   } catch {
     // Diagnostics must never break the sign-up path.
+    return false;
   }
 }
 
@@ -160,7 +166,7 @@ export async function mailStatus(env, redirectUri) {
     client_secret_present: Boolean(env.GMAIL_CLIENT_SECRET),
     has_token: stored || secret,
     source,
-    status: stored ? status : (secret ? 'ok' : 'missing'),
+    status: status === 'invalid' ? 'invalid' : (stored || secret ? 'ok' : 'missing'),
     account_email: row?.account_email || '',
     last_error: row?.last_error || '',
     last_error_at: row?.last_error_at || null,
