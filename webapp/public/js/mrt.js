@@ -10,7 +10,7 @@
  * after the change and moves only the difference onto the card.
  */
 
-import { getAll, getRow, getSettings, putRow, softDeleteRow } from './db-offline.js';
+import { getAll, getMeta, getRow, getSettings, putRow, setMeta, softDeleteRow } from './db-offline.js';
 import { currencyInfo, walletCurrency } from './ui.js';
 import { t } from './i18n.js';
 import { calculateMrtFare, getMrtStation } from './mrt-fare.js';
@@ -19,6 +19,11 @@ import { calculateMrtFare, getMrtStation } from './mrt-fare.js';
 const LEGACY_MRT_CURRENCY = 'MRT';
 export const MRT_RECHARGE_CATEGORY = 'cat_mrt_recharge';
 export const MRT_TRANSPORT_CATEGORY = 'cat_transport';
+// Link refs keep a top-up and the card income row that it created together.
+// Scan refs use `mrt:<idm>:<uid>`, so these prefixes never clash with them.
+const MRT_TOPUP_CARD_REF_PREFIX = 'mrt:topup-card:';
+const MRT_TOPUP_SRC_REF_PREFIX = 'mrt:topup-src:';
+const MRT_TOPUP_MATCH_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 /** MRT wallets use the transit card look in the dashboard widget. */
 export const MRT_CARD_COLOR = '#0f766e';
@@ -167,21 +172,189 @@ async function rechargeValue(row, card) {
   return units(row.amount_minor, currency);
 }
 
+function cardTopUpRow(tx, cardId) {
+  return Boolean(tx && !tx.deleted_at && tx.wallet_id === cardId
+    && tx.type === 'income' && tx.category_id === MRT_RECHARGE_CATEGORY);
+}
+
+function sourceTopUpRow(tx, cardId) {
+  return Boolean(tx && !tx.deleted_at && tx.wallet_id && tx.wallet_id !== cardId
+    && tx.type === 'expense' && tx.category_id === MRT_RECHARGE_CATEGORY);
+}
+
+/** A card income row that a manual top-up made, not one imported by a scan. */
+function manualCardTopUpRow(tx, cardId) {
+  if (!cardTopUpRow(tx, cardId)) return false;
+  const ref = String(tx.external_ref || '');
+  return !ref || ref.startsWith(MRT_TOPUP_SRC_REF_PREFIX);
+}
+
+function topUpCardRef(cardTxId) {
+  return `${MRT_TOPUP_CARD_REF_PREFIX}${cardTxId}`;
+}
+
+/** Value of one source top-up as card-currency minor units. */
+async function rechargeMinor(row, card) {
+  const value = await rechargeValue(row, card);
+  if (!value) return 0;
+  return Math.round(value * (10 ** currencyInfo(walletCurrency(card)).decimals));
+}
+
+/** Card income row linked to a source top-up, or null. */
+function linkedCardTopUp(source, cardRows) {
+  const ref = String(source?.external_ref || '');
+  if (ref.startsWith(MRT_TOPUP_CARD_REF_PREFIX)) {
+    const id = ref.slice(MRT_TOPUP_CARD_REF_PREFIX.length);
+    const row = cardRows.find((item) => item.id === id);
+    if (row) return row;
+  }
+  // Deterministic ids make the backfill safe on more than one device.
+  return cardRows.find((item) => item.id === `mrt_${source?.id}`
+    || item.external_ref === `${MRT_TOPUP_SRC_REF_PREFIX}${source?.id}`) || null;
+}
+
+function cardTopUpBelongsToOther(row, sources, sourceId) {
+  return sources.some((source) => source.id !== sourceId
+    && (String(source.external_ref || '') === topUpCardRef(row.id)
+      || row.id === `mrt_${source.id}`
+      || String(row.external_ref || '') === `${MRT_TOPUP_SRC_REF_PREFIX}${source.id}`));
+}
+
 /**
- * Move the difference between `before` and `after` onto the MRT card.
- * Pass null for a new row or for a deleted row.
+ * Find the card income row for one source top-up: first the stored link, then
+ * an unlinked card top-up with the same amount near the same time. This stops
+ * a manual top-up and a scanned top-up for the same payment from both staying.
+ */
+function pickCardTopUpForSource(source, amountMinor, cardRows, sources, usedIds = new Set()) {
+  if (!amountMinor) return null;
+  const direct = linkedCardTopUp(source, cardRows);
+  if (direct && !usedIds.has(direct.id)) return direct;
+  const when = Number(source?.transaction_at) || 0;
+  const matches = cardRows.filter((row) => !usedIds.has(row.id)
+    && !cardTopUpBelongsToOther(row, sources, source.id)
+    && Number(row.amount_minor) === amountMinor);
+  const near = matches
+    .map((row) => ({ row, gap: Math.abs((Number(row.transaction_at) || 0) - when) }))
+    .filter((item) => item.gap <= MRT_TOPUP_MATCH_WINDOW_MS)
+    .sort((a, b) => a.gap - b.gap);
+  return near.length ? near[0].row : null;
+}
+
+/**
+ * Make sure every source top-up has one card income row and one stored link.
+ * Used by scans and by the one-time backfill for top-ups made before this
+ * behaviour existed. New rows never touch the opening balance on a scan; the
+ * balance adjustment at the end of the scan still makes the card match.
+ */
+async function reconcileMrtTopUpRows(card, { createMissing = false, adjustOpening = false } = {}) {
+  const live = liveRows(await getAll('transactions'));
+  const cardRows = live.filter((tx) => cardTopUpRow(tx, card.id));
+  const sources = live.filter((tx) => sourceTopUpRow(tx, card.id))
+    .sort((a, b) => (Number(a.transaction_at) || 0) - (Number(b.transaction_at) || 0));
+  const usedIds = new Set();
+  let createdCount = 0;
+  let createdMinor = 0;
+  for (const source of sources) {
+    const amountMinor = await rechargeMinor(source, card);
+    if (!amountMinor) continue;
+    let row = pickCardTopUpForSource(source, amountMinor, cardRows, sources, usedIds);
+    if (row) {
+      usedIds.add(row.id);
+    } else if (createMissing) {
+      row = await putRow('transactions', {
+        id: `mrt_${source.id}`,
+        type: 'income',
+        category_id: MRT_RECHARGE_CATEGORY,
+        wallet_id: card.id,
+        amount_minor: amountMinor,
+        note: 'Metro top-up',
+        transaction_at: Number(source.transaction_at) || Date.now(),
+        is_pending: 0,
+        external_ref: `${MRT_TOPUP_SRC_REF_PREFIX}${source.id}`,
+      });
+      cardRows.push(row);
+      usedIds.add(row.id);
+      createdCount += 1;
+      createdMinor += amountMinor;
+    } else {
+      continue;
+    }
+    const linkedRef = topUpCardRef(row.id);
+    const fresh = await getRow('transactions', source.id);
+    if (fresh && !fresh.deleted_at && String(fresh.external_ref || '') !== linkedRef) {
+      await putRow('transactions', { ...fresh, external_ref: linkedRef });
+    }
+  }
+  if (adjustOpening && createdMinor > 0) {
+    const freshCard = await getRow('wallets', card.id) || card;
+    await putRow('wallets', {
+      ...freshCard,
+      opening_balance_minor: (Number(freshCard.opening_balance_minor) || 0) - createdMinor,
+    });
+  }
+  return { created: createdCount, createdMinor };
+}
+
+/**
+ * Move a manual top-up onto the MRT card as a card income row.
+ * Pass null for a new row or for a deleted row. The source wallet expense
+ * stays as it is; the card gets one linked income row instead.
  */
 export async function syncMrtCard(before = null, after = null, cardOverride = null) {
   const card = cardOverride || await mrtCardWallet();
   if (!card) return null;
-  const delta = (await rechargeValue(after, card)) - (await rechargeValue(before, card));
-  if (!delta) return null;
-  const cardMinor = Math.round(delta * (10 ** currencyInfo(walletCurrency(card)).decimals));
-  if (!cardMinor) return null;
-  return putRow('wallets', {
-    ...card,
-    opening_balance_minor: (Number(card.opening_balance_minor) || 0) + cardMinor,
-  });
+  const beforeMinor = await rechargeMinor(before, card);
+  const afterMinor = await rechargeMinor(after, card);
+  if (!beforeMinor && !afterMinor) return null;
+
+  const live = liveRows(await getAll('transactions'));
+  const cardRows = live.filter((tx) => cardTopUpRow(tx, card.id));
+  const sources = live.filter((tx) => sourceTopUpRow(tx, card.id));
+  let linked = afterMinor
+    ? pickCardTopUpForSource(after, afterMinor, cardRows, sources)
+    : pickCardTopUpForSource(before, beforeMinor, cardRows, sources);
+  if (!linked && afterMinor && before && beforeMinor) {
+    linked = pickCardTopUpForSource(before, beforeMinor, cardRows, sources);
+  }
+
+  // The source top-up was deleted or changed to another type/category/wallet.
+  if (beforeMinor && !afterMinor) {
+    if (linked) await softDeleteRow('transactions', linked.id);
+    if (after) {
+      const fresh = await getRow('transactions', after.id);
+      if (fresh && !fresh.deleted_at && String(fresh.external_ref || '').startsWith(MRT_TOPUP_CARD_REF_PREFIX)) {
+        await putRow('transactions', { ...fresh, external_ref: null });
+      }
+    }
+    return null;
+  }
+  if (!afterMinor || !after) return null;
+
+  const when = Number(after.transaction_at) || Date.now();
+  if (!linked) {
+    linked = await putRow('transactions', {
+      id: `mrt_${after.id}`,
+      type: 'income',
+      category_id: MRT_RECHARGE_CATEGORY,
+      wallet_id: card.id,
+      amount_minor: afterMinor,
+      note: 'Metro top-up',
+      transaction_at: when,
+      is_pending: 0,
+      external_ref: `${MRT_TOPUP_SRC_REF_PREFIX}${after.id}`,
+    });
+  } else {
+    const patch = {};
+    if (Number(linked.amount_minor) !== afterMinor) patch.amount_minor = afterMinor;
+    if ((Number(linked.transaction_at) || 0) !== when) patch.transaction_at = when;
+    if (Object.keys(patch).length) linked = await putRow('transactions', { ...linked, ...patch });
+  }
+  const freshSource = await getRow('transactions', after.id) || after;
+  const linkRef = topUpCardRef(linked.id);
+  if (String(freshSource.external_ref || '') !== linkRef) {
+    await putRow('transactions', { ...freshSource, external_ref: linkRef });
+  }
+  return linked;
 }
 
 /* ------------------------------ Metro Card ------------------------------ */
@@ -220,6 +393,22 @@ export async function migrateLegacyMrtWallets() {
       });
     }
   }
+}
+
+/**
+ * One-time backfill: older top-ups only raised the card opening balance, so
+ * they never appeared in Card Insights income. Create one linked card income
+ * row for each old source top-up and lower the opening balance by the same
+ * amount so the card balance does not change.
+ */
+export async function migrateMrtTopUpIncome() {
+  const done = await getMeta('mrt_topup_income_v1', false);
+  if (done) return 0;
+  const card = await mrtCardWallet();
+  if (!card) return 0;
+  const result = await reconcileMrtTopUpRows(card, { createMissing: true, adjustOpening: true });
+  await setMeta('mrt_topup_income_v1', true);
+  return result.created;
 }
 
 /**
@@ -306,6 +495,10 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     for (const tx of allTransactions) {
       if (!tx || tx.deleted_at || tx.wallet_id !== wallet.id) continue;
       if ((Number(tx.transaction_at) || 0) < cutoff) continue;
+      // A manual top-up is a card income row paired with its source wallet
+      // expense. Keep it, and let the scan match its trip instead of adding a
+      // second row for the same payment.
+      if (manualCardTopUpRow(tx, wallet.id)) continue;
       await softDeleteRow('transactions', tx.id);
       replaced += 1;
     }
@@ -314,6 +507,8 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
   // before the fresh scanned rows are inserted.
   const liveTransactions = liveRows(await getAll('transactions'));
   const knownRefs = new Set(liveTransactions.map((tx) => tx.external_ref).filter(Boolean));
+  const manualTopUps = liveTransactions.filter((tx) => manualCardTopUpRow(tx, wallet.id));
+  const usedManualTopUps = new Set();
   let imported = 0;
   let skipped = 0;
   for (const trip of scanPayload.trips || []) {
@@ -325,8 +520,22 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     // IDm + card sequence is unique: a repeat scan never duplicates a row.
     const ref = `mrt:${idm}:${trip.uid || trip.txSeq}`;
     if (knownRefs.has(ref)) { skipped += 1; continue; }
-    knownRefs.add(ref);
     const isTopup = trip.type === 'topup';
+    const amountMinor = Math.round(Math.max(0, Number(trip.amountBdt) || 0) * baseFactor());
+    if (isTopup) {
+      // The same payment may already be in the ledger from a manual top-up.
+      const matched = manualTopUps
+        .filter((row) => !usedManualTopUps.has(row.id) && Number(row.amount_minor) === amountMinor)
+        .map((row) => ({ row, gap: Math.abs((Number(row.transaction_at) || 0) - tripTime) }))
+        .filter((item) => item.gap <= MRT_TOPUP_MATCH_WINDOW_MS)
+        .sort((a, b) => a.gap - b.gap)[0];
+      if (matched) {
+        usedManualTopUps.add(matched.row.id);
+        skipped += 1;
+        continue;
+      }
+    }
+    knownRefs.add(ref);
     const from = getMrtStation(trip.fromStationId);
     const to = getMrtStation(trip.toStationId);
     const route = !isTopup && from && to ? `${from.en} → ${to.en}` : '';
@@ -334,7 +543,7 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
       type: isTopup ? 'income' : 'expense',
       category_id: isTopup ? MRT_RECHARGE_CATEGORY : MRT_TRANSPORT_CATEGORY,
       wallet_id: wallet.id,
-      amount_minor: Math.round(Math.max(0, Number(trip.amountBdt) || 0) * baseFactor()),
+      amount_minor: amountMinor,
       note: isTopup ? 'Metro top-up' : (route || 'Metro ride'),
       transaction_at: tripTime,
       is_pending: 0,
@@ -342,6 +551,11 @@ export async function applyMrtScanResult(scanPayload, data = null, { cardType = 
     });
     imported += 1;
   }
+
+  // Re-link manual top-ups after the scan replaced today's card rows. This
+  // also creates a missing card row for any source top-up, without changing
+  // the opening balance here: the balance step below sets the exact card value.
+  await reconcileMrtTopUpRows(wallet, { createMissing: true, adjustOpening: false });
 
   // The card is the source of truth for its balance; shift the opening balance
   // by the difference so walletBalances() shows exactly the card value. When

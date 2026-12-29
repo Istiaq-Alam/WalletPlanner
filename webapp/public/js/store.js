@@ -7,7 +7,7 @@
 
 import { getAll, getSettings } from './db-offline.js';
 import { monthBounds, sumBy, walletCurrency } from './ui.js';
-import { isMetroWallet, migrateLegacyMrtWallets } from './mrt.js';
+import { isMetroWallet, migrateLegacyMrtWallets, migrateMrtTopUpIncome } from './mrt.js';
 
 export function live(rows) {
   return (rows || []).filter((row) => !row.deleted_at);
@@ -16,6 +16,9 @@ export function live(rows) {
 export async function loadAll() {
   // Old builds kept Metro cards in a separate MRT currency; convert first.
   await migrateLegacyMrtWallets();
+  // Old top-ups only raised the card opening balance; give each one a card
+  // income row once so Card Insights shows it.
+  await migrateMrtTopUpIncome();
   const [categories, wallets, transactions, transfers, budgets, budgetDetails, recurring, goals, goalDetails] = await Promise.all([
     getAll('categories'),
     getAll('wallets'),
