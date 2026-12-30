@@ -617,7 +617,7 @@ body.is-walletner-open { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 280px;
+  max-width: min(420px, 82vw);
   padding: 8px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
