@@ -264,6 +264,10 @@ function otpEmail({ toEmail, toName, otpCode, purpose, support }) {
   return { subject, html, text };
 }
 
+function wrapBase64(value) {
+  return (String(value || '').replace(/\s+/g, '').match(/.{1,76}/g) || ['']).join('\r\n');
+}
+
 function base64Lines(text) {
   let binary = '';
   const bytes = encoder.encode(text);
@@ -293,11 +297,12 @@ function htmlToPlain(html) {
     .trim();
 }
 
-/** RFC 2822 multipart/alternative message, base64url encoded for the Gmail API. */
-function rawMessage({ from, replyTo, to, subject, html, text }) {
-  const boundary = `wp-alt-${crypto.randomUUID()}`;
+/** RFC 2822 multipart/alternative or multipart/mixed message for Gmail. */
+function rawMessage({ from, replyTo, to, subject, html, text, attachments = [] }) {
+  const altBoundary = `wp-alt-${crypto.randomUUID()}`;
+  const mixedBoundary = `wp-mix-${crypto.randomUUID()}`;
   const plain = String(text || '').trim() || htmlToPlain(html);
-  const lines = [
+  const headers = [
     `From: WalletPlanner <${from}>`,
     `Reply-To: ${replyTo}`,
     `To: ${to}`,
@@ -310,28 +315,60 @@ function rawMessage({ from, replyTo, to, subject, html, text }) {
     'Organization: WalletPlanner',
     'Content-Language: en',
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    '',
-    `--${boundary}`,
+  ];
+  const alternative = [
+    `--${altBoundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
     '',
     base64Lines(plain),
     '',
-    `--${boundary}`,
+    `--${altBoundary}`,
     'Content-Type: text/html; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
     '',
     base64Lines(html),
     '',
-    `--${boundary}--`,
-    '',
+    `--${altBoundary}--`,
   ];
+  const lines = Array.isArray(attachments) && attachments.length
+    ? [
+      ...headers,
+      `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+      '',
+      `--${mixedBoundary}`,
+      `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+      '',
+      ...alternative,
+      '',
+      ...attachments.flatMap((attachment) => {
+        const filename = String(attachment.filename || 'attachment').replace(/["\r\n]/g, '');
+        const mime = String(attachment.contentType || 'application/octet-stream').replace(/[^\w.+/-]/g, '');
+        return [
+          `--${mixedBoundary}`,
+          `Content-Type: ${mime}; name="${filename}"`,
+          `Content-Disposition: attachment; filename="${filename}"`,
+          'Content-Transfer-Encoding: base64',
+          '',
+          wrapBase64(attachment.contentBase64),
+          '',
+        ];
+      }),
+      `--${mixedBoundary}--`,
+      '',
+    ]
+    : [
+      ...headers,
+      `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+      '',
+      ...alternative,
+      '',
+    ];
   return bytesToB64url(encoder.encode(lines.join('\r\n')));
 }
 
 /** Send through Resend when RESEND_API_KEY and MAIL_FROM are set. */
-async function sendViaResend(env, { to, subject, html, text }) {
+async function sendViaResend(env, { to, subject, html, text, attachments = [] }) {
   const body = {
     from: String(env.MAIL_FROM || '').trim(),
     to: [to],
@@ -339,6 +376,13 @@ async function sendViaResend(env, { to, subject, html, text }) {
     html,
     text: String(text || '').trim() || htmlToPlain(html) || `WalletPlanner notification: ${subject}`,
   };
+  if (attachments.length) {
+    body.attachments = attachments.map((attachment) => ({
+      filename: attachment.filename,
+      content: attachment.contentBase64,
+      content_type: attachment.contentType || 'application/octet-stream',
+    }));
+  }
   const replyTo = supportEmail(env);
   if (replyTo) body.reply_to = replyTo;
   const response = await fetch('https://api.resend.com/emails', {
@@ -400,17 +444,24 @@ export async function sendGmailOtp(env, { toEmail, toName, otpCode, purpose }) {
  * clear subject and a readable text body so mail filters trust it.
  * Throws with the mail provider's reason.
  */
-export async function sendMail(env, { to, subject, html, text }) {
+export async function sendMail(env, { to, subject, html, text, attachments = [] }) {
   const support = supportEmail(env);
   const cleanSubject = String(subject || '').replace(/[\r\n]+/g, ' ').trim() || 'WalletPlanner notification';
   const htmlBody = String(html || '');
   let plainText = String(text || '').trim() || htmlToPlain(htmlBody);
   if (!plainText) plainText = `WalletPlanner notification: ${cleanSubject}`;
+  const cleanAttachments = (Array.isArray(attachments) ? attachments : [])
+    .filter((attachment) => attachment?.filename && attachment?.contentBase64)
+    .map((attachment) => ({
+      filename: String(attachment.filename).slice(0, 180),
+      contentType: String(attachment.contentType || 'application/octet-stream').slice(0, 100),
+      contentBase64: String(attachment.contentBase64),
+    }));
   if (resendConfigured(env)) {
-    await sendViaResend(env, { to, subject: cleanSubject, html: htmlBody, text: plainText });
+    await sendViaResend(env, { to, subject: cleanSubject, html: htmlBody, text: plainText, attachments: cleanAttachments });
     return { ok: true };
   }
-  const raw = rawMessage({ from: support, replyTo: support, to, subject: cleanSubject, html: htmlBody, text: plainText });
+  const raw = rawMessage({ from: support, replyTo: support, to, subject: cleanSubject, html: htmlBody, text: plainText, attachments: cleanAttachments });
   const token = await gmailAccessToken(env);
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',

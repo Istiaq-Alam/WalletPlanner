@@ -4,13 +4,13 @@
  */
 
 import {
-  escapeHtml, icon, toast, openSheet, closeSheet, setBusy, fmtMoney, fmtDate,
+  escapeHtml, icon, toast, openSheet, closeSheet, setBusy, fmtMoney, fmtDate, confirmSheet,
   parseAmountToMinor, currencyName, todayInputValue, inputValueToMs, CURRENCIES,
 } from '../ui.js';
 import { t, localizeDigits } from '../i18n.js';
 import { getMeta, setMeta, getTripState, applyTripSnapshot, getActiveUserId } from '../db-offline.js';
 import { request, isOnline, refreshTrips, refreshEntitlements, refreshPremiumCache, syncNow } from '../api.js';
-import { tripSummary, canCreateTrip, TRIP_CATEGORY_DEFAULTS } from '../trip-store.js';
+import { tripSummary, canCreateTrip, TRIP_CATEGORY_DEFAULTS, canManageTrip } from '../trip-store.js';
 import { navigate } from '../router.js';
 import { openPremiumSheet } from './family.js';
 
@@ -31,18 +31,28 @@ function stateFromLocal(state) {
 function tripCardHtml(trip, data) {
   const summary = tripSummary(trip, data.members, data.categoryBudgets, data.transactions);
   const currency = trip.currency || 'BDT';
-  const expired = trip.status === 'chat_expired';
-  const isHead = (trip.my_role || trip.role) === 'head';
+  const role = trip.my_role || trip.role || 'member';
+  const archived = Boolean(trip.archived_at) || trip.status === 'archived';
+  const validUntil = Number(trip.valid_until || 0);
+  const expired = !archived && (trip.status === 'chat_expired' || (validUntil > 0 && validUntil <= Date.now()));
+  const expiring = !archived && !expired && validUntil > 0 && validUntil <= Date.now() + 3 * 86400000;
+  const isHead = role === 'head';
+  const isModerator = canManageTrip({ role });
+  const showDelete = archived && isModerator;
+  const showEdit = isHead && !archived && !expired;
+  const hasAction = showDelete || showEdit;
+  const statusClass = archived ? 'is-archived' : expired ? 'is-expired' : expiring ? 'is-warn' : 'is-active';
+  const statusLabel = archived ? t('trip.statusArchived') : expired ? t('trip.statusExpired') : expiring ? t('trip.expiringSoon') : t('trip.statusActive');
   return `
-    <div class="trip-card-wrap${isHead ? ' has-edit' : ''}">
-      <a class="card trip-card pressable" href="/trip/${encodeURIComponent(trip.id)}" data-route="/trip/${escapeHtml(trip.id)}">
+    <div class="trip-card-wrap${hasAction ? ' has-edit' : ''}${archived ? ' is-archived' : ''}">
+      <a class="card trip-card pressable${archived ? ' is-archived' : ''}" href="/trip/${encodeURIComponent(trip.id)}" data-route="/trip/${escapeHtml(trip.id)}">
         <div class="trip-card-head">
           <span class="tile tile-teal">${icon('plane', 22)}</span>
           <div class="trip-card-main">
             <span class="trip-card-title">${escapeHtml(trip.name)}</span>
             <span class="field-hint">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</span>
           </div>
-          <span class="trip-status ${expired ? 'is-expired' : 'is-active'}">${escapeHtml(expired ? t('trip.statusExpired') : t('trip.statusActive'))}</span>
+          <span class="trip-status ${statusClass}">${escapeHtml(statusLabel)}</span>
         </div>
         <div class="trip-card-stats">
           <span><small>${t('trip.budgetLabel')}</small><strong>${escapeHtml(fmtMoney(summary.totalBudgetMinor, { currency, decimals: 0 }))}</strong></span>
@@ -50,7 +60,8 @@ function tripCardHtml(trip, data) {
           <span><small>${t('trip.remainingLabel')}</small><strong>${escapeHtml(fmtMoney(summary.netRemainingMinor, { currency, decimals: 0 }))}</strong></span>
         </div>
       </a>
-      ${isHead ? `<button class="icon-btn trip-card-edit" type="button" data-trip-edit="${escapeHtml(trip.id)}" aria-label="${escapeHtml(t('trip.editTrip'))}" title="${escapeHtml(t('trip.editTrip'))}">${icon('edit', 17)}</button>` : ''}
+      ${showDelete ? `<button class="icon-btn trip-card-edit is-danger" type="button" data-trip-delete-card="${escapeHtml(trip.id)}" aria-label="${escapeHtml(t('trip.deleteTrip'))}" title="${escapeHtml(t('trip.deleteTrip'))}">${icon('trash', 17)}</button>` : ''}
+      ${showEdit ? `<button class="icon-btn trip-card-edit" type="button" data-trip-edit="${escapeHtml(trip.id)}" aria-label="${escapeHtml(t('trip.editTrip'))}" title="${escapeHtml(t('trip.editTrip'))}">${icon('edit', 17)}</button>` : ''}
     </div>`;
 }
 
@@ -61,7 +72,16 @@ export async function render(root) {
     const max = Number(data.quota?.max ?? data.entitlements?.max_trips_per_month ?? 2);
     const used = Number(data.quota?.used ?? data.entitlements?.trips_used_this_month ?? 0);
     const unread = (data.notifications || []).filter((row) => !row.read_at).length;
-    const trips = (data.trips || []).slice().sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+    const trips = (data.trips || []).slice().sort((a, b) => (
+      Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at))
+      || Number(b.created_at || 0) - Number(a.created_at || 0)
+    ));
+    const now = Date.now();
+    const expiringTrips = trips.filter((trip) => {
+      if (trip.archived_at || trip.status === 'chat_expired' || trip.status === 'archived') return false;
+      const validUntil = Number(trip.valid_until || 0);
+      return validUntil > now && validUntil <= now + 3 * 86400000;
+    });
     root.className = 'view view-trips';
     root.innerHTML = `
       <div class="page-head trip-head">
@@ -77,6 +97,13 @@ export async function render(root) {
         <span class="trip-quota-pill">${icon('sparkles', 14)} ${escapeHtml(t('trip.quota', { used: localizeDigits(String(used)), max: localizeDigits(String(max)) }))}</span>
         <span class="field-hint">${escapeHtml(t('trip.quotaHint'))}</span>
       </section>
+
+      ${expiringTrips.length ? `<div class="card trip-expiry-alert" role="status">
+        ${icon('clock', 18)}
+        <div class="trip-expiry-alert-text">
+          ${expiringTrips.map((trip) => `<span>${escapeHtml(t('trip.expiryAlert', { name: trip.name, date: fmtDate(Number(trip.valid_until), 'long') }))}</span>`).join('')}
+        </div>
+      </div>` : ''}
 
       <div class="trip-actions">
         <button class="btn primary" type="button" data-trip-create>${icon('plus', 17)} ${escapeHtml(t('trip.create'))}</button>
@@ -125,6 +152,33 @@ export async function render(root) {
             paint();
           },
         });
+      });
+    });
+    root.querySelectorAll('[data-trip-delete-card]').forEach((button) => {
+      button.addEventListener('click', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const trip = (data.trips || []).find((row) => row.id === button.dataset.tripDeleteCard);
+        if (!trip) return;
+        const ok = await confirmSheet({
+          title: t('trip.deleteTitle'),
+          message: t('trip.deleteWarning', { name: trip.name }),
+          confirmLabel: t('trip.deleteForever'),
+          danger: true,
+        });
+        if (!ok) return;
+        if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+        try {
+          await request(`/api/trips/${encodeURIComponent(trip.id)}`, {
+            method: 'DELETE', body: { confirmName: trip.name }, timeout: 30_000,
+          });
+          await refreshTrips();
+          data = stateFromLocal(await getTripState());
+          paint();
+          toast(t('trip.deleted'));
+        } catch (error) {
+          toast(error.message || t('trip.deleteFailed'), 'error');
+        }
       });
     });
     root.querySelectorAll('[data-route]').forEach((link) => {

@@ -8,9 +8,12 @@
 import { signJwt, verifyJwt } from './auth.js';
 import { sendMail } from './otp.js';
 import { sendChatPush } from './notifications.js';
+import { buildTripReportPdfBase64 } from './trip-pdf.js';
 
 const TRIP_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const TRIP_ARCHIVE_AFTER_MS = 24 * 60 * 60 * 1000;
+const TRIP_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TRIP_WALLET_ONLY = new Set(['MRT']);
 const TRIP_CURRENCIES = new Set(['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD', 'PKR', 'LKR', 'NPR']);
 const TRIP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -143,6 +146,43 @@ function sanitizeTx(row) {
   return row ? { ...row, deleted_at: row.deleted_at ? Number(row.deleted_at) : null } : row;
 }
 
+/** Closed trips are read-only. Archived trips keep the closed state. */
+function isTripClosed(trip, now = nowMs()) {
+  if (!trip) return false;
+  if (trip.status === 'chat_expired' || trip.archived_at) return true;
+  const validUntil = Number(trip.valid_until || 0);
+  return validUntil > 0 && validUntil <= now;
+}
+
+function closedTripFail() {
+  return fail(410, 'This WalletTrip is closed. It is read-only now.', 'trip_closed');
+}
+
+async function tripRecipients(env, tripId) {
+  const { results = [] } = await env.DB.prepare(
+    `SELECT DISTINCT u.id, u.email, u.name
+       FROM trip_members tm
+       JOIN users u ON u.id = tm.user_id
+      WHERE tm.trip_id = ? AND tm.is_guest = 0
+        AND u.deleted_at IS NULL AND u.email IS NOT NULL AND u.email != ''`
+  ).bind(tripId).all();
+  return results;
+}
+
+async function loadTripReportData(env, trip) {
+  const [membersRes, budgetsRes, txRes] = await Promise.all([
+    env.DB.prepare('SELECT * FROM trip_members WHERE trip_id = ? ORDER BY joined_at ASC').bind(trip.id).all(),
+    env.DB.prepare('SELECT * FROM trip_category_budgets WHERE trip_id = ? ORDER BY label ASC').bind(trip.id).all(),
+    env.DB.prepare('SELECT * FROM trip_transactions WHERE trip_id = ? ORDER BY tx_at ASC').bind(trip.id).all(),
+  ]);
+  return {
+    trip,
+    members: membersRes.results || [],
+    categoryBudgets: budgetsRes.results || [],
+    transactions: (txRes.results || []).filter((row) => !row.deleted_at).map(sanitizeTx),
+  };
+}
+
 async function tripPayload(env, trip, viewerId, viewerMember) {
   const [membersRes, budgetsRes, txRes, invitesRes, messagesRes] = await Promise.all([
     env.DB.prepare(
@@ -162,7 +202,14 @@ async function tripPayload(env, trip, viewerId, viewerMember) {
   const invites = invitesRes.results || [];
   return {
     // The app reads invites from the trip row, so keep them there as well.
-    trip: { ...trip, can_manage: isManager(viewerMember) ? 1 : 0, my_role: viewerMember?.role || 'member', invites },
+    trip: {
+      ...trip,
+      can_manage: isManager(viewerMember) ? 1 : 0,
+      my_role: viewerMember?.role || 'member',
+      archived: trip.archived_at ? 1 : 0,
+      closed: isTripClosed(trip) ? 1 : 0,
+      invites,
+    },
     members: (membersRes.results || []).map((row) => sanitizeMember(row, viewerId)),
     category_budgets: budgetsRes.results || [],
     transactions: (txRes.results || []).filter((row) => !row.deleted_at).map(sanitizeTx),
@@ -223,38 +270,155 @@ async function insertNotification(env, { userId, tripId, kind, title, body, now 
   return id;
 }
 
-async function notifyTripHead(env, trip, { kind, title, body, now, email = false }) {
-  await insertNotification(env, { userId: trip.owner_user_id, tripId: trip.id, kind, title, body, now });
-  if (!email) return;
-  try {
-    const owner = await env.DB.prepare('SELECT email, name FROM users WHERE id = ?').bind(trip.owner_user_id).first();
-    if (owner?.email) {
+async function notifyTripMembers(env, trip, { kind, title, body, now, email = false }) {
+  const recipients = await tripRecipients(env, trip.id);
+  const userIds = recipients.length ? recipients.map((row) => row.id) : [trip.owner_user_id];
+  for (const userId of userIds) {
+    await insertNotification(env, { userId, tripId: trip.id, kind, title, body, now });
+  }
+  if (!email) return recipients.length || 1;
+  for (const recipient of recipients) {
+    if (!recipient.email) continue;
+    try {
       const subjectLine = `${title} — ${trip.name}`;
       const text = [
-        `Hello ${owner.name || owner.email},`,
+        `Hello ${recipient.name || recipient.email},`,
         '',
         title,
         '',
         body,
         '',
-        'Open WalletPlanner, go to WalletTrip, to export your PDF or Excel report.',
+        'Open WalletPlanner, go to WalletTrip, to view or export your PDF or Excel report.',
         '',
         'WalletPlanner - WalletTrip',
       ].join('\r\n');
       await sendMail(env, {
-        to: owner.email,
+        to: recipient.email,
         subject: subjectLine,
         html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:20px">
           <h2 style="color:#078A6E">${esc(title)}</h2>
           <p style="color:#334155;line-height:1.5">${esc(body)}</p>
-          <p style="color:#64748b;font-size:13px">Open WalletPlanner → WalletTrip to export your PDF or Excel report.</p>
+          <p style="color:#64748b;font-size:13px">Open WalletPlanner → WalletTrip to view or export your PDF or Excel report.</p>
         </div>`,
         text,
       });
+    } catch (error) {
+      console.warn('Trip alert mail failed:', error?.message || error);
     }
-  } catch (error) {
-    console.warn('Trip warning mail failed:', error?.message || error);
   }
+  return recipients.length || 1;
+}
+
+/**
+ * Email the PDF trip report once to every registered member. Delivery rows
+ * stop a retry after a temporary mail failure from emailing the same member
+ * twice. Returns ok=false while any member still waits for the report.
+ */
+async function sendTripReportEmails(env, trip, now) {
+  const recipients = await tripRecipients(env, trip.id);
+  const deliveredRes = await env.DB.prepare(
+    'SELECT user_id FROM trip_report_deliveries WHERE trip_id = ?'
+  ).bind(trip.id).all().catch(() => ({ results: [] }));
+  const delivered = new Set((deliveredRes.results || []).map((row) => row.user_id));
+  const pending = recipients.filter((row) => !delivered.has(row.id));
+  const firstMail = !trip.report_mailed_at;
+
+  if (!pending.length) {
+    if (firstMail) {
+      await env.DB.prepare(
+        'UPDATE trips SET report_mailed_at = COALESCE(report_mailed_at, ?), updated_at = ? WHERE id = ?'
+      ).bind(now, now, trip.id).run();
+    }
+    return { ok: true, sent: 0, failed: 0, total: recipients.length };
+  }
+
+  const reportData = await loadTripReportData(env, trip);
+  const pdf = buildTripReportPdfBase64(reportData);
+  const appUrl = String(env.APP_URL || 'https://walletplanner.pages.dev').replace(/\/+$/, '');
+  let sent = 0;
+  let failed = 0;
+  for (const recipient of pending) {
+    if (!recipient.email) continue;
+    try {
+      const subject = `Your WalletTrip report is ready — ${trip.name}`;
+      const text = [
+        `Hello ${recipient.name || recipient.email},`,
+        '',
+        `Your trip "${trip.name}" has reached its expiry date and is now closed.`,
+        'The PDF report is attached to this email. The group chat has been removed; the ledger stays available in WalletPlanner.',
+        '',
+        'The trip will be archived 24 hours after expiry. If it is not deleted by a moderator, it will be removed automatically 30 days after archiving.',
+        '',
+        `Open WalletTrip: ${appUrl}/trips`,
+        '',
+        'WalletPlanner - WalletTrip',
+      ].join('\r\n');
+      const html = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:20px">
+        <h2 style="color:#078A6E">Your WalletTrip report is ready</h2>
+        <p style="color:#334155;line-height:1.55">Hello ${esc(recipient.name || recipient.email)},</p>
+        <p style="color:#334155;line-height:1.55">Your trip <strong>${esc(trip.name)}</strong> has reached its expiry date and is now closed. The PDF report is attached to this email.</p>
+        <p style="color:#334155;line-height:1.55">The group chat has been removed. The ledger stays available in WalletPlanner. The trip will be archived 24 hours after expiry and is removed automatically 30 days after archiving if a moderator does not delete it sooner.</p>
+        <a href="${esc(appUrl)}/trips" target="_blank" rel="noopener" style="display:inline-block;padding:11px 22px;border-radius:10px;background:#078A6E;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">Open WalletTrip</a>
+      </div>`;
+      await sendMail(env, {
+        to: recipient.email,
+        subject,
+        html,
+        text,
+        attachments: [{
+          filename: pdf.filename,
+          contentType: 'application/pdf',
+          contentBase64: pdf.base64,
+        }],
+      });
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO trip_report_deliveries (trip_id, user_id, sent_at) VALUES (?, ?, ?)'
+      ).bind(trip.id, recipient.id, now).run();
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      console.warn('Trip report mail failed:', recipient.email, error?.message || error);
+    }
+  }
+
+  if (failed === 0) {
+    await env.DB.prepare(
+      'UPDATE trips SET report_mailed_at = COALESCE(report_mailed_at, ?), updated_at = ? WHERE id = ?'
+    ).bind(now, now, trip.id).run();
+    if (firstMail) {
+      const title = 'WalletTrip report emailed';
+      const body = `The PDF report for "${trip.name}" was emailed to every member. The group chat is closed.`;
+      for (const recipient of recipients) {
+        await insertNotification(env, {
+          userId: recipient.id, tripId: trip.id, kind: 'trip_report', title, body, now,
+        });
+      }
+    }
+  }
+  return { ok: failed === 0, sent, failed, total: recipients.length };
+}
+
+/** Remove a trip from D1, R2, live rooms and local tombstones. */
+async function purgeTrip(env, tripId, now = nowMs()) {
+  const removedFiles = await deleteR2Prefix(env, `trips/${tripId}/`);
+  if (env.TRIP_ROOMS) {
+    try {
+      const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
+      await stub.fetch('https://trip-room/destroy', { method: 'POST' });
+    } catch { /* room may not exist */ }
+  }
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM trip_messages WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_transactions WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_category_budgets WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_members WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_invites WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_notifications WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trip_report_deliveries WHERE trip_id = ?').bind(tripId),
+    env.DB.prepare('DELETE FROM trips WHERE id = ?').bind(tripId),
+    env.DB.prepare('INSERT OR REPLACE INTO deleted_trips (trip_id, deleted_at) VALUES (?, ?)').bind(tripId, now),
+  ]);
+  return removedFiles;
 }
 
 /** Broadcast a frame to every live socket in a trip room. */
@@ -393,6 +557,7 @@ async function handleTripJoin(request, env, auth) {
   if (!invite) return fail(404, 'This invite code is expired or invalid', 'invite_not_found');
   const trip = await getTrip(env, invite.trip_id);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip, nowMs())) return closedTripFail();
   const now = nowMs();
   const existing = await getTripMember(env, trip.id, auth.user.id);
   if (!existing) {
@@ -418,6 +583,7 @@ async function handleTripPatch(request, env, auth, tripId) {
   if (!isManager(member)) return fail(403, 'Only the trip head can edit this trip', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const body = await readJson(request);
   const now = nowMs();
   const name = body.name === undefined ? trip.name : String(body.name || '').trim();
@@ -444,12 +610,11 @@ async function handleTripPatch(request, env, auth, tripId) {
   await env.DB.prepare(
     `UPDATE trips SET name = ?, currency = ?, start_date = ?, end_date = ?, valid_until = ?,
        planned_members = ?, total_budget_minor = ?, per_head_budget_minor = ?, report_footer_note = ?,
-       status = CASE WHEN ? <= ? AND status = 'chat_expired' THEN 'chat_expired' ELSE status END,
        updated_at = ?
      WHERE id = ?`
   ).bind(
     name, currency, startDate, endDate, Math.round(validUntil), planned, totalBudget, perHead, footer,
-    Math.round(validUntil), now, now, tripId,
+    now, tripId,
   ).run();
   if (Array.isArray(body.category_budgets)) {
     for (const item of body.category_budgets.slice(0, 20)) {
@@ -472,34 +637,19 @@ async function handleTripPatch(request, env, auth, tripId) {
 
 async function handleTripDelete(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
-  if (member.role !== 'head') return fail(403, 'Only the trip head can delete this trip', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  // After archiving, any moderator (head or co-admin) can delete the trip.
+  // An active trip still belongs to the head only.
+  const canDelete = trip.archived_at ? isManager(member) : member.role === 'head';
+  if (!canDelete) return fail(403, 'Only a trip moderator can delete this trip', 'forbidden');
   const body = await readJson(request);
   const confirmName = String(body.confirmName || body.confirm_name || '').trim();
   if (confirmName !== trip.name) return fail(422, 'Type the trip name to confirm deletion', 'confirm_name_mismatch');
 
   const now = nowMs();
-  // 1. R2 prefix purge.
-  const removedFiles = await deleteR2Prefix(env, `trips/${tripId}/`);
-  // 2. Close live sockets and clear room storage.
-  if (env.TRIP_ROOMS) {
-    try {
-      const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
-      await stub.fetch('https://trip-room/destroy', { method: 'POST' });
-    } catch { /* room may not exist */ }
-  }
-  // 3. D1 rows + tombstone. trip_quota_log stays for the monthly limit.
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM trip_messages WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trip_transactions WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trip_category_budgets WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trip_members WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trip_invites WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trip_notifications WHERE trip_id = ?').bind(tripId),
-    env.DB.prepare('DELETE FROM trips WHERE id = ?').bind(tripId),
-    env.DB.prepare('INSERT OR REPLACE INTO deleted_trips (trip_id, deleted_at) VALUES (?, ?)').bind(tripId, now),
-  ]);
+  // R2 files, live room, D1 rows and tombstone. trip_quota_log stays for the monthly limit.
+  const removedFiles = await purgeTrip(env, tripId, now);
   return json({ data: { id: tripId, deleted: true, removed_files: removedFiles, deleted_at: now } });
 }
 
@@ -507,6 +657,7 @@ async function handleTripMePatch(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const body = await readJson(request);
   const displayName = body.display_name === undefined
     ? member.display_name : String(body.display_name || '').trim().slice(0, 80);
@@ -609,6 +760,7 @@ async function handleTripInviteCreate(request, env, auth, tripId) {
   if (!isManager(member)) return fail(403, 'Only the trip head can create invites', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const body = await readJson(request);
 
   // Accept one or many emails: an array in `emails`, or comma/semicolon/newline
@@ -728,6 +880,9 @@ async function handleTripInviteCreate(request, env, auth, tripId) {
 async function handleTripInviteRevoke(env, auth, tripId, inviteId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   if (!isManager(member)) return fail(403, 'Only the trip head can revoke invites', 'forbidden');
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   await env.DB.prepare(
     "UPDATE trip_invites SET status = 'revoked' WHERE id = ? AND trip_id = ?"
   ).bind(inviteId, tripId).run();
@@ -739,6 +894,7 @@ async function handleGuestCreate(request, env, auth, tripId) {
   if (!isManager(member)) return fail(403, 'Only the trip head can add guests', 'forbidden');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const body = await readJson(request);
   const name = String(body.display_name || body.name || '').trim().slice(0, 80);
   if (!name) return fail(422, 'Enter the guest name', 'invalid_display_name');
@@ -757,6 +913,9 @@ async function handleGuestCreate(request, env, auth, tripId) {
 
 async function handleMemberPatch(request, env, auth, tripId, memberId) {
   const me = await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const existing = await env.DB.prepare(
     'SELECT * FROM trip_members WHERE id = ? AND trip_id = ?'
   ).bind(memberId, tripId).first();
@@ -801,6 +960,9 @@ async function handleMemberPatch(request, env, auth, tripId, memberId) {
 
 async function handleMemberDelete(env, auth, tripId, memberId) {
   const me = await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const existing = await env.DB.prepare(
     'SELECT * FROM trip_members WHERE id = ? AND trip_id = ?'
   ).bind(memberId, tripId).first();
@@ -857,6 +1019,7 @@ async function handleTxCreate(request, env, auth, tripId) {
   await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const body = await readJson(request);
   const parsed = parseTxInput(body);
   if (parsed.error) return fail(422, parsed.error[0], parsed.error[1]);
@@ -895,6 +1058,9 @@ async function handleTxCreate(request, env, auth, tripId) {
 
 async function handleTxPatch(request, env, auth, tripId, txId) {
   const me = await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const existing = await env.DB.prepare(
     'SELECT * FROM trip_transactions WHERE id = ? AND trip_id = ? AND deleted_at IS NULL'
   ).bind(txId, tripId).first();
@@ -929,6 +1095,9 @@ async function handleTxPatch(request, env, auth, tripId, txId) {
 
 async function handleTxDelete(env, auth, tripId, txId) {
   const me = await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return closedTripFail();
   const existing = await env.DB.prepare(
     'SELECT * FROM trip_transactions WHERE id = ? AND trip_id = ? AND deleted_at IS NULL'
   ).bind(txId, tripId).first();
@@ -969,7 +1138,8 @@ async function handleMessagesGet(request, env, auth, tripId, url) {
   return json({
     data: {
       messages: results,
-      chat_expired: trip.status === 'chat_expired',
+      chat_expired: isTripClosed(trip),
+      archived: trip.archived_at ? 1 : 0,
       valid_until: Number(trip.valid_until),
     },
   });
@@ -1010,7 +1180,7 @@ async function handleMessagePost(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
-  if (trip.status === 'chat_expired') return fail(410, 'This trip chat has expired', 'chat_expired');
+  if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
   const body = await readJson(request);
   const id = body.id ? String(body.id).slice(0, 80) : crypto.randomUUID();
   const existing = await env.DB.prepare('SELECT * FROM trip_messages WHERE id = ?').bind(id).first();
@@ -1058,6 +1228,9 @@ async function handleMessagePost(request, env, auth, tripId) {
 
 async function handleMessageDelete(env, auth, tripId, msgId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
   const msg = await env.DB.prepare('SELECT * FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).first();
   if (!msg) return fail(404, 'Message not found', 'not_found');
   if (msg.sender_user_id !== auth.user.id) {
@@ -1101,7 +1274,7 @@ async function handleWsTicket(request, env, auth, tripId) {
   await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
-  if (trip.status === 'chat_expired') return fail(410, 'This trip chat has expired', 'chat_expired');
+  if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
   const member = await getTripMember(env, tripId, auth.user.id);
   const exp = Math.floor(Date.now() / 1000) + 300;
   const ticket = await signJwt(env, {
@@ -1131,7 +1304,7 @@ export async function handleTripWsConnection(request, env, tripId, url) {
   if (!Number(user.is_active)) return fail(403, 'This account is suspended. Contact an administrator.', 'account_suspended');
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
-  if (trip.status === 'chat_expired') return fail(410, 'This trip chat has expired', 'chat_expired');
+  if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
   const member = await requireTripMember(env, tripId, user.id);
   if (!env.TRIP_ROOMS) return fail(503, 'Live chat is not available right now', 'chat_unavailable');
   const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
@@ -1262,19 +1435,54 @@ export async function handleTripsRequest(request, env, path, auth, deps) {
   return fail(404, 'Not found', 'not_found');
 }
 
-/** Hourly cron: 72h/24h warnings and chat expiry. */
+/**
+ * Hourly cron:
+ * - 72h / 24h expiry warnings to all members.
+ * - At expiry: close chat and email the PDF report to every member.
+ * - 24h after expiry: archive the trip (read-only, moderator can delete).
+ * - 30 days after archiving: remove the trip from D1 and R2 automatically.
+ */
 export async function runTripCron(env, now = nowMs()) {
-  if (!env?.DB) return { checked: 0, expired: 0, warned: 0 };
+  if (!env?.DB) return { checked: 0, expired: 0, warned: 0, reported: 0, archived: 0, deleted: 0 };
   const { results = [] } = await env.DB.prepare(
-    "SELECT * FROM trips WHERE status = 'active'"
+    "SELECT * FROM trips WHERE status IN ('active', 'chat_expired')"
   ).all();
   let expired = 0;
   let warned = 0;
-  for (const trip of results) {
+  let reported = 0;
+  let archived = 0;
+  let deleted = 0;
+  for (const original of results) {
+    let trip = { ...original };
     const tripId = trip.id;
     const remaining = Number(trip.valid_until) - now;
     try {
-      if (remaining <= 0) {
+      if (remaining > 0 && trip.status === 'active') {
+        if (remaining <= 72 * 3600 * 1000 && !trip.warned_72h_at) {
+          await env.DB.prepare('UPDATE trips SET warned_72h_at = ?, updated_at = ? WHERE id = ?').bind(now, now, tripId).run();
+          await notifyTripMembers(env, trip, {
+            kind: 'expiry_72h',
+            title: 'WalletTrip expires in 3 days',
+            body: `The trip "${trip.name}" expires in 3 days. Its PDF report will be emailed to every member and the group chat will close automatically.`,
+            now, email: true,
+          });
+          warned += 1;
+        }
+        if (remaining <= 24 * 3600 * 1000 && !trip.warned_24h_at) {
+          await env.DB.prepare('UPDATE trips SET warned_24h_at = ?, updated_at = ? WHERE id = ?').bind(now, now, tripId).run();
+          await notifyTripMembers(env, trip, {
+            kind: 'expiry_24h',
+            title: 'WalletTrip expires tomorrow',
+            body: `The trip "${trip.name}" expires in less than 24 hours. Its PDF report will be emailed to every member when it closes.`,
+            now, email: true,
+          });
+          warned += 1;
+        }
+        continue;
+      }
+
+      // Close the trip at expiry: remove the chat, keep the ledger for reports.
+      if (trip.status !== 'chat_expired' || !trip.chat_deleted_at) {
         await deleteR2Prefix(env, `trips/${tripId}/chat/`);
         await env.DB.prepare('DELETE FROM trip_messages WHERE trip_id = ?').bind(tripId).run();
         if (env.TRIP_ROOMS) {
@@ -1284,42 +1492,51 @@ export async function runTripCron(env, now = nowMs()) {
           } catch { /* ignore */ }
         }
         await env.DB.prepare(
-          "UPDATE trips SET status = 'chat_expired', chat_deleted_at = ?, updated_at = ? WHERE id = ?"
+          "UPDATE trips SET status = 'chat_expired', chat_deleted_at = COALESCE(chat_deleted_at, ?), updated_at = ? WHERE id = ?"
         ).bind(now, now, tripId).run();
-        await notifyTripHead(env, trip, {
+        trip = { ...trip, status: 'chat_expired', chat_deleted_at: trip.chat_deleted_at || now };
+        await notifyTripMembers(env, trip, {
           kind: 'chat_deleted',
-          title: 'WalletTrip chat expired',
-          body: `The group chat for "${trip.name}" was deleted. Your ledger is still ready to export.`,
-          now, email: true,
+          title: 'WalletTrip closed',
+          body: `The trip "${trip.name}" reached its expiry date and its group chat was removed. The PDF report is being emailed to every member.`,
+          now, email: false,
         });
         expired += 1;
-        continue;
       }
-      if (remaining <= 72 * 3600 * 1000 && !trip.warned_72h_at) {
-        await env.DB.prepare('UPDATE trips SET warned_72h_at = ?, updated_at = ? WHERE id = ?').bind(now, now, tripId).run();
-        await notifyTripHead(env, trip, {
-          kind: 'expiry_72h',
-          title: 'WalletTrip expires in 3 days',
-          body: `Export the PDF or Excel report for "${trip.name}" before the chat and group expire.`,
-          now, email: true,
-        });
-        warned += 1;
+
+      // Email the PDF report once to every registered member.
+      if (!trip.report_mailed_at) {
+        const reportResult = await sendTripReportEmails(env, trip, now);
+        if (reportResult.sent > 0) reported += 1;
+        if (reportResult.ok) trip.report_mailed_at = now;
       }
-      if (remaining <= 24 * 3600 * 1000 && !trip.warned_24h_at) {
-        await env.DB.prepare('UPDATE trips SET warned_24h_at = ?, updated_at = ? WHERE id = ?').bind(now, now, tripId).run();
-        await notifyTripHead(env, trip, {
-          kind: 'expiry_24h',
-          title: 'WalletTrip expires tomorrow',
-          body: `This is the final reminder to export "${trip.name}" before its chat is deleted.`,
-          now, email: true,
+
+      // Archive 24 hours after expiry. Archived trips stay visible in the list
+      // as read-only entries and a moderator can delete them.
+      if (!trip.archived_at && now >= Number(trip.valid_until) + TRIP_ARCHIVE_AFTER_MS) {
+        await env.DB.prepare(
+          'UPDATE trips SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL'
+        ).bind(now, now, tripId).run();
+        trip.archived_at = now;
+        await notifyTripMembers(env, trip, {
+          kind: 'trip_archived',
+          title: 'WalletTrip archived',
+          body: `The trip "${trip.name}" is archived and read-only. A moderator can delete it now, or it will be removed automatically 30 days after archiving.`,
+          now, email: false,
         });
-        warned += 1;
+        archived += 1;
+      }
+
+      // Delete the archived trip from D1 and R2 after 30 days.
+      if (trip.archived_at && now >= Number(trip.archived_at) + TRIP_DELETE_AFTER_MS) {
+        await purgeTrip(env, tripId, now);
+        deleted += 1;
       }
     } catch (error) {
       console.warn('Trip cron item failed:', error?.message || error);
     }
   }
-  return { checked: results.length, expired, warned };
+  return { checked: results.length, expired, warned, reported, archived, deleted };
 }
 
 /** True when a user may upload or read a trip R2 object. */
