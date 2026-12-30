@@ -24,6 +24,8 @@ import { t, currentLanguage, translateCategoryName, translateWalletName } from '
 let renderSeq = 0;
 let sending = false;
 let briefLoading = false;
+let viewportCleanup = null;
+const WALLETNER_AVATAR = '/img/walletner-avatar.jpeg';
 const SUGGESTION_KEYS = ['walletner.suggest1', 'walletner.suggest2', 'walletner.suggest3', 'walletner.suggest4'];
 
 function nl2br(value) {
@@ -184,6 +186,23 @@ function formatAssistantText(value) {
     }
   }
   return blocks.join('');
+}
+
+function walletnerAvatarHtml(extraClass = '') {
+  return `<span class="wn-avatar${extraClass ? ` ${extraClass}` : ''}" aria-hidden="true"><img src="${WALLETNER_AVATAR}" alt="" width="28" height="28" decoding="async"></span>`;
+}
+
+function typingBubbleHtml() {
+  return `
+    <div class="wn-msg is-assistant is-typing" role="status" aria-live="polite">
+      ${walletnerAvatarHtml()}
+      <div class="wn-msg-body">
+        <div class="wn-bubble wn-typing-bubble">
+          <span class="wn-typing-label">${escapeHtml(t('walletner.typing'))}</span>
+          <span class="wn-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+      </div>
+    </div>`;
 }
 
 function alertIconName(tone) {
@@ -347,7 +366,7 @@ function renderMessage(message, data) {
     : '';
   return `
     <div class="wn-msg is-assistant">
-      <span class="wn-avatar" aria-hidden="true">${icon('sparkles', 15)}</span>
+      ${walletnerAvatarHtml()}
       <div class="wn-msg-body">
         <div class="wn-bubble wn-rich">${formatAssistantText(message.text || '')}${localBadge}</div>
         ${message.notice ? `<div class="wn-notice-links">
@@ -359,15 +378,15 @@ function renderMessage(message, data) {
     </div>`;
 }
 
-function renderThread(messages, data) {
-  if (!messages.length) {
+function renderThread(messages, data, typing = false) {
+  if (!messages.length && !typing) {
     return `<div class="wn-empty">
-      <span class="wn-empty-icon" aria-hidden="true">${icon('sparkles', 26)}</span>
+      <span class="wn-empty-icon wn-empty-avatar" aria-hidden="true"><img src="${WALLETNER_AVATAR}" alt="" width="60" height="60" decoding="async"></span>
       <h2 class="wn-empty-title">${escapeHtml(t('walletner.emptyTitle'))}</h2>
       <p class="wn-empty-sub">${escapeHtml(t('walletner.emptySub'))}</p>
     </div>`;
   }
-  return messages.map((message) => renderMessage(message, data)).join('');
+  return messages.map((message) => renderMessage(message, data)).join('') + (typing ? typingBubbleHtml() : '');
 }
 
 function suggestionsHtml() {
@@ -398,9 +417,9 @@ function scrollBottom(root) {
   });
 }
 
-function paintThread(root, messages, data) {
+function paintThread(root, messages, data, typing = false) {
   const thread = root.querySelector('[data-wn-thread]');
-  if (thread) thread.innerHTML = renderThread(messages, data);
+  if (thread) thread.innerHTML = renderThread(messages, data, typing);
   const hasUser = messages.some((message) => message.role === 'user');
   const suggestions = root.querySelector('[data-wn-quick]');
   if (suggestions) suggestions.hidden = hasUser;
@@ -413,7 +432,7 @@ function paywallMarkup(alerts) {
     <div class="walletner-scroll" data-wn-scroll>
       <div class="walletner-inner walletner-paywall">
         <section class="card wn-pay-hero">
-          <span class="wn-pay-icon" aria-hidden="true">${icon('sparkles', 26)}</span>
+          <span class="wn-pay-icon" aria-hidden="true"><img src="${WALLETNER_AVATAR}" alt="" width="64" height="64" decoding="async"></span>
           <span class="premium-badge">${icon('sparkles', 12)} ${escapeHtml(t('walletner.premiumBadge'))}</span>
           <h2 class="wn-pay-title">${escapeHtml(t('walletner.paywallTitle'))}</h2>
           <p class="wn-pay-desc">${escapeHtml(t('walletner.paywallDesc'))}</p>
@@ -487,7 +506,8 @@ function screenHeader(access, hasMessages) {
       <a class="icon-btn walletner-back" href="/analytics" aria-label="${escapeHtml(t('walletner.back'))}" title="${escapeHtml(t('walletner.back'))}">${icon('arrowLeft', 20)}</a>
       <div class="walletner-title-wrap">
         <div class="walletner-title-row">
-          <h1 class="walletner-title">${icon('sparkles', 18)} ${escapeHtml(t('walletner.title'))}</h1>
+          <span class="wn-brand-avatar" aria-hidden="true"><img src="${WALLETNER_AVATAR}" alt="" width="34" height="34" decoding="async"></span>
+          <h1 class="walletner-title">${escapeHtml(t('walletner.title'))}</h1>
           <span class="premium-badge">${icon('sparkles', 11)} ${escapeHtml(t('walletner.premiumBadge'))}</span>
         </div>
         <p class="walletner-sub">${escapeHtml(t('walletner.sub'))}</p>
@@ -496,8 +516,76 @@ function screenHeader(access, hasMessages) {
     </header>`;
 }
 
+/** Pin the chat shell to the visual viewport so the mobile keyboard never
+ * pans the page or shifts the header/background upward. */
+function bindViewport(root, seq) {
+  const screen = root.querySelector('.walletner-screen');
+  if (!screen || typeof window === 'undefined') return () => {};
+  const vv = window.visualViewport;
+  let timers = [];
+  let wasKeyboard = false;
+  let active = true;
+
+  const clearTimers = () => {
+    timers.forEach((timer) => clearTimeout(timer));
+    timers = [];
+  };
+  const teardown = () => {
+    if (!active) return;
+    active = false;
+    clearTimers();
+    vv?.removeEventListener('resize', sync);
+    vv?.removeEventListener('scroll', sync);
+    window.removeEventListener('resize', sync);
+    window.removeEventListener('scroll', onWindowScroll);
+    window.removeEventListener('wp:route-rendered', onRoute);
+    root.removeEventListener('focusin', scheduleSync);
+  };
+  const sync = () => {
+    if (seq !== renderSeq || !screen.isConnected) { teardown(); return; }
+    if (vv) {
+      const height = Math.max(1, Math.round(vv.height));
+      const top = Math.max(0, Math.round(vv.offsetTop || 0));
+      screen.style.setProperty('--wn-vv-height', `${height}px`);
+      screen.style.setProperty('--wn-vv-top', `${top}px`);
+    }
+    const keyboard = Boolean(vv && Math.max(0, window.innerHeight - vv.height) > 120);
+    screen.classList.toggle('is-keyboard-open', keyboard);
+    if (keyboard && !wasKeyboard) {
+      requestAnimationFrame(() => {
+        const scroller = root.querySelector('[data-wn-scroll]');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
+    }
+    wasKeyboard = keyboard;
+    if (keyboard && window.scrollY !== 0) window.scrollTo(0, 0);
+  };
+  const scheduleSync = () => {
+    clearTimers();
+    timers.push(setTimeout(sync, 60));
+    timers.push(setTimeout(sync, 300));
+  };
+  const onWindowScroll = () => {
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+  };
+  const onRoute = (event) => {
+    if (event?.detail?.path !== '/walletner') teardown();
+  };
+
+  vv?.addEventListener('resize', sync);
+  vv?.addEventListener('scroll', sync);
+  window.addEventListener('resize', sync);
+  window.addEventListener('scroll', onWindowScroll, { passive: true });
+  window.addEventListener('wp:route-rendered', onRoute);
+  root.addEventListener('focusin', scheduleSync);
+  sync();
+  return teardown;
+}
+
 export async function render(root) {
   const seq = ++renderSeq;
+  viewportCleanup?.();
+  viewportCleanup = null;
   root.className = 'view view-walletner';
   root.innerHTML = `<div class="walletner-screen"><div class="wn-loading" role="status">${spinner()}<span>${escapeHtml(t('common.loading'))}</span></div></div>`;
   let entitlements = await getMeta('entitlements', null);
@@ -531,6 +619,7 @@ export async function render(root) {
     return;
   }
   wireChat(root, { seq, data, alerts, messages });
+  viewportCleanup = bindViewport(root, seq);
   scrollBottom(root);
   if (isOnline() && authToken()) {
     fetchWalletnerQuota().then((quotaData) => {
@@ -565,23 +654,30 @@ function wireChat(root, state) {
     const sendButton = root.querySelector('[data-wn-send]');
     const sendIcon = sendButton ? sendButton.innerHTML : '';
     let premiumRevoked = false;
+    let typing = false;
     sending = true;
+    const paint = (isTyping) => {
+      typing = isTyping;
+      if (seq !== renderSeq || !root.querySelector('[data-wn-thread]')) return;
+      paintThread(root, messages, data, isTyping);
+      scrollBottom(root);
+    };
     try {
       const userMsg = await putWalletnerMessage({ role: 'user', text, created_at: Date.now() });
       messages.push(userMsg);
       if (input) {
         input.value = '';
         input.style.height = 'auto';
+        // Keep the mobile keyboard open while Walletner replies.
+        input.focus({ preventScroll: true });
       }
-      paintThread(root, messages, data);
-      scrollBottom(root);
+      paint(true);
       const history = walletnerHistory(messages.slice(0, -1));
       if (sendButton) {
         sendButton.disabled = true;
         sendButton.setAttribute('aria-busy', 'true');
         sendButton.innerHTML = spinner();
       }
-      if (input) input.disabled = true;
 
       let replyData = null;
       try {
@@ -622,20 +718,18 @@ function wireChat(root, state) {
       messages.push(savedAssistant);
       await trimWalletnerMessages(80);
       if (replyData?.quota && seq === renderSeq) updateQuotaDom(root, replyData.quota);
-      if (seq === renderSeq) {
-        paintThread(root, messages, data);
-        scrollBottom(root);
-      }
+      paint(false);
     } catch (error) {
       toast(t('common.couldNotSave', { message: error.message }), 'error');
     } finally {
+      if (typing) paint(false);
       sending = false;
       if (sendButton?.isConnected) {
         sendButton.disabled = false;
         sendButton.removeAttribute('aria-busy');
         sendButton.innerHTML = sendIcon;
       }
-      if (input?.isConnected) {
+      if (seq === renderSeq && input?.isConnected) {
         input.disabled = false;
         input.focus({ preventScroll: true });
       }
@@ -645,6 +739,12 @@ function wireChat(root, state) {
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     submitMessage(input?.value || '');
+  });
+  // Tapping send or a prompt chip must not steal focus from the text field.
+  root.addEventListener('mousedown', (event) => {
+    if (event.target.closest('[data-wn-send], [data-wn-suggest], [data-wn-alert-prompt]')) {
+      event.preventDefault();
+    }
   });
   root.querySelector('[data-wn-suggestions], [data-wn-quick]')?.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-wn-suggest]');
