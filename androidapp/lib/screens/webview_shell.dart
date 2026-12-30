@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/clipboard_service.dart';
 import '../services/mrt_nfc_service.dart';
 import '../services/push_service.dart';
 import '../services/update_service.dart';
@@ -55,6 +56,7 @@ class _WebViewShellState extends State<WebViewShell>
   bool _splashDone = false;
   int _splashKey = 0;
   bool _offlineScanning = false;
+  bool _wasBackgrounded = false;
   Map<String, dynamic>? _offlineScan;
   Timer? _offlineFallbackTimer;
   String? _googleClientIdCache;
@@ -68,6 +70,7 @@ class _WebViewShellState extends State<WebViewShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ClipboardService.init(onPasteSms: _dispatchIosPasteSms);
     _initConnectivity();
     _initPush();
     _passiveSub = MrtNfcService.onPassiveCardScanned.listen(
@@ -181,11 +184,41 @@ class _WebViewShellState extends State<WebViewShell>
     super.dispose();
   }
 
+  Future<void> _dispatchIosPasteSms(String text) async {
+    final controller = _controller;
+    if (controller == null || !_pageLoaded) return;
+    final detail = jsonEncode(<String, String>{'text': text});
+    try {
+      await controller.evaluateJavascript(
+        source:
+            "window.dispatchEvent(new CustomEvent('wp:ios-paste-sms', { detail: $detail }));",
+      );
+    } catch (_) {
+      // Page is navigating; the next open can check again.
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _wasBackgrounded = true;
+      return;
+    }
     if (state != AppLifecycleState.resumed) return;
     final controller = _controller;
     if (controller == null) return;
+    if (_wasBackgrounded) {
+      _wasBackgrounded = false;
+      // Background -> foreground: let the page run its one fresh check.
+      controller
+          .evaluateJavascript(
+            source:
+                "window.dispatchEvent(new CustomEvent('wp:app-opened', { detail: { reason: 'resume' } }));",
+          )
+          .catchError((_) {});
+    }
     // Tell the page the user came back from the payment site or another app.
     controller
         .evaluateJavascript(
@@ -380,6 +413,38 @@ class _WebViewShellState extends State<WebViewShell>
     window.flutter_inappwebview.callHandler('walletPlannerOpen', raw).catch(function () {});
   }, true);
 
+  // Origin-locked clipboard bridge for transaction SMS detection. Native
+  // metadata is checked first; raw text is read at most once per open.
+  function clipCall(method, params) {
+    return new Promise(function (resolve) {
+      var tries = 0;
+      (function attempt() {
+        if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler('walletPlannerClipboard', method, params || {}).then(function (value) {
+            if (typeof value === 'string') {
+              try { value = JSON.parse(value); } catch (e) { value = null; }
+            }
+            resolve(value);
+          }).catch(function () { resolve(null); });
+          return;
+        }
+        if (tries++ > 150) { resolve(null); return; }
+        setTimeout(attempt, 20);
+      })();
+    });
+  }
+  if (!window.WalletPlannerClipboard) {
+    window.WalletPlannerClipboard = {
+      available: true,
+      platform: '${Platform.isAndroid ? 'android' : 'ios'}',
+      checkClipMeta: function () { return clipCall('checkClipMeta', {}); },
+      readClipText: function () { return clipCall('readClipText', {}); },
+      clearClipboard: function () { return clipCall('clearClipboard', {}); },
+      showPastePill: function (options) { return clipCall('showPastePill', { label: (options && options.label) || '' }); },
+      hidePastePill: function () { return clipCall('hidePastePill', {}); }
+    };
+  }
+
   if (window.WalletPlannerNFC) return;
 
   var NATIVE = ${android ? 'true' : 'false'};
@@ -513,6 +578,39 @@ class _WebViewShellState extends State<WebViewShell>
           case 'setPassiveScan':
             await MrtNfcService.setPassiveScan(params['enabled'] == true);
             return true;
+          default:
+            return <String, dynamic>{'error': 'unsupported'};
+        }
+      },
+    );
+  }
+
+  void _registerClipboardHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerClipboard',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'error': 'forbidden'};
+        }
+        final method = args.isNotEmpty ? args[0]?.toString() ?? '' : '';
+        Map<String, dynamic> params = <String, dynamic>{};
+        if (args.length > 1 && args[1] is Map) {
+          params = Map<String, dynamic>.from(args[1] as Map);
+        }
+        switch (method) {
+          case 'checkClipMeta':
+            return ClipboardService.checkClipMeta();
+          case 'readClipText':
+            return ClipboardService.readClipText();
+          case 'clearClipboard':
+            return ClipboardService.clearClipboard();
+          case 'showPastePill':
+            return ClipboardService.showPastePill(
+              label: (params['label'] ?? '').toString(),
+            );
+          case 'hidePastePill':
+            return ClipboardService.hidePastePill();
           default:
             return <String, dynamic>{'error': 'unsupported'};
         }
@@ -1190,6 +1288,7 @@ class _WebViewShellState extends State<WebViewShell>
                 onWebViewCreated: (controller) {
                   _controller = controller;
                   _registerNfcHandler(controller);
+                  _registerClipboardHandler(controller);
                   _registerAuthHandler(controller);
                   _registerPushHandler(controller);
                   _registerOpenHandler(controller);

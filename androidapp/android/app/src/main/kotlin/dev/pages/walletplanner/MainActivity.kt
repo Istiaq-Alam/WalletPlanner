@@ -19,6 +19,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "dev.pages.walletplanner/nfc"
         private const val UPDATE_CHANNEL = "dev.pages.walletplanner/update"
         private const val NOTIFY_CHANNEL = "dev.pages.walletplanner/notify"
+        private const val CLIPBOARD_CHANNEL = "dev.pages.walletplanner/clipboard"
         private const val NOTIFY_CHANNEL_ID = "walletplanner_chat"
     }
 
@@ -139,6 +140,18 @@ class MainActivity : FlutterActivity() {
                     val url = call.argument<String>("url") ?: ""
                     result.success(updater.downloadAndInstall(url))
                 }
+                else -> result.notImplemented()
+            }
+        }
+
+        val clipboardChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CLIPBOARD_CHANNEL)
+        clipboardChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "checkClipMeta" -> result.success(ClipboardHelper.meta(this))
+                "readClipText" -> result.success(ClipboardHelper.readText(this))
+                "clearClipboard" -> result.success(ClipboardHelper.clear(this))
+                // Android uses no iOS pill; return true so JS can call safely.
+                "showPastePill", "hidePastePill" -> result.success(true)
                 else -> result.notImplemented()
             }
         }

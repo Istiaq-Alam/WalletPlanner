@@ -264,6 +264,8 @@ export async function render(root, { keepMetro = false } = {}) {
                 <button class="hero-metro-btn pressable" type="button" data-mrt-flip aria-label="${t('mrt.openMetroAria')}">
                   ${icon('bus', 15)}<span>${escapeHtml(t('mrt.cardLabel'))}</span>
                 </button>
+                <button class="glass-btn pressable" type="button" data-paste-sms
+                  aria-label="${escapeHtml(t('clipboardTx.pasteAction'))}" title="${escapeHtml(t('clipboardTx.pasteAction'))}">${icon('copy', 15)}</button>
                 <button class="glass-btn pressable" type="button" data-toggle-balance aria-pressed="${hidden}"
                   aria-label="${hidden ? t('dashboard.showBalance') : t('dashboard.hideBalance')}">${icon(hidden ? 'eyeOff' : 'eye', 15)}</button>
               </div>
@@ -449,6 +451,9 @@ export async function render(root, { keepMetro = false } = {}) {
 }
 
 function wire(root, data, activeFamily = null) {
+  root.querySelector('[data-paste-sms]')?.addEventListener('click', () => {
+    import('../clipboard-tx.js').then(({ openManualPasteSms }) => openManualPasteSms()).catch(() => {});
+  });
   root.querySelectorAll('[data-month]').forEach((button) => {
     button.addEventListener('click', () => {
       month = shiftMonth(month, Number(button.dataset.month));

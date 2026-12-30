@@ -35,6 +35,11 @@ import {
   parseNotificationTimes, currentTimeZone, enableNotifications, disableNotifications,
   generateNotification, notificationErrorKey,
 } from '../notifications.js';
+import {
+  isClipboardTxEnabled, setClipboardTxEnabled, isClipboardAutoReadEnabled,
+  setClipboardAutoReadEnabled, isClipboardClearAfterSave, setClipboardClearAfterSave,
+  clearSeenClipHashes, isClipboardBridgeAvailable, openManualPasteSms,
+} from '../clipboard-tx.js';
 
 const ACCENTS = [
   { id: 'teal', color: '#0f6f5c' },
@@ -481,6 +486,60 @@ export async function render(root) {
       </button>
     </div>
 
+    <p class="settings-section-title">${t('settings.sectionClipboardSms')}</p>
+    <div class="list-card">
+      <div class="setting-row">
+        <span class="setting-icon setting-icon-mint">${icon('copy', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.clipSmsDetect')}</span>
+          <span class="setting-sub">${t(isClipboardBridgeAvailable() ? 'settings.clipSmsDetectSub' : 'settings.clipSmsUnavailable')}</span>
+        </span>
+        <button class="switch" type="button" role="switch"
+          aria-checked="${isClipboardTxEnabled() ? 'true' : 'false'}"
+          aria-label="${t('settings.clipSmsDetect')}" data-clip-sms-toggle></button>
+      </div>
+      ${/iPad|iPhone|iPod/.test(navigator.userAgent) && isClipboardBridgeAvailable() ? `<div class="setting-row">
+        <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.clipSmsIosAuto')}</span>
+          <span class="setting-sub">${t('settings.clipSmsIosAutoSub')}</span>
+        </span>
+        <button class="switch" type="button" role="switch"
+          aria-checked="${isClipboardAutoReadEnabled() ? 'true' : 'false'}"
+          aria-label="${t('settings.clipSmsIosAuto')}" data-clip-auto-toggle></button>
+      </div>` : ''}
+      <div class="setting-row">
+        <span class="setting-icon setting-icon-soft">${icon('trash', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.clipSmsClear')}</span>
+          <span class="setting-sub">${t('settings.clipSmsClearSub')}</span>
+        </span>
+        <button class="switch" type="button" role="switch"
+          aria-checked="${isClipboardClearAfterSave() ? 'true' : 'false'}"
+          aria-label="${t('settings.clipSmsClear')}" data-clip-clear-toggle></button>
+      </div>
+      <button class="setting-row" type="button" data-paste-sms>
+        <span class="setting-icon setting-icon-soft">${icon('copy', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('clipboardTx.pasteAction')}</span>
+          <span class="setting-sub">${t('clipboardTx.pasteActionSub')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <button class="setting-row" type="button" data-clip-reset>
+        <span class="setting-icon setting-icon-soft">${icon('refresh', 20)}</span>
+        <span class="setting-main">
+          <span class="setting-title">${t('settings.clipSmsReset')}</span>
+          <span class="setting-sub">${t('settings.clipSmsResetSub')}</span>
+        </span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
+      <div class="setting-row setting-row-block">
+        <span class="setting-icon setting-icon-soft">${icon('info', 20)}</span>
+        <span class="setting-main"><span class="setting-sub">${t('settings.clipSmsPrivacy')}</span></span>
+      </div>
+    </div>
+
     <p class="settings-section-title">${t('settings.sectionAccount')}</p>
     <div class="list-card">
       <div class="setting-row">
@@ -683,6 +742,24 @@ export async function render(root) {
   root.querySelector('[data-trip-notifications]')?.addEventListener('click', () => {
     openTripNotificationsSheet({ root, notifications: tripNotifications });
   });
+
+  /* Clipboard transaction SMS */
+  const bindSwitch = (selector, setter) => {
+    const button = root.querySelector(selector);
+    button?.addEventListener('click', () => {
+      const next = button.getAttribute('aria-checked') !== 'true';
+      setter(next);
+      button.setAttribute('aria-checked', String(next));
+    });
+  };
+  bindSwitch('[data-clip-sms-toggle]', setClipboardTxEnabled);
+  bindSwitch('[data-clip-auto-toggle]', setClipboardAutoReadEnabled);
+  bindSwitch('[data-clip-clear-toggle]', setClipboardClearAfterSave);
+  root.querySelector('[data-clip-reset]')?.addEventListener('click', () => {
+    clearSeenClipHashes();
+    toast(t('settings.clipSmsResetDone'));
+  });
+  root.querySelector('[data-paste-sms]')?.addEventListener('click', () => openManualPasteSms());
 
   /* Money */
   root.querySelector('[data-income]').addEventListener('click', () => openIncomeSheet(settings.monthly_income_minor, root));

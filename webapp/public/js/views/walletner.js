@@ -16,7 +16,8 @@ import {
 import {
   walletnerAccess, buildWalletnerContext, buildLocalBudgetAlerts, walletnerHistory,
   sendWalletnerMessage, fetchWalletnerQuota, fetchWalletnerAlertBrief,
-  commitProposedTransactions, commitProposedBudgets,
+  commitProposedTransactions, commitProposedBudgets, commitProposedDeletes,
+  commitProposedActions,
 } from '../walletner-client.js';
 import { refreshEntitlements, isOnline, authToken } from '../api.js';
 import { t, currentLanguage, translateCategoryName, translateWalletName } from '../i18n.js';
@@ -256,13 +257,121 @@ function walletOptions(selectedId, wallets) {
     <option value="${escapeHtml(wallet.id)}" ${wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))}</option>`).join('');
 }
 
+function actionSummary(action, baseCurrency) {
+  const money = (value, currency) => fmtMoney(parseAmountToMinor(String(value ?? ''), currency || baseCurrency), { currency: currency || baseCurrency });
+  const kind = String(action?.kind || '');
+  const title = t(`walletner.action.${kind}`);
+  let detail = '';
+  if (kind === 'create_wallet') {
+    detail = t('walletner.action.walletDetail', {
+      type: t(`walletTypes.${action.walletType || 'cash'}`), currency: action.currency || baseCurrency,
+      amount: money(action.openingBalance, action.currency),
+    });
+  } else if (kind === 'create_category') {
+    detail = t(action.categoryType === 'income' ? 'dashboard.income' : 'dashboard.expense');
+  } else if (kind === 'create_goal') {
+    detail = t('walletner.action.goalDetail', {
+      target: money(action.targetAmount, action.currency), wallet: action.walletName || t('walletner.action.noWallet'),
+    });
+  } else if (kind === 'create_transfer') {
+    detail = t('walletner.action.transferDetail', {
+      from: action.fromWalletName || '', to: action.toWalletName || '',
+      amount: money(action.amount, action.currency),
+    });
+  } else if (kind === 'create_recurring') {
+    detail = t('walletner.action.recurringDetail', {
+      amount: money(action.amount, action.currency), category: action.categoryName || '',
+      repeat: t(`settings.repeat${String(action.repeatType || 'monthly').replace(/^./, (ch) => ch.toUpperCase())}`),
+    });
+  } else if (kind === 'update_settings') {
+    const parts = [];
+    if (action.monthlyIncome !== null && action.monthlyIncome !== undefined) {
+      parts.push(t('walletner.action.incomeValue', { amount: money(action.monthlyIncome, action.currency) }));
+    }
+    if (action.monthlySavingsTarget !== null && action.monthlySavingsTarget !== undefined) {
+      parts.push(t('walletner.action.savingsValue', { amount: money(action.monthlySavingsTarget, action.currency) }));
+    }
+    detail = parts.join(' · ');
+  }
+  return { title, detail, name: action?.name || '' };
+}
+
 function renderProposal(proposal, msgId, propIndex, data) {
   if (proposal.committed) {
-    return `<div class="wn-prop-done">${icon('check', 15)} <span>${escapeHtml(t('walletner.proposalSaved'))}</span></div>`;
+    const label = proposal.kind === 'delete_transaction' ? t('walletner.proposalRemoved')
+      : proposal.kind === 'action' ? t('walletner.actionApplied')
+        : t('walletner.proposalSaved');
+    return `<div class="wn-prop-done">${icon('check', 15)} <span>${escapeHtml(label)}</span></div>`;
   }
   if (proposal.dismissed) return '';
   const attrs = `data-wn-proposal="${escapeHtml(msgId)}" data-wn-prop="${propIndex}"`;
   const baseCurrency = data?.settings?.currency || 'BDT';
+  if (proposal.kind === 'delete_transaction') {
+    const entries = Array.isArray(proposal.entries) ? proposal.entries : [];
+    return `
+      <div class="wn-proposal is-delete" ${attrs}>
+        <div class="wn-proposal-head">
+          <span class="wn-proposal-icon">${icon('trash', 18)}</span>
+          <div>
+            <strong>${escapeHtml(t('walletner.removeConfirmTitle'))}</strong>
+            <p>${escapeHtml(t('walletner.removeConfirmHint'))}</p>
+          </div>
+        </div>
+        <div class="wn-prop-rows">
+          ${entries.map((entry) => {
+            const type = entry.type === 'income' ? 'income' : 'expense';
+            const currency = entry.currency || baseCurrency;
+            const minor = parseAmountToMinor(String(entry.amount ?? ''), currency);
+            const dateLabel = proposalDateLabel(entry.date);
+            return `
+              <div class="wn-prop-row">
+                <div class="wn-prop-summary">
+                  <span class="wn-tag is-${type}">${escapeHtml(t(type === 'income' ? 'dashboard.income' : 'dashboard.expense'))}</span>
+                  <strong class="wn-prop-amount">${escapeHtml(fmtWalletMoney(minor, currency))}</strong>
+                  ${dateLabel ? `<span class="wn-prop-date">${escapeHtml(dateLabel)}</span>` : ''}
+                </div>
+                <p class="wn-prop-note-text">${escapeHtml([entry.category, entry.wallet, entry.note].filter(Boolean).join(' · ') || t('transactions.uncategorised'))}</p>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="wn-prop-error" data-wn-error hidden></div>
+        <div class="wn-proposal-actions">
+          <button class="btn" type="button" data-wn-dismiss>${escapeHtml(t('walletner.dismiss'))}</button>
+          <button class="btn danger" type="button" data-wn-confirm>${icon('trash', 16)} ${escapeHtml(t('walletner.confirmRemove'))}</button>
+        </div>
+      </div>`;
+  }
+  if (proposal.kind === 'action') {
+    const actions = Array.isArray(proposal.actions) ? proposal.actions : [];
+    return `
+      <div class="wn-proposal is-action" ${attrs}>
+        <div class="wn-proposal-head">
+          <span class="wn-proposal-icon">${icon('sparkles', 18)}</span>
+          <div>
+            <strong>${escapeHtml(t('walletner.actionConfirmTitle'))}</strong>
+            <p>${escapeHtml(t('walletner.actionConfirmHint'))}</p>
+          </div>
+        </div>
+        <div class="wn-prop-rows">
+          ${actions.map((action) => {
+            const summary = actionSummary(action, baseCurrency);
+            return `
+              <div class="wn-prop-row">
+                <div class="wn-prop-summary">
+                  <span class="wn-tag">${escapeHtml(summary.title)}</span>
+                  ${summary.name ? `<strong class="wn-prop-amount">${escapeHtml(summary.name)}</strong>` : ''}
+                </div>
+                ${summary.detail ? `<p class="wn-prop-note-text">${escapeHtml(summary.detail)}</p>` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="wn-prop-error" data-wn-error hidden></div>
+        <div class="wn-proposal-actions">
+          <button class="btn" type="button" data-wn-dismiss>${escapeHtml(t('walletner.dismiss'))}</button>
+          <button class="btn primary" type="button" data-wn-confirm>${icon('check', 16)} ${escapeHtml(t('walletner.confirmApply'))}</button>
+        </div>
+      </div>`;
+  }
   if (proposal.kind === 'budget') {
     const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(proposal.month || ''));
     const monthLabel = match ? fmtMonth(Number(match[1]), Number(match[2])) : String(proposal.month || '');
@@ -834,7 +943,19 @@ function wireChat(root, state) {
     if (errorEl) errorEl.hidden = true;
     setBusy(confirm, true, t('walletner.saving'));
     try {
-      if (proposal.kind === 'budget') {
+      if (proposal.kind === 'delete_transaction') {
+        const removed = await commitProposedDeletes(proposal);
+        proposal.committed = true;
+        await putWalletnerMessage(message);
+        toast(removed.length === 1
+          ? t('walletner.removedOne')
+          : t('walletner.removedMany', { count: removed.length }));
+      } else if (proposal.kind === 'action') {
+        await commitProposedActions(proposal);
+        proposal.committed = true;
+        await putWalletnerMessage(message);
+        toast(t('walletner.actionsSaved'));
+      } else if (proposal.kind === 'budget') {
         await commitProposedBudgets(proposal);
         proposal.committed = true;
         await putWalletnerMessage(message);

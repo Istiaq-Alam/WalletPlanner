@@ -23,7 +23,7 @@ val hasReleaseKey = keystorePropertiesFile.exists() &&
 android {
     namespace = "dev.pages.walletplanner"
     // Current flutter_inappwebview plugins need API 36 to compile.
-    // targetSdk stays at 35 as specified.
+    // Google Play requires Android 16 (API 36) for new apps and updates.
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -39,7 +39,7 @@ android {
     defaultConfig {
         applicationId = "dev.pages.walletplanner"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

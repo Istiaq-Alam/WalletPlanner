@@ -7991,3 +7991,64 @@ body.is-onboarding .global-chat-head { display: none !important; }
   .trip-tx-main { flex-wrap: wrap; }
   .trip-tx-amount { max-width: 100%; justify-items: start; text-align: left; }
 }
+
+/* Walletner action / removal proposal cards */
+.wn-proposal.is-delete { border-color: color-mix(in srgb, var(--danger-color) 35%, var(--border-subtle)); }
+.wn-proposal.is-delete .wn-proposal-icon { background: var(--expense-weak); color: var(--danger-color); }
+.wn-proposal.is-action .wn-proposal-icon { background: var(--accent-weak); color: var(--accent-primary); }
+
+/* Clipboard transaction SMS sheet */
+.clip-sheet-head { gap: 12px; }
+.clip-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.clip-provider {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px;
+  border-radius: 999px; background: var(--accent-weak); color: var(--accent-strong);
+  font-size: 12px; font-weight: 800; letter-spacing: 0.01em;
+}
+.clip-ref-pill {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 2px 10px;
+  border-radius: 999px; background: var(--surface-muted); color: var(--text-secondary);
+  font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.clip-sheet-body { display: grid; gap: 14px; }
+.clip-amount-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.clip-amount-field .input { font-size: 20px; font-weight: 800; }
+.clip-check-row {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 44px;
+  padding: 10px 12px; border-radius: var(--radius-md);
+  background: var(--surface-muted); color: var(--text-primary);
+  font-size: 13px; font-weight: 600; line-height: 1.35; cursor: pointer;
+}
+.clip-check-row input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--accent-primary); flex: 0 0 auto; }
+.clip-total { margin: -4px 0 0; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.clip-purpose-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.clip-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+  border-radius: 999px; background: var(--accent-weak); color: var(--accent-strong);
+  font-size: 11px; font-weight: 800;
+}
+.clip-badge.is-warn { background: var(--warning-weak); color: #92400e; }
+.clip-purpose-banner {
+  margin-bottom: 10px; padding: 10px 12px; border-radius: var(--radius-md);
+  font-size: 13px; line-height: 1.4; border: 1px solid var(--border-subtle);
+  background: var(--surface-muted); color: var(--text-secondary);
+}
+.clip-purpose-banner.is-warn {
+  background: var(--warning-weak); color: #7c3a0a;
+  border-color: color-mix(in srgb, var(--warning-color) 40%, var(--border-subtle));
+  font-weight: 700;
+}
+.clip-purpose-banner.is-ok { background: var(--accent-weak); color: var(--accent-strong); }
+.clip-purpose-field.is-missing #clip-category-chips { outline: none; }
+.clip-purpose-field.is-missing #clip-note { border-color: var(--warning-color); }
+.clip-internal { display: grid; gap: 10px; }
+.clip-drift {
+  margin: 0; padding: 9px 12px; border-radius: var(--radius-md);
+  background: var(--warning-weak); color: #7c3a0a; font-size: 12px; font-weight: 600;
+}
+.clip-manual-input { min-height: 116px; resize: vertical; font-size: 16px; line-height: 1.45; }
+.clip-privacy-note { margin: 0; }
+@media (max-width: 420px) {
+  .clip-amount-row { grid-template-columns: 1fr; }
+}
+.clipboard-tx-sheet .chips { flex-wrap: wrap; overflow: visible; }

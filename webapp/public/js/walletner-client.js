@@ -10,15 +10,16 @@ import {
   transactionsBetween, totals, spendingByCategory, goalProgress, findOverallBudget,
 } from './store.js';
 import {
-  putRow, softDeleteRow, getMeta, getActiveUserId,
+  putRow, softDeleteRow, getMeta, getActiveUserId, getAll, saveSettings,
 } from './db-offline.js';
 import { request } from './api.js';
 import {
   fmtMoney, fmtWalletMoney, parseAmountToMinor, currencyInfo, walletCurrency,
-  currentMonth, monthBounds, todayInputValue, inputValueToMs,
+  currentMonth, monthBounds, todayInputValue, inputValueToMs, WALLET_TYPES,
 } from './ui.js';
 import { t, currentLanguage, translateCategoryName, translateWalletName } from './i18n.js';
 import { syncMrtCard } from './mrt.js';
+import { processAutomations } from './automation.js';
 
 const MAX_HISTORY_TURNS = 6;
 
@@ -119,23 +120,43 @@ export async function buildWalletnerContext(data = null, monthKey = null) {
     type: String(category.type || '').toLowerCase() === 'income' ? 'income' : 'expense',
   }));
 
-  const recentTransactions = monthRows
+  const txList = store.transactions
     .slice()
     .sort((a, b) => (Number(b.transaction_at) || 0) - (Number(a.transaction_at) || 0))
-    .slice(0, 10)
     .map((tx) => {
       const wallet = walletsById.get(tx.wallet_id);
       const currency = wallet ? walletCurrency(wallet) : baseCurrency;
       const category = categoriesById.get(tx.category_id);
       return {
+        sourceId: tx.id,
         type: tx.type === 'income' ? 'income' : 'expense',
         amountMajor: roundMajor(tx.amount_minor, currency),
         currency,
+        categoryId: tx.category_id || '',
         category: category?.name || 'Uncategorised',
+        walletId: tx.wallet_id || '',
         wallet: wallet?.name || '',
         date: todayInputValue(tx.transaction_at),
+        note: String(tx.note || '').slice(0, 80),
+        addedByWalletner: String(tx.external_ref || '').startsWith('wn:'),
       };
     });
+  const recentTransactions = txList.slice(0, 10);
+  const transactions = txList.slice(0, 40);
+  const goalRows = goals.slice(0, 30).map((row) => ({
+    id: row.goal.id,
+    name: row.goal.name,
+    targetMajor: roundMajor(row.target, baseCurrency),
+    savedMajor: roundMajor(row.saved, baseCurrency),
+    currency: baseCurrency,
+  }));
+  const recurringRows = (store.recurring || []).slice(0, 30).map((row) => ({
+    id: row.id,
+    note: String(row.note || '').slice(0, 80),
+    type: row.type === 'income' ? 'income' : 'expense',
+    amountMajor: roundMajor(row.amount_minor, baseCurrency),
+    repeatType: row.repeat_type || 'monthly',
+  }));
 
   const budgetSummary = {
     overallCap: progress.overall ? roundMajor(progress.overall.amount, baseCurrency) : null,
@@ -187,6 +208,9 @@ export async function buildWalletnerContext(data = null, monthKey = null) {
     summary,
     wallets,
     categories,
+    transactions,
+    goals: goalRows,
+    recurring: recurringRows,
     dataHash: '',
   };
   context.dataHash = await sha256Hex(JSON.stringify({
@@ -196,6 +220,9 @@ export async function buildWalletnerContext(data = null, monthKey = null) {
     summary,
     wallets,
     categories,
+    transactions,
+    goals: goalRows,
+    recurring: recurringRows,
   }));
   return context;
 }
@@ -439,6 +466,7 @@ export async function commitProposedTransactions(proposal, data = null) {
       receipt_key: null,
       transaction_at: proposalDateMs(entry.date),
       is_pending: 0,
+      external_ref: proposal?.id ? `wn:${proposal.id}:${prepared.length}` : null,
     });
   }
 
@@ -466,6 +494,278 @@ export async function commitProposedTransactions(proposal, data = null) {
  * Apply a budget proposal: overall cap on budgets (updating an existing row)
  * and category caps on budget_details. Returns what was saved.
  */
+/**
+ * Confirm and remove saved transactions (for example an entry Walletner added
+ * earlier). Validates that every row still exists before deleting any, then
+ * soft-deletes through the normal outbox and MRT reconciliation.
+ */
+export async function commitProposedDeletes(proposal, data = null) {
+  const entries = Array.isArray(proposal?.entries) ? proposal.entries : [];
+  if (!entries.length) throw walletnerError('empty_proposal', t('walletner.nothingToSave'));
+  const activeUser = getActiveUserId();
+  const ensureActive = () => {
+    if (activeUser && getActiveUserId() !== activeUser) {
+      throw walletnerError('account_changed', t('walletner.errorGeneric'));
+    }
+  };
+  ensureActive();
+  const store = data || await loadAll();
+  ensureActive();
+  const byId = new Map(store.transactions.map((tx) => [tx.id, tx]));
+  const rows = [];
+  for (const entry of entries) {
+    const id = String(entry?.id || '');
+    const row = byId.get(id);
+    if (row) rows.push(row);
+  }
+  if (!rows.length) throw walletnerError('not_found', t('walletner.notFound'));
+  const removed = [];
+  try {
+    for (const row of rows) {
+      ensureActive();
+      const deleted = await softDeleteRow('transactions', row.id);
+      await syncMrtCard(row, null);
+      removed.push(deleted || row);
+    }
+  } catch (error) {
+    for (const row of removed) {
+      try {
+        await putRow('transactions', { ...row, deleted_at: null });
+        await syncMrtCard(null, row);
+      } catch { /* keep the original error */ }
+    }
+    throw error;
+  }
+  return removed;
+}
+
+/**
+ * Apply confirmed app actions (wallet, category, goal, transfer, recurring,
+ * settings). Every action is validated before the first write; if a later
+ * write fails, earlier writes are rolled back.
+ */
+export async function commitProposedActions(proposal, data = null) {
+  const actions = Array.isArray(proposal?.actions) ? proposal.actions : [];
+  if (!actions.length) throw walletnerError('empty_proposal', t('walletner.nothingToSave'));
+  const activeUser = getActiveUserId();
+  const ensureActive = () => {
+    if (activeUser && getActiveUserId() !== activeUser) {
+      throw walletnerError('account_changed', t('walletner.errorGeneric'));
+    }
+  };
+  ensureActive();
+  const store = data || await loadAll();
+  ensureActive();
+  const baseCurrency = store.settings.currency || 'BDT';
+  const walletsById = walletMap(store);
+  const categoriesById = new Map(store.categories.map((category) => [category.id, category]));
+  const goalsById = new Map(store.goals.map((goal) => [goal.id, goal]));
+  const balances = new Map(walletBalances(store).map((bucket) => [bucket.wallet.id, bucket.balance]));
+  const prepared = [];
+  const validWalletTypes = new Set(WALLET_TYPES.map((item) => item.id));
+
+  const parsePositive = (value, currency) => {
+    const minor = parseAmountToMinor(String(value ?? ''), currency);
+    if (!minor || minor <= 0) throw walletnerError('invalid_amount', t('walletner.invalidAmount'));
+    return minor;
+  };
+  const parseDate = (value) => {
+    const key = String(value || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+      const [year, month, day] = key.split('-').map(Number);
+      return new Date(year, month - 1, day, 12, 0, 0, 0).getTime();
+    }
+    return Date.now();
+  };
+
+  for (const action of actions) {
+    const kind = String(action?.kind || '');
+    if (kind === 'create_wallet') {
+      const type = String(action.walletType || 'cash');
+      if (!validWalletTypes.has(type)) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      const name = String(action.name || '').trim().slice(0, 60);
+      if (!name) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      const currency = /^[A-Z]{3}$/.test(String(action.currency || '')) ? String(action.currency) : baseCurrency;
+      const opening = Number(action.openingBalance) > 0
+        ? parseAmountToMinor(String(action.openingBalance), currency) : 0;
+      prepared.push({
+        kind, table: 'wallets',
+        row: {
+          name, type, currency, details: null,
+          opening_balance_minor: opening || 0,
+          is_default: store.wallets.length ? 0 : 1,
+          color_hex: WALLET_TYPES.find((item) => item.id === type)?.color || '#0f6f5c',
+        },
+        summary: { name, walletType: type, currency, openingBalance: opening || 0 },
+      });
+    } else if (kind === 'delete_wallet') {
+      const wallet = walletsById.get(String(action.walletId || ''));
+      if (!wallet) throw walletnerError('not_found', t('walletner.notFound'));
+      const used = store.transactions.some((tx) => tx.wallet_id === wallet.id)
+        || store.transfers.some((row) => row.from_wallet_id === wallet.id || row.to_wallet_id === wallet.id)
+        || store.goals.some((row) => row.wallet_id === wallet.id)
+        || store.recurring.some((row) => row.wallet_id === wallet.id);
+      if (used) throw walletnerError('wallet_in_use', t('walletner.actionInUse', { name: translateWalletName(wallet) }));
+      prepared.push({ kind, table: 'wallets', deleteId: wallet.id, row: wallet });
+    } else if (kind === 'create_category') {
+      const name = String(action.name || '').trim().slice(0, 32);
+      if (!name) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      const type = action.categoryType === 'income' ? 'income' : 'expense';
+      prepared.push({
+        kind, table: 'categories',
+        row: { name, type, color_hex: type === 'income' ? '#1f7a5a' : '#c2410c', icon_key: 'tag', is_default: 0 },
+        summary: { name, categoryType: type },
+      });
+    } else if (kind === 'delete_category') {
+      const category = categoriesById.get(String(action.categoryId || ''));
+      if (!category || Number(category.is_default) === 1) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      const used = store.transactions.some((tx) => tx.category_id === category.id)
+        || store.budgets.some((row) => row.category_id === category.id)
+        || store.budgetDetails.some((row) => row.category_id === category.id)
+        || store.recurring.some((row) => row.category_id === category.id);
+      if (used) throw walletnerError('category_in_use', t('walletner.actionInUse', { name: translateCategoryName(category) }));
+      prepared.push({ kind, table: 'categories', deleteId: category.id, row: category });
+    } else if (kind === 'create_goal') {
+      const name = String(action.name || '').trim().slice(0, 60);
+      const target = parsePositive(action.targetAmount, baseCurrency);
+      if (!name) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      const wallet = action.walletId ? walletsById.get(String(action.walletId)) : null;
+      const auto = Number(action.monthlyAutoSave) > 0
+        ? parseAmountToMinor(String(action.monthlyAutoSave), baseCurrency) : 0;
+      if (auto > 0 && !wallet) throw walletnerError('no_wallet', t('walletner.noWallet'));
+      const now = Date.now();
+      const targetDate = parseDate(action.targetDate) || (now + 365 * 24 * 60 * 60 * 1000);
+      prepared.push({
+        kind, table: 'goals',
+        row: {
+          name, target_amount_minor: target, saved_amount_minor: 0,
+          start_date_millis: now, target_date_millis: targetDate > now ? targetDate : (now + 365 * 24 * 60 * 60 * 1000),
+          wallet_id: wallet?.id || null, icon_key: 'target', color_key: 'teal',
+          funding_type: auto > 0 ? 'fixed' : 'manual', funding_amount_minor: auto || 0,
+          auto_contribution_last_processed_year_month_key: null,
+          is_force_completed: 0, is_completed: 0,
+        },
+        summary: { name, targetAmount: roundMajor(target, baseCurrency), currency: baseCurrency, walletName: wallet ? translateWalletName(wallet) : '', monthlyAutoSave: roundMajor(auto, baseCurrency) },
+      });
+    } else if (kind === 'delete_goal') {
+      const goal = goalsById.get(String(action.goalId || ''));
+      if (!goal) throw walletnerError('not_found', t('walletner.notFound'));
+      prepared.push({ kind, table: 'goals', deleteId: goal.id, row: goal });
+    } else if (kind === 'create_transfer') {
+      const from = walletsById.get(String(action.fromWalletId || ''));
+      const to = walletsById.get(String(action.toWalletId || ''));
+      if (!from || !to) throw walletnerError('no_wallet', t('walletner.noWallet'));
+      if (from.id === to.id) throw walletnerError('invalid_action', t('entry.transferDifferentWallets'));
+      const currency = walletCurrency(from);
+      if (currency !== walletCurrency(to)) throw walletnerError('invalid_action', t('entry.transferSameCurrency'));
+      const amount = parsePositive(action.amount, currency);
+      const fee = Number(action.fee) > 0 ? parseAmountToMinor(String(action.fee), currency) : 0;
+      const available = Number(balances.get(from.id) || 0);
+      if (amount + fee > available) {
+        throw walletnerError('not_enough_balance', t('walletner.notEnoughBalance', {
+          wallet: translateWalletName(from), balance: fmtWalletMoney(available, currency),
+        }));
+      }
+      balances.set(from.id, available - amount - fee);
+      balances.set(to.id, Number(balances.get(to.id) || 0) + amount);
+      prepared.push({
+        kind, table: 'transfers',
+        row: {
+          from_wallet_id: from.id, to_wallet_id: to.id, amount_minor: amount, fee_minor: fee,
+          note: String(action.note || '').trim().slice(0, 120) || null,
+          transfer_at: proposalDateMs(action.date),
+        },
+        summary: {
+          fromWalletName: translateWalletName(from), toWalletName: translateWalletName(to),
+          amount: roundMajor(amount, currency), fee: roundMajor(fee, currency), currency,
+        },
+      });
+    } else if (kind === 'create_recurring') {
+      const type = action.type === 'income' ? 'income' : 'expense';
+      const category = categoriesById.get(String(action.categoryId || ''));
+      if (!category || String(category.type || '').toLowerCase() !== type) {
+        throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      }
+      const wallet = action.walletId ? walletsById.get(String(action.walletId)) : null;
+      const currency = wallet ? walletCurrency(wallet) : baseCurrency;
+      const amount = parsePositive(action.amount, currency);
+      const repeatType = ['daily', 'weekly', 'monthly', 'yearly'].includes(action.repeatType) ? action.repeatType : 'monthly';
+      const interval = Math.min(365, Math.max(1, Math.round(Number(action.repeatInterval) || 1)));
+      const start = parseDate(action.date);
+      const day = String(new Date(start).getDate());
+      prepared.push({
+        kind, table: 'recurring_transactions',
+        row: {
+          type, category_id: category.id, wallet_id: wallet?.id || null, amount_minor: amount,
+          note: String(action.note || '').trim().slice(0, 60) || null, icon_key: 'repeat',
+          repeat_type: repeatType, repeat_start_date_millis: start,
+          repeat_end_type: 'never', repeat_end_date_millis: null,
+          repeat_interval: interval, repeat_week_days: '', repeat_month_days: day,
+          last_processed_date_millis: null, is_paused: 0,
+        },
+        summary: {
+          type, categoryName: translateCategoryName(category),
+          walletName: wallet ? translateWalletName(wallet) : '',
+          amount: roundMajor(amount, currency), currency, repeatType, repeatInterval: interval,
+          note: String(action.note || '').slice(0, 120),
+        },
+      });
+    } else if (kind === 'update_settings') {
+      const patch = {};
+      if (action.monthlyIncome !== null && action.monthlyIncome !== undefined) {
+        patch.monthly_income_minor = action.monthlyIncome > 0
+          ? parseAmountToMinor(String(action.monthlyIncome), baseCurrency) : 0;
+      }
+      if (action.monthlySavingsTarget !== null && action.monthlySavingsTarget !== undefined) {
+        patch.monthly_savings_target_minor = action.monthlySavingsTarget > 0
+          ? parseAmountToMinor(String(action.monthlySavingsTarget), baseCurrency) : 0;
+      }
+      if (!Object.keys(patch).length) throw walletnerError('invalid_action', t('walletner.invalidAction'));
+      prepared.push({
+        kind, table: 'settings',
+        settingsPatch: patch,
+        summary: {
+          monthlyIncome: patch.monthly_income_minor !== undefined ? roundMajor(patch.monthly_income_minor, baseCurrency) : null,
+          monthlySavingsTarget: patch.monthly_savings_target_minor !== undefined ? roundMajor(patch.monthly_savings_target_minor, baseCurrency) : null,
+          currency: baseCurrency,
+        },
+      });
+    } else {
+      throw walletnerError('invalid_action', t('walletner.invalidAction'));
+    }
+  }
+
+  const undo = [];
+  try {
+    for (const item of prepared) {
+      ensureActive();
+      if (item.settingsPatch) {
+        saveSettings(item.settingsPatch);
+        continue;
+      }
+      if (item.deleteId) {
+        await softDeleteRow(item.table, item.deleteId);
+        undo.push({ restore: item.row, table: item.table });
+        continue;
+      }
+      const saved = await putRow(item.table, item.row);
+      undo.push({ remove: { table: item.table, id: saved.id } });
+    }
+    if (prepared.some((item) => item.kind === 'create_recurring' || item.kind === 'create_goal')) {
+      await processAutomations().catch(() => {});
+    }
+  } catch (error) {
+    for (const entry of undo.reverse()) {
+      try {
+        if (entry.remove) await softDeleteRow(entry.remove.table, entry.remove.id);
+        if (entry.restore) await putRow(entry.table || '', entry.restore);
+      } catch { /* keep the original error */ }
+    }
+    throw error;
+  }
+  return prepared.length;
+}
+
 export async function commitProposedBudgets(proposal, data = null) {
   const activeUser = getActiveUserId();
   const ensureActive = () => {

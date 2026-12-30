@@ -60,6 +60,43 @@ function expressionMinor(parts, currency = null) {
   return total ?? 0;
 }
 
+/**
+ * Order categories by real usage for this account: a smoothed score of how
+ * often each one is used, weighted toward recent entries, so the categories
+ * near the user's thumb are the ones they pick most. Unused categories keep
+ * their alphabetical order at the end.
+ */
+function sortCategoriesByUsage(categories, transactions, type, now = Date.now()) {
+  const wanted = type === 'income' ? 'income' : 'expense';
+  const list = categories.filter((category) => category.type === wanted);
+  const stats = new Map();
+  const halfLifeDays = 14;
+  for (const tx of transactions || []) {
+    if (!tx || tx.deleted_at || tx.category_id == null) continue;
+    if ((tx.type === 'income' ? 'income' : 'expense') !== wanted) continue;
+    const at = Number(tx.transaction_at) || Number(tx.created_at) || 0;
+    const ageDays = Math.max(0, (now - at) / (24 * 60 * 60 * 1000));
+    const row = stats.get(tx.category_id) || { score: 0, count: 0, last: 0 };
+    row.score += 0.5 ** (ageDays / halfLifeDays);
+    row.count += 1;
+    if (at > row.last) row.last = at;
+    stats.set(tx.category_id, row);
+  }
+  return list.slice().sort((a, b) => {
+    const sa = stats.get(a.id);
+    const sb = stats.get(b.id);
+    if (sa && !sb) return -1;
+    if (!sa && sb) return 1;
+    if (sa && sb) {
+      const scoreDelta = (sb.score + sb.count * 0.15) - (sa.score + sa.count * 0.15);
+      if (Math.abs(scoreDelta) > 0.001) return scoreDelta;
+      if (sb.last !== sa.last) return sb.last - sa.last;
+      if (sb.count !== sa.count) return sb.count - sa.count;
+    }
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
 function categoryChips(categories, activeId) {
   return categories.map((category) => `
     <button class="chip" type="button" data-category="${escapeHtml(category.id)}"
@@ -239,15 +276,16 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           </div>
 
           <div class="sheet-actions">
-            ${isEditing ? `<button class="btn danger" type="button" data-act="delete">${icon('trash', 18)} ${t('common.delete')}</button>` : ''}
+            ${isEditing ? `<button class="btn danger" type="button" data-act="delete">${icon('trash', 18)} ${t('common.delete')}</button>` : `<button class="btn" type="button" data-act="paste-sms">${icon('copy', 17)} ${escapeHtml(t('clipboardTx.pasteAction'))}</button>`}
             <button class="btn primary" type="button" data-act="save" id="entry-save">${isEditing ? t('entry.saveChanges') : (selectedType === 'transfer' ? t('entry.transfer') : t('entry.addTitle'))}</button>
           </div>
         </div>`,
       mount: async (sheet, close) => {
-        const [categoryRows, walletRows, familyStateRaw] = await Promise.all([
-          getAll('categories'), getAll('wallets'), getFamilyState(),
+        const [categoryRows, walletRows, familyStateRaw, transactionRows] = await Promise.all([
+          getAll('categories'), getAll('wallets'), getFamilyState(), getAll('transactions'),
         ]);
         categories = live(categoryRows).sort((a, b) => a.name.localeCompare(b.name));
+        const usageRows = live(transactionRows);
         wallets = live(walletRows);
         const familyState = familyStateRaw || {
           families: [], members: [], transactions: [], entitlements: null, queue: [],
@@ -330,7 +368,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         }
 
         if (!selectedCategory) {
-          selectedCategory = categories.find((c) => c.type === selectedType)?.id || '';
+          selectedCategory = sortCategoriesByUsage(categories, usageRows, selectedType)[0]?.id || '';
         }
 
         function walletLabel(wallet) {
@@ -401,7 +439,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
 
         function paintCategories() {
           if (selectedType === 'transfer') return;
-          const list = categories.filter((category) => category.type === selectedType);
+          const list = sortCategoriesByUsage(categories, usageRows, selectedType);
           if (!list.some((category) => category.id === selectedCategory)) {
             selectedCategory = list[0]?.id || '';
           }
@@ -758,6 +796,9 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
         });
 
         sheet.querySelector('[data-act="close"]').addEventListener('click', close);
+        sheet.querySelector('[data-act="paste-sms"]')?.addEventListener('click', () => {
+          import('../clipboard-tx.js').then(({ openManualPasteSms }) => openManualPasteSms()).catch(() => {});
+        });
 
         sheet.querySelector('[data-act="save"]').addEventListener('click', async (event) => {
           const saveButton = event.currentTarget;

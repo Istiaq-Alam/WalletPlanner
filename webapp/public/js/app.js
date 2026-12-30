@@ -16,6 +16,7 @@ import { t, applyTranslations, localizeDigits } from './i18n.js';
 import { initPassiveMrtScanListener } from './mrt-nfc-bridge.js';
 import { applyMrtScanResult } from './mrt.js';
 import { applyPerformanceMode, isLowEnd } from './perf.js';
+import { initClipboardTx, runOneTimeClipboardCheck } from './clipboard-tx.js';
 
 /**
  * Make the app feel like an installed mobile app, but keep pinch zoom and
@@ -341,6 +342,12 @@ async function boot() {
     if (choice.outcome === 'accepted') toast(t('app.installed'));
     installEvent = null;
   });
+
+  // One-time clipboard check per app open. It never runs in a timer loop.
+  initClipboardTx();
+  window.setTimeout(() => {
+    runOneTimeClipboardCheck('launch').catch(() => {});
+  }, 1200);
 }
 
 // Tell the server this user is active. Runs now and then about once a minute
