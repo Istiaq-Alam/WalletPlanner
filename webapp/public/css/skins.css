@@ -65,7 +65,12 @@
   --surface-elevated: rgba(255, 255, 255, 0.82);
   --surface-muted: rgba(255, 255, 255, 0.42);
   --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.06) 38%, rgba(255, 255, 255, 0.18) 100%);
-  --glass-hero: linear-gradient(135deg, rgba(24, 108, 236, 0.84) 0%, rgba(86, 52, 204, 0.80) 52%, rgba(16, 86, 196, 0.88) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(18, 92, 218, 0.92) 0%, rgba(76, 46, 190, 0.90) 52%, rgba(12, 74, 180, 0.94) 100%);
+  /* Dedicated balance-card text colours so the hero never relies on a
+     general card colour that blends into the light glass field. */
+  --glass-hero-text: #ffffff;
+  --glass-hero-text-soft: #e8f2ff;
+  --glass-hero-shadow: rgba(4, 20, 58, 0.42);
   --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06));
   --glass-control: rgba(255, 255, 255, 0.34);
   --glass-rim: rgba(255, 255, 255, 0.78);
@@ -132,7 +137,10 @@
   --surface-elevated: rgba(14, 24, 52, 0.66);
   --surface-muted: rgba(255, 255, 255, 0.08);
   --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 38%, rgba(255, 255, 255, 0.12) 100%);
-  --glass-hero: linear-gradient(135deg, rgba(38, 104, 255, 0.42) 0%, rgba(98, 62, 220, 0.36) 50%, rgba(20, 84, 190, 0.52) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(30, 88, 220, 0.68) 0%, rgba(82, 52, 188, 0.62) 50%, rgba(16, 68, 164, 0.74) 100%);
+  --glass-hero-text: #f4f9ff;
+  --glass-hero-text-soft: #d8e6fb;
+  --glass-hero-shadow: rgba(0, 4, 18, 0.55);
   --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
   --glass-control: rgba(255, 255, 255, 0.14);
   --glass-rim: rgba(255, 255, 255, 0.34);
@@ -261,9 +269,32 @@
   border: 1px solid var(--glass-rim);
   border-radius: 34px;
   background: var(--glass-hero);
+  color: var(--glass-hero-text);
   -webkit-backdrop-filter: blur(46px) saturate(200%) brightness(1.08);
   backdrop-filter: blur(46px) saturate(200%) brightness(1.08);
   box-shadow: var(--shadow-hero);
+}
+
+:root[data-skin='liquidglass'] .hero-amount,
+:root[data-skin='liquidglass'] .hero-sub-amount {
+  color: var(--glass-hero-text);
+  text-shadow: 0 1px 3px var(--glass-hero-shadow);
+}
+
+:root[data-skin='liquidglass'] .hero-label,
+:root[data-skin='liquidglass'] .hero-note,
+:root[data-skin='liquidglass'] .hero-sub,
+:root[data-skin='liquidglass'] .hero .text-expense,
+:root[data-skin='liquidglass'] .hero .text-income {
+  color: var(--glass-hero-text-soft);
+  text-shadow: 0 1px 2px var(--glass-hero-shadow);
+}
+
+:root[data-skin='liquidglass'] .hero .month-pill,
+:root[data-skin='liquidglass'] .hero .hero-metro-btn,
+:root[data-skin='liquidglass'] .hero .glass-btn,
+:root[data-skin='liquidglass'] .hero .glass-circle {
+  color: var(--glass-hero-text);
 }
 
 :root[data-skin='liquidglass'] .hero::after {
@@ -618,7 +649,7 @@
     --surface-elevated: rgba(255, 255, 255, 0.94);
     --surface-muted: rgba(255, 255, 255, 0.56);
     --glass-control: rgba(255, 255, 255, 0.64);
-    --glass-hero: linear-gradient(135deg, rgba(26, 90, 214, 0.80) 0%, rgba(92, 56, 202, 0.74) 50%, rgba(14, 72, 172, 0.84) 100%);
+    --glass-hero: linear-gradient(135deg, rgba(16, 84, 208, 0.94) 0%, rgba(72, 44, 184, 0.92) 50%, rgba(10, 66, 168, 0.95) 100%);
     --topbar-bg: rgba(247, 251, 255, 0.94);
     --tabbar-bg: rgba(247, 251, 255, 0.94);
     --tabbar-solid: #eff7ff;
@@ -635,7 +666,7 @@
     --surface-elevated: rgba(10, 21, 42, 0.95);
     --surface-muted: rgba(255, 255, 255, 0.12);
     --glass-control: rgba(255, 255, 255, 0.18);
-    --glass-hero: linear-gradient(135deg, rgba(22, 74, 190, 0.76) 0%, rgba(72, 44, 170, 0.68) 50%, rgba(12, 58, 142, 0.82) 100%);
+    --glass-hero: linear-gradient(135deg, rgba(26, 78, 196, 0.84) 0%, rgba(74, 46, 176, 0.78) 50%, rgba(12, 60, 150, 0.88) 100%);
     --topbar-bg: rgba(8, 19, 38, 0.94);
     --tabbar-bg: rgba(8, 19, 38, 0.94);
     --tabbar-solid: #0a1831;
