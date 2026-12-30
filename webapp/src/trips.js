@@ -345,7 +345,7 @@ async function sendTripReportEmails(env, trip, now) {
         `Hello ${recipient.name || recipient.email},`,
         '',
         `Your trip "${trip.name}" has reached its expiry date and is now closed.`,
-        'The PDF report is attached to this email. The group chat has been removed; the ledger stays available in WalletPlanner.',
+        'The PDF report is attached to this email. The group chat and ledger stay available to read in WalletPlanner, but nobody can add or change anything after closure.',
         '',
         'The trip will be archived 24 hours after expiry. If it is not deleted by a moderator, it will be removed automatically 30 days after archiving.',
         '',
@@ -357,7 +357,7 @@ async function sendTripReportEmails(env, trip, now) {
         <h2 style="color:#078A6E">Your WalletTrip report is ready</h2>
         <p style="color:#334155;line-height:1.55">Hello ${esc(recipient.name || recipient.email)},</p>
         <p style="color:#334155;line-height:1.55">Your trip <strong>${esc(trip.name)}</strong> has reached its expiry date and is now closed. The PDF report is attached to this email.</p>
-        <p style="color:#334155;line-height:1.55">The group chat has been removed. The ledger stays available in WalletPlanner. The trip will be archived 24 hours after expiry and is removed automatically 30 days after archiving if a moderator does not delete it sooner.</p>
+        <p style="color:#334155;line-height:1.55">The group chat and ledger stay available to read in WalletPlanner, but nobody can add or change anything after closure. The trip will be archived 24 hours after expiry and is removed automatically 30 days after archiving if a moderator does not delete it sooner.</p>
         <a href="${esc(appUrl)}/trips" target="_blank" rel="noopener" style="display:inline-block;padding:11px 22px;border-radius:10px;background:#078A6E;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">Open WalletTrip</a>
       </div>`;
       await sendMail(env, {
@@ -1438,7 +1438,7 @@ export async function handleTripsRequest(request, env, path, auth, deps) {
 /**
  * Hourly cron:
  * - 72h / 24h expiry warnings to all members.
- * - At expiry: close chat and email the PDF report to every member.
+ * - At expiry: close chat (history stays readable) and email the PDF report to every member.
  * - 24h after expiry: archive the trip (read-only, moderator can delete).
  * - 30 days after archiving: remove the trip from D1 and R2 automatically.
  */
@@ -1458,7 +1458,7 @@ export async function runTripCron(env, now = nowMs()) {
     const remaining = Number(trip.valid_until) - now;
     try {
       if (remaining > 0 && trip.status === 'active') {
-        if (remaining <= 72 * 3600 * 1000 && !trip.warned_72h_at) {
+        if (remaining <= 72 * 3600 * 1000 && remaining > 24 * 3600 * 1000 && !trip.warned_72h_at) {
           await env.DB.prepare('UPDATE trips SET warned_72h_at = ?, updated_at = ? WHERE id = ?').bind(now, now, tripId).run();
           await notifyTripMembers(env, trip, {
             kind: 'expiry_72h',
@@ -1481,10 +1481,9 @@ export async function runTripCron(env, now = nowMs()) {
         continue;
       }
 
-      // Close the trip at expiry: remove the chat, keep the ledger for reports.
-      if (trip.status !== 'chat_expired' || !trip.chat_deleted_at) {
-        await deleteR2Prefix(env, `trips/${tripId}/chat/`);
-        await env.DB.prepare('DELETE FROM trip_messages WHERE trip_id = ?').bind(tripId).run();
+      // Close the trip at expiry. The chat history and ledger stay readable,
+      // but no member (including the head) can add entries or messages.
+      if (trip.status !== 'chat_expired') {
         if (env.TRIP_ROOMS) {
           try {
             const stub = env.TRIP_ROOMS.get(env.TRIP_ROOMS.idFromName(tripId));
@@ -1498,7 +1497,7 @@ export async function runTripCron(env, now = nowMs()) {
         await notifyTripMembers(env, trip, {
           kind: 'chat_deleted',
           title: 'WalletTrip closed',
-          body: `The trip "${trip.name}" reached its expiry date and its group chat was removed. The PDF report is being emailed to every member.`,
+          body: `The trip "${trip.name}" reached its expiry date and is now read-only. The chat history and ledger remain available to read. The PDF report is being emailed to every member.`,
           now, email: false,
         });
         expired += 1;
@@ -1540,10 +1539,15 @@ export async function runTripCron(env, now = nowMs()) {
 }
 
 /** True when a user may upload or read a trip R2 object. */
-export async function canAccessTripReceipt(env, tripId, userId) {
+export async function canAccessTripReceipt(env, tripId, userId, { write = false } = {}) {
   if (!tripId || !userId) return false;
   const row = await env.DB.prepare(
     'SELECT id FROM trip_members WHERE trip_id = ? AND user_id = ? AND is_guest = 0'
   ).bind(tripId, userId).first();
-  return Boolean(row);
+  if (!row) return false;
+  if (write) {
+    const trip = await getTrip(env, tripId);
+    if (!trip || isTripClosed(trip)) return false;
+  }
+  return true;
 }

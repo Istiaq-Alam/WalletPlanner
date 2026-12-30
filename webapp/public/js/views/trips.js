@@ -50,7 +50,7 @@ function tripCardHtml(trip, data) {
           <span class="tile tile-teal">${icon('plane', 22)}</span>
           <div class="trip-card-main">
             <span class="trip-card-title">${escapeHtml(trip.name)}</span>
-            <span class="field-hint">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</span>
+            <span class="field-hint">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}${archived ? ` · ${escapeHtml(t('trip.notActive'))}` : ''}</span>
           </div>
           <span class="trip-status ${statusClass}">${escapeHtml(statusLabel)}</span>
         </div>

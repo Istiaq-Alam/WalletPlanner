@@ -195,14 +195,14 @@ function updatePresenceUi(root, ctx) {
   });
 }
 
-function chatMessageHtml(msg, memberList, userId) {
+function chatMessageHtml(msg, memberList, userId, readOnly = false) {
   const own = msg.sender_user_id === userId;
   const senderMember = memberList.find((m) => m.user_id === msg.sender_user_id);
   const sender = msg.sender_name_snapshot || senderMember?.display_name || t('trip.memberFallback');
   const senderAvatar = memberAvatarUrl(senderMember, userId);
   const pending = msg.status === 'pending' || msg._pending;
-  // Only the sender can delete a message.
-  const canDelete = own;
+  // Only the sender can delete a message, and nobody can change a closed trip.
+  const canDelete = own && !readOnly;
   return `
     <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(msg.sender_user_id || '')}">
       ${memberAvatarHtml(sender, senderAvatar)}
@@ -213,12 +213,12 @@ function chatMessageHtml(msg, memberList, userId) {
             ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
             ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
             ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
-              ${canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+              ${!readOnly && canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
           </div>
-          <div class="trip-msg-actions">
+          ${readOnly ? '' : `<div class="trip-msg-actions">
             <button class="trip-msg-tool" type="button" data-reply-to="${escapeHtml(msg.id)}" aria-label="${escapeHtml(t('trip.reply'))}" title="${escapeHtml(t('trip.reply'))}">${icon('repeat', 14)}</button>
             ${canDelete ? `<button class="trip-msg-tool danger-text" type="button" data-delete-msg="${escapeHtml(msg.id)}" aria-label="${escapeHtml(t('common.delete'))}" title="${escapeHtml(t('common.delete'))}">${icon('trash', 14)}</button>` : ''}
-          </div>
+          </div>`}
         </div>
       </div>
     </div>`;
@@ -251,7 +251,7 @@ function appendChatMessage(root, ctx, message) {
   const stick = isNearChatBottom(scroll) || message.sender_user_id === getActiveUserId();
   scroll.querySelector('.trip-chat-empty')?.remove();
   const memberList = tripMembers(ctx.trip.id, ctx.members);
-  scroll.insertAdjacentHTML('beforeend', chatMessageHtml(message, memberList, getActiveUserId()));
+  scroll.insertAdjacentHTML('beforeend', chatMessageHtml(message, memberList, getActiveUserId(), tripIsClosed(ctx.trip)));
   const node = scroll.lastElementChild;
   if (node) hydratePhotos(node);
   if (stick) scrollChatToBottom(scroll);
@@ -265,7 +265,7 @@ function replaceChatMessage(root, ctx, message) {
   if (!existing) return false;
   const memberList = tripMembers(ctx.trip.id, ctx.members);
   const holder = document.createElement('div');
-  holder.innerHTML = chatMessageHtml(message, memberList, getActiveUserId());
+  holder.innerHTML = chatMessageHtml(message, memberList, getActiveUserId(), tripIsClosed(ctx.trip));
   const next = holder.firstElementChild;
   if (!next) return false;
   existing.replaceWith(next);
@@ -494,11 +494,13 @@ export async function render(root) {
     }
   };
   window.addEventListener('wp:trip-ws-status', wsStatusHandler);
-  connectTripChat(tripId);
+  if (tripIsClosed(ctx.trip)) disconnectTripChat();
+  else connectTripChat(tripId);
 
   // Real-time chat fallback: even if the live socket drops or is blocked,
   // fetch new messages every few seconds and show them without a refresh.
   async function syncChatNow() {
+    if (tripIsClosed(ctx.trip)) return;
     if (chatPollBusy || !isOnline() || tripId !== currentTripId || document.visibilityState === 'hidden') return;
     chatPollBusy = true;
     try {
@@ -655,6 +657,7 @@ function paintView(root, ctx) {
   if (activeTab === 'chat') {
     root.classList.add('trip-chat-opened');
     document.body.classList.add('is-chat-open');
+    if (expired) disconnectTripChat();
     markChatSeen(trip.id, Math.max(0, ...(ctx.messages || []).map((m) => Number(m.client_ts || m.created_at || 0))));
     window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
     // Remember the reading position so a repaint does not jump the chat.
@@ -940,7 +943,9 @@ function openTripTxDetail({ root, ctx, tx }) {
   const member = tripMembers(ctx.trip.id, ctx.members).find((row) => row.id === tx.member_id);
   const myMember = ctx.members.find((row) => row.trip_id === ctx.trip.id && row.user_id === getActiveUserId());
   const mine = tx.created_by_user_id === getActiveUserId();
-  const canEdit = canManageTrip(myMember) || mine;
+  const closed = tripIsClosed(ctx.trip);
+  const canEdit = !closed && (canManageTrip(myMember) || mine);
+  const canDelete = !closed && mine;
   const title = isIncome ? (tx.member_name_snapshot || member?.display_name || tx.title) : tx.title;
   const categoryLabel = tx.category_label ? (t(`trip.cat.${tx.category_key}`) || tx.category_label) : '';
   const paidByLabel = member?.display_name || tx.member_name_snapshot || t('trip.paidFromBalance');
@@ -968,7 +973,7 @@ function openTripTxDetail({ root, ctx, tx }) {
         ${tx.receipt_key ? `<div class="trip-tx-detail-receipt" data-photo-key="${escapeHtml(tx.receipt_key)}">${icon('image', 24)}</div>` : ''}
         <div class="sheet-actions">
           <button class="btn" type="button" data-act="close">${escapeHtml(t('common.close'))}</button>
-          ${mine ? `<button class="btn danger" type="button" data-trip-detail-delete>${icon('trash', 16)} ${escapeHtml(t('common.delete'))}</button>` : ''}
+          ${canDelete ? `<button class="btn danger" type="button" data-trip-detail-delete>${icon('trash', 16)} ${escapeHtml(t('common.delete'))}</button>` : ''}
           ${canEdit ? `<button class="btn primary" type="button" data-trip-detail-edit>${icon('edit', 16)} ${escapeHtml(t('common.edit'))}</button>` : ''}
         </div>
       </div>`,
@@ -1000,6 +1005,10 @@ function wireLedger(root, ctx) {
 
 function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey = null }) {
   const trip = ctx.trip;
+  if (tripIsClosed(trip)) {
+    toast(t('trip.closedReadOnly'));
+    return;
+  }
   const currency = trip.currency || 'BDT';
   const memberList = tripMembers(trip.id, ctx.members);
   const categories = TRIP_CATEGORY_DEFAULTS;
@@ -1510,7 +1519,8 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
   ));
   const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id, member)).length;
   const wsStatus = tripSocketStatus();
-  const statusLabel = wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
+  const readOnly = Boolean(expired);
+  const statusLabel = readOnly ? t('trip.chatReadOnly') : wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
   return `
     <section class="trip-chat-screen" role="dialog" aria-modal="true" aria-label="${escapeHtml(`${trip.name} · ${t('trip.tabChat')}`)}">
       <header class="trip-chat-top">
@@ -1539,8 +1549,9 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
           </span>`;
         }).join('')}
       </div>
-      ${expired ? `<div class="card trip-chat-expired trip-chat-expired-full">${icon('clock', 20)} <p>${escapeHtml(t('trip.chatExpiredBanner'))}</p></div>` : `
-        <div class="trip-chat-scroll" id="trip-chat-scroll"></div>
+      ${readOnly ? `<div class="card trip-chat-expired trip-chat-expired-full">${icon('clock', 20)} <p>${escapeHtml(t('trip.chatExpiredBanner'))}</p></div>` : ''}
+      <div class="trip-chat-scroll" id="trip-chat-scroll"></div>
+      ${readOnly ? '' : `
         <div class="trip-chat-reply" id="trip-chat-reply" ${replyToId ? '' : 'hidden'}>
           <span>${icon('repeat', 13)} ${escapeHtml(replyPreview)}</span>
           <button type="button" class="icon-btn" data-reply-cancel aria-label="${escapeHtml(t('common.close'))}">${icon('close', 14)}</button>
@@ -1662,9 +1673,10 @@ function wireChat(root, ctx) {
     const st = Number(a.server_ts || 0) - Number(b.server_ts || 0);
     return st || String(a.id).localeCompare(String(b.id));
   });
+  const readOnly = tripIsClosed(trip);
   if (scroll) {
     const visible = stored.filter((m) => !m.deleted_at);
-    scroll.innerHTML = visible.length ? visible.map((msg) => chatMessageHtml(msg, memberList, userId)).join('')
+    scroll.innerHTML = visible.length ? visible.map((msg) => chatMessageHtml(msg, memberList, userId, readOnly)).join('')
       : `<div class="empty trip-chat-empty"><div class="empty-icon">${icon('message', 24)}</div><h3>${escapeHtml(t('trip.chatEmptyTitle'))}</h3><p>${escapeHtml(t('trip.chatEmptyBody'))}</p></div>`;
     hydratePhotos(scroll);
     const memory = chatScrollMemory && chatScrollMemory.tripId === ctx.trip.id ? chatScrollMemory : null;
@@ -1779,6 +1791,10 @@ function wireChat(root, ctx) {
   });
 
   async function sendChatMessage({ body, receipt_key = null }) {
+    if (tripIsClosed(trip)) {
+      toast(t('trip.closedReadOnly'));
+      return;
+    }
     const myId = getActiveUserId();
     const me = memberList.find((m) => m.user_id === myId);
     const now = Date.now();
@@ -1816,13 +1832,15 @@ function wireChat(root, ctx) {
 
 /* --------------------------------- members -------------------------------- */
 
-function membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) {
+function membersHtml({ trip, members, myMember, manager, summary, currency, validUntil, archived = false, closed = false }) {
   const memberList = tripMembers(trip.id, members);
   const invite = (trip.invites || [])[0];
   const manager_ = manager;
+  const canWrite = !closed;
+  const canDelete = archived ? manager_ : (myMember?.role === 'head');
   const link = invite ? `${window.location.origin}/trip/join/${invite.invite_code}` : '';
   return `
-    ${manager_ ? `
+    ${manager_ && canWrite ? `
     <section class="card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.inviteTitle'))}</h2></div>
       <p class="chart-sub">${escapeHtml(t('trip.inviteHint'))}</p>
@@ -1871,12 +1889,12 @@ function membersHtml({ trip, members, myMember, manager, summary, currency, vali
               <span class="field-hint">${escapeHtml(member.role === 'head' ? t('trip.roleHead') : member.role === 'co_admin' ? t('trip.roleCoAdmin') : t('trip.roleMember'))} · ${escapeHtml(t(`trip.payment.${member.payment_status}`))}${member.is_guest ? ` · ${escapeHtml(t('trip.guest'))}` : ''}</span>
             </div>
             <div class="trip-member-actions">
-              ${manager_ && member.role !== 'head' ? `
+              ${manager_ && canWrite && member.role !== 'head' ? `
                 <button class="pill-action" type="button" data-trip-member-payment="${escapeHtml(member.id)}" data-next="${member.payment_status === 'done' ? 'pending' : member.payment_status === 'claimed' ? 'done' : 'done'}">${escapeHtml(member.payment_status === 'done' ? t('trip.markPending') : t('trip.markPaid'))}</button>
                 <button class="pill-action" type="button" data-trip-member-role="${escapeHtml(member.id)}" data-next="${member.role === 'co_admin' ? 'member' : 'co_admin'}">${escapeHtml(member.role === 'co_admin' ? t('trip.makeMember') : t('trip.makeCoAdmin'))}</button>
                 <button class="pill-action danger-text" type="button" data-trip-member-remove="${escapeHtml(member.id)}">${icon('trash', 13)}</button>
               ` : ''}
-              ${isMe && member.payment_status !== 'done' ? `<button class="pill-action" type="button" data-trip-claim>${escapeHtml(member.payment_status === 'claimed' ? t('trip.payment.claimed') : t('trip.claimPaid'))}</button>` : ''}
+              ${isMe && canWrite && member.payment_status !== 'done' ? `<button class="pill-action" type="button" data-trip-claim>${escapeHtml(member.payment_status === 'claimed' ? t('trip.payment.claimed') : t('trip.claimPaid'))}</button>` : ''}
             </div>
           </div>`;
         }).join('')}
@@ -1886,7 +1904,7 @@ function membersHtml({ trip, members, myMember, manager, summary, currency, vali
     <section class="card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.settingsTitle'))}</h2></div>
       <div class="trip-setting-rows">
-        ${manager_ ? `<div class="trip-setting-row">
+        ${manager_ && canWrite ? `<div class="trip-setting-row">
           <div><strong>${escapeHtml(t('trip.extendValidity'))}</strong><span class="field-hint">${escapeHtml(t('trip.currentValidity', { date: fmtDate(validUntil, 'long') }))}</span></div>
           <button class="btn sm" type="button" data-trip-extend>${icon('calendar', 15)} ${escapeHtml(t('common.edit'))}</button>
         </div>` : `<div class="trip-setting-row"><div><strong>${escapeHtml(t('trip.validUntil'))}</strong><span class="field-hint">${escapeHtml(fmtDate(validUntil, 'long'))}</span></div></div>`}
@@ -1900,9 +1918,9 @@ function membersHtml({ trip, members, myMember, manager, summary, currency, vali
       </div>
     </section>
 
-    ${manager_ ? `<section class="card trip-danger-card">
+    ${canDelete ? `<section class="card trip-danger-card">
       <div class="section-head"><h2 class="section-title">${escapeHtml(t('trip.dangerTitle'))}</h2></div>
-      <p class="chart-sub">${escapeHtml(t('trip.dangerHint'))}</p>
+      <p class="chart-sub">${escapeHtml(archived ? t('trip.archivedDeleteHint') : t('trip.dangerHint'))}</p>
       <button class="btn danger block" type="button" data-trip-delete>${icon('trash', 16)} ${escapeHtml(t('trip.deleteTrip'))}</button>
     </section>` : ''}`;
 }

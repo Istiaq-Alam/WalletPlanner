@@ -2906,8 +2906,8 @@ async function handleFiles(request, env, path, auth) {
       return fail(403, 'You cannot upload a receipt for this family', 'forbidden');
     }
     const tripId = uploadUrl.searchParams.get('trip_id') || '';
-    if (tripId && !(await canAccessTripReceipt(env, tripId, userId)) && !isAdmin) {
-      return fail(403, 'You cannot upload a file for this trip', 'forbidden');
+    if (tripId && !(await canAccessTripReceipt(env, tripId, userId, { write: true })) && !isAdmin) {
+      return fail(403, 'This trip is closed, or you cannot upload a file for it', 'trip_closed');
     }
     const tripKind = uploadUrl.searchParams.get('trip_kind') === 'chat' ? 'chat' : 'receipts';
     const contentType = request.headers.get('content-type') || '';
