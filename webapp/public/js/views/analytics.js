@@ -60,6 +60,9 @@ export async function render(root) {
   const focusIsCurrent = focusMonth.year === now.year && focusMonth.month === now.month;
   const budget = budgetProgress(data, focusMonth.year, focusMonth.month);
 
+  const insightLines = insights({ stats, previousStats, split, days, saved, rows: baseRows, categories, balance });
+  const completedMonth = period === 'last';
+
   last = { range, rows: baseRows, cardRows, data };
   root.className = 'view view-insights';
   root.innerHTML = `
@@ -161,13 +164,42 @@ export async function render(root) {
       </section>
 
       <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2></div>
-      <div class="stack-sm insight-list">
-        ${insights({ stats, previousStats, split, days, saved, rows: baseRows, categories, balance }).map((text) => `
-          <div class="card insight-row">
+      ${completedMonth ? `
+        <section class="card insight-total" aria-labelledby="insight-total-title">
+          <div class="insight-total-head">
             <span class="insight-icon">${icon('sparkles', 18)}</span>
-            <p class="insight-text">${text}</p>
-          </div>`).join('')}
-      </div>
+            <div>
+              <p class="card-title" id="insight-total-title">${escapeHtml(t('analytics.totalStandout', { month: range.label }))}</p>
+              <p class="chart-sub">${escapeHtml(t('analytics.totalStandoutSub'))}</p>
+            </div>
+          </div>
+          <div class="insight-total-stats">
+            <div class="insight-total-stat">
+              <span>${t('analytics.totalIncome')}</span>
+              <strong class="is-income">${escapeHtml(fmtMoney(stats.income))}</strong>
+            </div>
+            <div class="insight-total-stat">
+              <span>${t('analytics.totalExpense')}</span>
+              <strong class="is-expense">${escapeHtml(fmtMoney(stats.expense))}</strong>
+            </div>
+            <div class="insight-total-stat">
+              <span>${t('analytics.netSaved')}</span>
+              <strong class="${saved < 0 ? 'is-expense' : 'is-income'}">${escapeHtml(fmtMoney(saved))}</strong>
+            </div>
+          </div>
+          <ul class="insight-total-list">
+            ${insightLines.map((text) => `<li>${text}</li>`).join('')}
+          </ul>
+        </section>
+      ` : `
+        <div class="stack-sm insight-list">
+          ${insightLines.map((text) => `
+            <div class="card insight-row">
+              <span class="insight-icon">${icon('sparkles', 18)}</span>
+              <p class="insight-text">${text}</p>
+            </div>`).join('')}
+        </div>
+      `}
     ` : `
       <div class="empty">
         <div class="empty-icon">${icon('chart', 24)}</div>
