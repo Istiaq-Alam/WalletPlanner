@@ -554,7 +554,8 @@ function bindViewport(root, seq) {
     if (keyboard && !wasKeyboard) {
       requestAnimationFrame(() => {
         const scroller = root.querySelector('[data-wn-scroll]');
-        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const thread = root.querySelector('[data-wn-thread]');
+        if (scroller && thread?.querySelector('.wn-msg')) scroller.scrollTop = scroller.scrollHeight;
       });
     }
     wasKeyboard = keyboard;
