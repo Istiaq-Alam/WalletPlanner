@@ -30,6 +30,17 @@ function nl2br(value) {
   return escapeHtml(value).replace(/\n/g, '<br>');
 }
 
+/** Escape first, then allow only **bold** and simple bullet lines. */
+function formatAssistantText(value) {
+  return escapeHtml(value).split('\n').map((line) => {
+    let out = line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    if (/^\s*[-•*]\s+/.test(out)) {
+      out = `<span class="wn-li">• ${out.replace(/^\s*[-•*]\s+/, '')}</span>`;
+    }
+    return out;
+  }).join('<br>');
+}
+
 function alertIconName(tone) {
   return tone === 'ok' ? 'check' : tone === 'info' ? 'budget' : 'alert';
 }
@@ -193,7 +204,11 @@ function renderMessage(message, data) {
     <div class="wn-msg is-assistant">
       <span class="wn-avatar" aria-hidden="true">${icon('sparkles', 15)}</span>
       <div class="wn-msg-body">
-        <div class="wn-bubble"><p>${nl2br(message.text || '')}</p>${localBadge}</div>
+        <div class="wn-bubble"><p>${formatAssistantText(message.text || '')}</p>${localBadge}</div>
+        ${message.notice ? `<div class="wn-notice-links">
+          <a class="btn sm" href="/">${escapeHtml(t('walletner.manualAdd'))}</a>
+          <a class="btn sm" href="/analytics">${escapeHtml(t('walletner.viewAlerts'))}</a>
+        </div>` : ''}
         ${proposals.map((proposal, index) => renderProposal(proposal, message.id, index, data)).join('')}
       </div>
     </div>`;
@@ -286,6 +301,15 @@ function chatMarkup(messages, alerts, data) {
     </div>
     <div class="walletner-scroll" data-wn-scroll>
       <div class="walletner-inner">
+        ${alerts.length ? `<div class="wn-alert-strip" role="group" aria-label="${escapeHtml(t('walletner.alertsAria'))}">
+          ${alerts.slice(0, 4).map((alert) => `
+            <button class="wn-alert-pill is-${escapeHtml(alert.tone || 'info')}" type="button"
+              data-wn-alert-prompt="${escapeHtml(t('walletner.alertPrompt', { title: alert.title }))}">
+              ${icon(alertIconName(alert.tone), 13)}
+              <span>${escapeHtml(alert.title)}</span>
+              ${alert.value ? `<strong>${escapeHtml(alert.value)}</strong>` : ''}
+            </button>`).join('')}
+        </div>` : ''}
         <section class="card wn-brief" aria-labelledby="wn-brief-title">
           <div class="wn-brief-head">
             <div>
@@ -427,7 +451,12 @@ function wireChat(root, state) {
             || (error?.status === 429 && error.message ? error.message : '')
             || (!isOnline() ? t('walletner.offline') : t('walletner.errorGeneric'));
           if (error?.details?.quota && seq === renderSeq) updateQuotaDom(root, error.details.quota);
-          replyData = { reply: fallbackText, proposals: [], source: 'local' };
+          replyData = {
+            reply: fallbackText,
+            proposals: [],
+            source: 'local',
+            notice: quotaText ? 'quota' : (!isOnline() ? 'offline' : 'error'),
+          };
         }
       }
       if (premiumRevoked) {
@@ -441,6 +470,7 @@ function wireChat(root, state) {
         text: replyData?.reply || t('walletner.empty'),
         proposals: Array.isArray(replyData?.proposals) ? replyData.proposals : [],
         source: replyData?.source || 'ai',
+        notice: replyData?.notice || null,
         model: replyData?.model || null,
         created_at: Date.now(),
       });
@@ -475,6 +505,11 @@ function wireChat(root, state) {
     const chip = event.target.closest('[data-wn-suggest]');
     if (!chip) return;
     submitMessage(chip.dataset.wnSuggest || chip.textContent);
+  });
+  root.addEventListener('click', (event) => {
+    const pill = event.target.closest('[data-wn-alert-prompt]');
+    if (!pill) return;
+    submitMessage(pill.dataset.wnAlertPrompt || '');
   });
   root.querySelector('[data-wn-clear]')?.addEventListener('click', async () => {
     const ok = await confirmSheet({

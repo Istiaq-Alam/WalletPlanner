@@ -151,10 +151,10 @@ export async function render(root) {
           <span class="walletner-entry-icon" aria-hidden="true">${icon('sparkles', 20)}</span>
           <div class="walletner-entry-copy">
             <div class="walletner-entry-title-row">
-              <h2 class="walletner-entry-title" id="walletner-entry-title">Walletner AI</h2>
+              <h2 class="walletner-entry-title" id="walletner-entry-title">${escapeHtml(t('walletner.cardTitle'))}</h2>
               <span class="premium-badge">${icon('sparkles', 11)} ${escapeHtml(t('premium.badge'))}</span>
             </div>
-            <p class="chart-sub">${escapeHtml(t('walletner.cardSub'))}</p>
+            <p class="chart-sub">${escapeHtml(t('walletner.cardSubtitle'))}</p>
           </div>
         </div>
         <div class="wn-alert-list walletner-entry-alerts">
