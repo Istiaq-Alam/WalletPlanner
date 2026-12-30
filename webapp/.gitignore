@@ -18,3 +18,4 @@ tmp
 webapp/node_modules/
 webapp/.wrangler/
 wrangler.jsonc
+wrangler.qa.jsonc

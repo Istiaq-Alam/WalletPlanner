@@ -3,7 +3,7 @@
    scripts and styles arrive on the next load without a version change.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.1.7';
+const VERSION = 'wallet-planner-v1.1.8';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -28,6 +28,7 @@ const SHELL = [
   '/css/performance.css',
   '/css/splash.css',
   '/css/tour.css',
+  '/css/walletner.css',
   '/js/boot.js',
   '/js/app.js',
   '/js/splash.js',
@@ -43,6 +44,7 @@ const SHELL = [
   '/js/api.js',
   '/js/db-offline.js',
   '/js/store.js',
+  '/js/walletner-client.js',
   '/js/family-store.js',
   '/js/family-actions.js',
   '/js/trip-store.js',
@@ -70,6 +72,7 @@ const SHELL = [
   '/js/views/trips.js',
   '/js/views/trip-detail.js',
   '/js/views/settings.js',
+  '/js/views/walletner.js',
   '/js/views/mrt-sheets.js',
   '/js/views/not-found.js',
   '/fonts/manrope-latin.woff2',

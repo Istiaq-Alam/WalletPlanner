@@ -61,6 +61,7 @@ import {
   redirectUriFor,
   markMailBroken,
 } from './mail.js';
+import { handleWalletnerRequest } from './walletner.js';
 import {
   handleNotificationRoutes,
   notificationTimesAreValid,
@@ -1265,6 +1266,7 @@ async function freePremiumEntitlements(env, userId) {
     ...raw,
     wallet_family: true,
     wallet_trip: true,
+    walletner_ai: true,
   };
   return {
     user_id: userId,
@@ -3754,6 +3756,10 @@ async function handle(request, env, ctx) {
     const handled = await handleNotificationRoutes(request, env, path, auth);
     if (handled) return handled;
     return fail(404, 'Not found', 'not_found');
+  }
+
+  if (path === '/api/walletner/quota' || path === '/api/walletner/chat' || path === '/api/walletner/alert-brief') {
+    return handleWalletnerRequest(request, env, path, auth, { getEntitlements: getUserEntitlements });
   }
 
   if (path === '/api/entitlements' || path === '/api/plans' || path.startsWith('/api/family/') || path === '/api/family'

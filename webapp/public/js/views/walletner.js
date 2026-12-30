@@ -1,0 +1,593 @@
+/**
+ * Walletner screen: premium AI chat with local Budget Alerts fallback and
+ * confirmation cards for transaction/budget proposals. Free accounts see the
+ * local alerts plus the WalletPremium Bundle upsell.
+ */
+
+import { loadAll, budgetProgress } from '../store.js';
+import {
+  escapeHtml, fmtMoney, fmtWalletMoney, fmtDate, fmtMonth, icon, toast, confirmSheet, setBusy,
+  parseAmountToMinor, currentMonth, spinner,
+} from '../ui.js';
+import {
+  getMeta, getWalletnerMessages, putWalletnerMessage, clearWalletnerMessages,
+  trimWalletnerMessages,
+} from '../db-offline.js';
+import {
+  walletnerAccess, buildWalletnerContext, buildLocalBudgetAlerts, walletnerHistory,
+  sendWalletnerMessage, fetchWalletnerQuota, fetchWalletnerAlertBrief,
+  commitProposedTransactions, commitProposedBudgets,
+} from '../walletner-client.js';
+import { refreshEntitlements, isOnline, authToken } from '../api.js';
+import { t, currentLanguage, translateCategoryName, translateWalletName } from '../i18n.js';
+
+let renderSeq = 0;
+let sending = false;
+let briefLoading = false;
+const SUGGESTION_KEYS = ['walletner.suggest1', 'walletner.suggest2', 'walletner.suggest3', 'walletner.suggest4'];
+
+function nl2br(value) {
+  return escapeHtml(value).replace(/\n/g, '<br>');
+}
+
+function alertIconName(tone) {
+  return tone === 'ok' ? 'check' : tone === 'info' ? 'budget' : 'alert';
+}
+
+function quotaMessage(error) {
+  const map = {
+    cooldown: 'walletner.quotaCooldown',
+    burst_limit: 'walletner.quotaBurst',
+    user_daily_limit: 'walletner.quotaUser',
+    global_daily_limit: 'walletner.quotaGlobal',
+  };
+  if (error?.code && map[error.code]) return t(map[error.code]);
+  if (error?.status === 429 && error.message) return error.message;
+  return '';
+}
+
+function renderAlerts(alerts) {
+  return `<div class="wn-alert-list">
+    ${(alerts || []).map((alert) => `
+      <div class="wn-alert is-${escapeHtml(alert.tone || 'info')}">
+        <span class="wn-alert-icon">${icon(alertIconName(alert.tone), 16)}</span>
+        <div class="wn-alert-main">
+          <p class="alert-title">${escapeHtml(alert.title)}</p>
+          <p class="alert-detail">${escapeHtml(alert.detail)}</p>
+        </div>
+        ${alert.value ? `<span class="wn-alert-value">${escapeHtml(alert.value)}</span>` : ''}
+      </div>`).join('')}
+  </div>`;
+}
+
+function proposalDateLabel(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return '';
+  const [year, month, day] = String(date).split('-').map(Number);
+  const ms = new Date(year, month - 1, day, 12, 0, 0, 0).getTime();
+  return Number.isFinite(ms) ? fmtDate(ms, 'short') : String(date);
+}
+
+function categoryOptions(type, selectedId, categories) {
+  const list = (categories || []).filter((category) => (
+    String(category.type || '').toLowerCase() === (type === 'income' ? 'income' : 'expense')
+  ));
+  if (!list.length) return `<option value="">${escapeHtml(t('transactions.uncategorised'))}</option>`;
+  return list.map((category) => `
+    <option value="${escapeHtml(category.id)}" ${category.id === selectedId ? 'selected' : ''}>${escapeHtml(translateCategoryName(category))}</option>`).join('');
+}
+
+function walletOptions(selectedId, wallets) {
+  return (wallets || []).map((wallet) => `
+    <option value="${escapeHtml(wallet.id)}" ${wallet.id === selectedId ? 'selected' : ''}>${escapeHtml(translateWalletName(wallet))}</option>`).join('');
+}
+
+function renderProposal(proposal, msgId, propIndex, data) {
+  if (proposal.committed) {
+    return `<div class="wn-prop-done">${icon('check', 15)} <span>${escapeHtml(t('walletner.proposalSaved'))}</span></div>`;
+  }
+  if (proposal.dismissed) return '';
+  const attrs = `data-wn-proposal="${escapeHtml(msgId)}" data-wn-prop="${propIndex}"`;
+  const baseCurrency = data?.settings?.currency || 'BDT';
+  if (proposal.kind === 'budget') {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(proposal.month || ''));
+    const monthLabel = match ? fmtMonth(Number(match[1]), Number(match[2])) : String(proposal.month || '');
+    const overall = Number(proposal.overallCap) > 0
+      ? fmtMoney(parseAmountToMinor(String(proposal.overallCap), baseCurrency), { currency: baseCurrency })
+      : t('walletner.noOverallCap');
+    const caps = Array.isArray(proposal.categoryCaps) ? proposal.categoryCaps : [];
+    const categoryById = new Map((data?.categories || []).map((category) => [category.id, category]));
+    return `
+      <div class="wn-proposal is-budget" ${attrs}>
+        <div class="wn-proposal-head">
+          <span class="wn-proposal-icon">${icon('budget', 18)}</span>
+          <div>
+            <strong>${escapeHtml(t('walletner.budgetConfirmTitle'))}</strong>
+            <p>${escapeHtml(t('walletner.confirmHint'))}</p>
+          </div>
+        </div>
+        <div class="wn-budget-rows">
+          <div class="wn-budget-row">
+            <span>${escapeHtml(t('walletner.budgetMonth'))}</span>
+            <strong>${escapeHtml(monthLabel)}</strong>
+          </div>
+          <div class="wn-budget-row">
+            <span>${escapeHtml(t('walletner.overallBudget'))}</span>
+            <strong>${escapeHtml(overall)}</strong>
+          </div>
+          ${proposal.isEveryMonth ? `<p class="wn-prop-note">${icon('repeat', 13)} ${escapeHtml(t('walletner.repeatsMonthly'))}</p>` : ''}
+          ${caps.length ? `
+            <p class="wn-budget-caps-title">${escapeHtml(t('walletner.categoryCaps'))}</p>
+            ${caps.map((cap) => {
+              const category = categoryById.get(cap.categoryId);
+              const amount = fmtMoney(parseAmountToMinor(String(cap.amount), baseCurrency), { currency: baseCurrency });
+              return `<div class="wn-budget-row"><span>${escapeHtml(category ? translateCategoryName(category) : cap.categoryId)}</span><strong>${escapeHtml(amount)}</strong></div>`;
+            }).join('')}` : ''}
+        </div>
+        <div class="wn-prop-error" data-wn-error hidden></div>
+        <div class="wn-proposal-actions">
+          <button class="btn" type="button" data-wn-dismiss>${escapeHtml(t('walletner.dismiss'))}</button>
+          <button class="btn primary" type="button" data-wn-confirm>${icon('check', 16)} ${escapeHtml(t('walletner.applyBudget'))}</button>
+        </div>
+      </div>`;
+  }
+
+  const entries = Array.isArray(proposal.entries) ? proposal.entries : [];
+  return `
+    <div class="wn-proposal" ${attrs}>
+      <div class="wn-proposal-head">
+        <span class="wn-proposal-icon">${icon('sparkles', 18)}</span>
+        <div>
+          <strong>${escapeHtml(t('walletner.confirmTransactions', { count: entries.length }))}</strong>
+          <p>${escapeHtml(t('walletner.confirmHint'))}</p>
+        </div>
+      </div>
+      <div class="wn-prop-rows">
+        ${entries.map((entry, index) => {
+          const type = entry.type === 'income' ? 'income' : 'expense';
+          const currency = entry.currency || baseCurrency;
+          const minor = parseAmountToMinor(String(entry.amount ?? ''), currency);
+          const dateLabel = proposalDateLabel(entry.date);
+          return `
+            <div class="wn-prop-row" data-wn-row="${index}">
+              <div class="wn-prop-summary">
+                <span class="wn-tag is-${type}">${icon(type === 'income' ? 'arrowDown' : 'arrowUp', 12)} ${escapeHtml(t(type === 'income' ? 'dashboard.income' : 'dashboard.expense'))}</span>
+                <strong class="wn-prop-amount">${escapeHtml(fmtWalletMoney(minor, currency))}</strong>
+                ${dateLabel ? `<span class="wn-prop-date">${escapeHtml(dateLabel)}</span>` : ''}
+              </div>
+              ${entry.note ? `<p class="wn-prop-note-text">${escapeHtml(entry.note)}</p>` : ''}
+              <div class="wn-prop-fields">
+                <label class="wn-prop-field">
+                  <span>${escapeHtml(t('walletner.wallet'))}</span>
+                  <select class="select wn-prop-select" data-wn-wallet aria-label="${escapeHtml(t('walletner.wallet'))}">
+                    ${walletOptions(entry.walletId, data?.wallets)}
+                  </select>
+                </label>
+                <label class="wn-prop-field">
+                  <span>${escapeHtml(t('walletner.category'))}</span>
+                  <select class="select wn-prop-select" data-wn-category aria-label="${escapeHtml(t('walletner.category'))}">
+                    ${categoryOptions(type, entry.categoryId, data?.categories)}
+                  </select>
+                </label>
+              </div>
+              ${entry.needsReview ? `<p class="wn-review-note">${icon('info', 13)} ${escapeHtml(t('walletner.reviewEntry'))}</p>` : ''}
+            </div>`;
+        }).join('')}
+      </div>
+      <div class="wn-prop-error" data-wn-error hidden></div>
+      <div class="wn-proposal-actions">
+        <button class="btn" type="button" data-wn-dismiss>${escapeHtml(t('walletner.dismiss'))}</button>
+        <button class="btn primary" type="button" data-wn-confirm>${icon('check', 16)} ${escapeHtml(t('walletner.confirm'))}</button>
+      </div>
+    </div>`;
+}
+
+function renderMessage(message, data) {
+  if (message.role === 'user') {
+    return `<div class="wn-msg is-user"><div class="wn-bubble"><p>${nl2br(message.text)}</p></div></div>`;
+  }
+  const proposals = Array.isArray(message.proposals) ? message.proposals : [];
+  const localBadge = message.source === 'local'
+    ? `<span class="wn-local-badge">${escapeHtml(t('walletner.localBadge'))}</span>`
+    : '';
+  return `
+    <div class="wn-msg is-assistant">
+      <span class="wn-avatar" aria-hidden="true">${icon('sparkles', 15)}</span>
+      <div class="wn-msg-body">
+        <div class="wn-bubble"><p>${nl2br(message.text || '')}</p>${localBadge}</div>
+        ${proposals.map((proposal, index) => renderProposal(proposal, message.id, index, data)).join('')}
+      </div>
+    </div>`;
+}
+
+function renderThread(messages, data) {
+  if (!messages.length) {
+    return `<div class="wn-empty">
+      <span class="wn-empty-icon" aria-hidden="true">${icon('sparkles', 26)}</span>
+      <h2 class="wn-empty-title">${escapeHtml(t('walletner.emptyTitle'))}</h2>
+      <p class="wn-empty-sub">${escapeHtml(t('walletner.emptySub'))}</p>
+    </div>`;
+  }
+  return messages.map((message) => renderMessage(message, data)).join('');
+}
+
+function suggestionsHtml() {
+  return `
+    <p class="wn-suggest-label">${escapeHtml(t('walletner.suggestionsLabel'))}</p>
+    <div class="wn-suggestions" role="group" aria-label="${escapeHtml(t('walletner.suggestionsLabel'))}">
+      ${SUGGESTION_KEYS.map((key) => `<button class="wn-suggest-chip" type="button" data-wn-suggest="${escapeHtml(t(key))}">${icon('sparkles', 13)} ${escapeHtml(t(key))}</button>`).join('')}
+    </div>`;
+}
+
+function quotaChipText(quotaData) {
+  if (!quotaData) return isOnline() && authToken() ? t('walletner.quotaUnknown') : t('walletner.offlineChip');
+  if (quotaData.globalLimited) return t('walletner.quotaGlobal');
+  return t('walletner.quota', { remaining: quotaData.remainingToday, limit: quotaData.userDailyLimit });
+}
+
+function updateQuotaDom(root, quotaData) {
+  const chip = root.querySelector('[data-wn-quota]');
+  if (!chip || !quotaData) return;
+  chip.textContent = quotaChipText(quotaData);
+  chip.classList.toggle('is-low', Number(quotaData.remainingToday) <= 2 || Boolean(quotaData.globalLimited));
+}
+
+function scrollBottom(root) {
+  requestAnimationFrame(() => {
+    const scroller = root.querySelector('[data-wn-scroll]');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+}
+
+function paintThread(root, messages, data) {
+  const thread = root.querySelector('[data-wn-thread]');
+  if (thread) thread.innerHTML = renderThread(messages, data);
+  const hasUser = messages.some((message) => message.role === 'user');
+  const suggestions = root.querySelector('[data-wn-quick]');
+  if (suggestions) suggestions.hidden = hasUser;
+  const clearButton = root.querySelector('[data-wn-clear]');
+  if (clearButton) clearButton.hidden = !messages.length;
+}
+
+function paywallMarkup(alerts) {
+  return `
+    <div class="walletner-scroll" data-wn-scroll>
+      <div class="walletner-inner walletner-paywall">
+        <section class="card wn-pay-hero">
+          <span class="wn-pay-icon" aria-hidden="true">${icon('sparkles', 26)}</span>
+          <span class="premium-badge">${icon('sparkles', 12)} ${escapeHtml(t('walletner.premiumBadge'))}</span>
+          <h2 class="wn-pay-title">${escapeHtml(t('walletner.paywallTitle'))}</h2>
+          <p class="wn-pay-desc">${escapeHtml(t('walletner.paywallDesc'))}</p>
+        </section>
+        <section class="card wn-pay-card">
+          <ul class="wn-pay-features">
+            ${['walletner.paywallF1', 'walletner.paywallF2', 'walletner.paywallF3', 'walletner.paywallF4'].map((key) => `
+              <li><span class="wn-pay-check" aria-hidden="true">${icon('check', 14)}</span><span>${escapeHtml(t(key))}</span></li>`).join('')}
+          </ul>
+          <button class="btn primary wn-upgrade-btn" type="button" data-wn-upgrade>${icon('sparkles', 16)} ${escapeHtml(t('walletner.upgradeCta'))}</button>
+          <p class="field-hint wn-pay-note">${escapeHtml(t('walletner.paywallNote'))}</p>
+        </section>
+        <section class="card wn-brief" aria-labelledby="wn-free-alerts-title">
+          <div class="wn-brief-head">
+            <div>
+              <h2 class="card-title" id="wn-free-alerts-title">${escapeHtml(t('walletner.freeAlertsTitle'))}</h2>
+              <p class="chart-sub">${escapeHtml(t('walletner.briefSub'))}</p>
+            </div>
+          </div>
+          ${renderAlerts(alerts)}
+        </section>
+      </div>
+    </div>`;
+}
+
+function chatMarkup(messages, alerts, data) {
+  return `
+    <div class="wn-quota-row">
+      <span class="wn-quota-chip" data-wn-quota>${escapeHtml(quotaChipText(null))}</span>
+    </div>
+    <div class="walletner-scroll" data-wn-scroll>
+      <div class="walletner-inner">
+        <section class="card wn-brief" aria-labelledby="wn-brief-title">
+          <div class="wn-brief-head">
+            <div>
+              <h2 class="card-title" id="wn-brief-title">${escapeHtml(t('walletner.briefTitle'))} <span class="wn-local-badge">${escapeHtml(t('walletner.localBadge'))}</span></h2>
+              <p class="chart-sub">${escapeHtml(t('walletner.briefSub'))}</p>
+            </div>
+            <button class="pill-action wn-brief-btn" type="button" data-wn-brief ${!isOnline() ? 'disabled' : ''}>${icon('sparkles', 14)} <span>${escapeHtml(t(isOnline() ? 'walletner.briefAction' : 'walletner.offlineBrief'))}</span></button>
+          </div>
+          ${renderAlerts(alerts)}
+          <div class="wn-brief-ai" data-brief-result hidden></div>
+        </section>
+        <div class="wn-thread" data-wn-thread aria-live="polite">${renderThread(messages, data)}</div>
+        <div class="wn-quick" data-wn-quick ${messages.some((message) => message.role === 'user') ? 'hidden' : ''}>${suggestionsHtml()}</div>
+      </div>
+    </div>
+    <form class="wn-composer" data-wn-form autocomplete="off">
+      <div class="wn-composer-inner">
+        <label class="sr-only" for="wn-input">${escapeHtml(t('walletner.inputLabel'))}</label>
+        <textarea class="wn-input" id="wn-input" data-wn-input rows="1" maxlength="500"
+          placeholder="${escapeHtml(t('walletner.inputPlaceholder'))}" enterkeyhint="send"></textarea>
+        <button class="wn-send" type="submit" data-wn-send aria-label="${escapeHtml(t('walletner.send'))}">${icon('send', 19)}</button>
+      </div>
+      <p class="wn-disclaimer">${escapeHtml(t('walletner.cardHintPremium'))}</p>
+    </form>`;
+}
+
+function screenHeader(access, hasMessages) {
+  return `
+    <header class="walletner-top">
+      <a class="icon-btn walletner-back" href="/analytics" aria-label="${escapeHtml(t('walletner.back'))}" title="${escapeHtml(t('walletner.back'))}">${icon('arrowLeft', 20)}</a>
+      <div class="walletner-title-wrap">
+        <div class="walletner-title-row">
+          <h1 class="walletner-title">${icon('sparkles', 18)} ${escapeHtml(t('walletner.title'))}</h1>
+          <span class="premium-badge">${icon('sparkles', 11)} ${escapeHtml(t('walletner.premiumBadge'))}</span>
+        </div>
+        <p class="walletner-sub">${escapeHtml(t('walletner.sub'))}</p>
+      </div>
+      ${access.allowed ? `<button class="icon-btn walletner-clear" type="button" data-wn-clear aria-label="${escapeHtml(t('walletner.clear'))}" title="${escapeHtml(t('walletner.clear'))}" ${hasMessages ? '' : 'hidden'}>${icon('trash', 18)}</button>` : ''}
+    </header>`;
+}
+
+export async function render(root) {
+  const seq = ++renderSeq;
+  root.className = 'view view-walletner';
+  root.innerHTML = `<div class="walletner-screen"><div class="wn-loading" role="status">${spinner()}<span>${escapeHtml(t('common.loading'))}</span></div></div>`;
+  let entitlements = await getMeta('entitlements', null);
+  if (isOnline() && authToken()) {
+    const fresh = await refreshEntitlements();
+    if (fresh) entitlements = fresh;
+  }
+  const access = walletnerAccess(entitlements);
+  let data = null;
+  let alerts = [];
+  try {
+    data = await loadAll();
+    const month = currentMonth();
+    alerts = buildLocalBudgetAlerts(budgetProgress(data, month.year, month.month));
+  } catch { /* alerts fall back to empty; the AI still works when online */ }
+  let messages = [];
+  if (access.allowed) {
+    try { messages = await getWalletnerMessages(); } catch { messages = []; }
+  }
+  if (seq !== renderSeq) return;
+  root.innerHTML = `
+    <div class="walletner-screen">
+      ${screenHeader(access, messages.length > 0)}
+      ${access.allowed ? chatMarkup(messages, alerts, data) : paywallMarkup(alerts)}
+    </div>`;
+  if (!access.allowed) {
+    root.querySelector('[data-wn-upgrade]')?.addEventListener('click', async () => {
+      const { openPremiumSheet } = await import('./family.js');
+      openPremiumSheet({ root, planCode: 'bundle' });
+    });
+    return;
+  }
+  wireChat(root, { seq, data, alerts, messages });
+  scrollBottom(root);
+  if (isOnline() && authToken()) {
+    fetchWalletnerQuota().then((quotaData) => {
+      if (seq === renderSeq && quotaData) updateQuotaDom(root, quotaData);
+    }).catch(() => {});
+  }
+}
+
+function wireChat(root, state) {
+  const { seq, data, alerts } = state;
+  let messages = state.messages;
+  const form = root.querySelector('[data-wn-form]');
+  const input = root.querySelector('[data-wn-input]');
+
+  const autoGrow = () => {
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 112)}px`;
+  };
+  input?.addEventListener('input', autoGrow);
+  input?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form?.requestSubmit();
+    }
+  });
+
+  const submitMessage = async (rawText) => {
+    if (sending) return;
+    const text = String(rawText ?? '').trim().slice(0, 500);
+    if (!text) return;
+    const sendButton = root.querySelector('[data-wn-send]');
+    const sendIcon = sendButton ? sendButton.innerHTML : '';
+    let premiumRevoked = false;
+    sending = true;
+    try {
+      const userMsg = await putWalletnerMessage({ role: 'user', text, created_at: Date.now() });
+      messages.push(userMsg);
+      if (input) {
+        input.value = '';
+        input.style.height = 'auto';
+      }
+      paintThread(root, messages, data);
+      scrollBottom(root);
+      const history = walletnerHistory(messages.slice(0, -1));
+      if (sendButton) {
+        sendButton.disabled = true;
+        sendButton.setAttribute('aria-busy', 'true');
+        sendButton.innerHTML = spinner();
+      }
+      if (input) input.disabled = true;
+
+      let replyData = null;
+      try {
+        const context = await buildWalletnerContext();
+        replyData = await sendWalletnerMessage({ message: text, history, context, lang: currentLanguage() });
+      } catch (error) {
+        if (error?.code === 'premium_required') {
+          premiumRevoked = true;
+        } else {
+          const quotaText = quotaMessage(error);
+          const fallbackText = quotaText
+            || (error?.status === 429 && error.message ? error.message : '')
+            || (!isOnline() ? t('walletner.offline') : t('walletner.errorGeneric'));
+          if (error?.details?.quota && seq === renderSeq) updateQuotaDom(root, error.details.quota);
+          replyData = { reply: fallbackText, proposals: [], source: 'local' };
+        }
+      }
+      if (premiumRevoked) {
+        toast(t('walletner.premium'), 'info');
+        await render(root);
+        return;
+      }
+
+      const savedAssistant = await putWalletnerMessage({
+        role: 'assistant',
+        text: replyData?.reply || t('walletner.empty'),
+        proposals: Array.isArray(replyData?.proposals) ? replyData.proposals : [],
+        source: replyData?.source || 'ai',
+        model: replyData?.model || null,
+        created_at: Date.now(),
+      });
+      messages.push(savedAssistant);
+      await trimWalletnerMessages(80);
+      if (replyData?.quota && seq === renderSeq) updateQuotaDom(root, replyData.quota);
+      if (seq === renderSeq) {
+        paintThread(root, messages, data);
+        scrollBottom(root);
+      }
+    } catch (error) {
+      toast(t('common.couldNotSave', { message: error.message }), 'error');
+    } finally {
+      sending = false;
+      if (sendButton?.isConnected) {
+        sendButton.disabled = false;
+        sendButton.removeAttribute('aria-busy');
+        sendButton.innerHTML = sendIcon;
+      }
+      if (input?.isConnected) {
+        input.disabled = false;
+        input.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  form?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitMessage(input?.value || '');
+  });
+  root.querySelector('[data-wn-suggestions], [data-wn-quick]')?.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-wn-suggest]');
+    if (!chip) return;
+    submitMessage(chip.dataset.wnSuggest || chip.textContent);
+  });
+  root.querySelector('[data-wn-clear]')?.addEventListener('click', async () => {
+    const ok = await confirmSheet({
+      title: t('walletner.clearTitle'),
+      message: t('walletner.clearBody'),
+      confirmLabel: t('walletner.clearConfirm'),
+      danger: true,
+    });
+    if (!ok) return;
+    await clearWalletnerMessages();
+    messages = [];
+    toast(t('walletner.cleared'));
+    await render(root);
+  });
+
+  root.querySelector('[data-wn-brief]')?.addEventListener('click', async (event) => {
+    if (briefLoading) return;
+    const button = event.currentTarget;
+    if (!isOnline()) {
+      toast(t('walletner.offlineBrief'));
+      return;
+    }
+    briefLoading = true;
+    setBusy(button, true, t('walletner.briefLoading'));
+    try {
+      const context = await buildWalletnerContext();
+      const brief = await fetchWalletnerAlertBrief({
+        monthKey: context.monthKey,
+        alerts,
+        context,
+        lang: currentLanguage(),
+      });
+      if (seq !== renderSeq) return;
+      if (brief.quota) updateQuotaDom(root, brief.quota);
+      const result = root.querySelector('[data-brief-result]');
+      if (result) {
+        const label = brief.source === 'local' ? t('walletner.localBadge') : t('walletner.briefAiLabel');
+        result.hidden = false;
+        result.innerHTML = `<div class="wn-brief-ai-head">${icon('sparkles', 15)}<span>${escapeHtml(label)}</span></div><p>${nl2br(brief.summary || '')}</p>`;
+      }
+    } catch (error) {
+      if (error?.code === 'premium_required') {
+        toast(t('walletner.premium'), 'info');
+        await render(root);
+        return;
+      }
+      if (error?.details?.quota && seq === renderSeq) updateQuotaDom(root, error.details.quota);
+      toast(quotaMessage(error) || (!isOnline() ? t('walletner.offlineBrief') : t('walletner.errorGeneric')), 'error');
+    } finally {
+      briefLoading = false;
+      if (button?.isConnected) setBusy(button, false);
+    }
+  });
+
+  const thread = root.querySelector('[data-wn-thread]');
+  thread?.addEventListener('click', async (event) => {
+    const card = event.target.closest('.wn-proposal');
+    if (!card) return;
+    const msgId = card.dataset.wnProposal;
+    const propIndex = Number(card.dataset.wnProp);
+    const message = messages.find((item) => item.id === msgId);
+    const proposal = message?.proposals?.[propIndex];
+    if (!message || !proposal) return;
+    const errorEl = card.querySelector('[data-wn-error]');
+
+    const dismiss = event.target.closest('[data-wn-dismiss]');
+    if (dismiss) {
+      proposal.dismissed = true;
+      await putWalletnerMessage(message);
+      paintThread(root, messages, data);
+      return;
+    }
+
+    const confirm = event.target.closest('[data-wn-confirm]');
+    if (!confirm) return;
+    if (errorEl) errorEl.hidden = true;
+    setBusy(confirm, true, t('walletner.saving'));
+    try {
+      if (proposal.kind === 'budget') {
+        await commitProposedBudgets(proposal);
+        proposal.committed = true;
+        await putWalletnerMessage(message);
+        toast(t('walletner.budgetsSaved'));
+      } else {
+        card.querySelectorAll('[data-wn-row]').forEach((rowEl) => {
+          const index = Number(rowEl.dataset.wnRow);
+          const entry = proposal.entries?.[index];
+          if (!entry) return;
+          const walletSelect = rowEl.querySelector('[data-wn-wallet]');
+          const categorySelect = rowEl.querySelector('[data-wn-category]');
+          if (walletSelect && walletSelect.value) entry.walletId = walletSelect.value;
+          if (categorySelect && categorySelect.value) entry.categoryId = categorySelect.value;
+        });
+        const savedRows = await commitProposedTransactions(proposal);
+        proposal.committed = true;
+        await putWalletnerMessage(message);
+        toast(savedRows.length === 1
+          ? t('walletner.savedOne')
+          : t('walletner.savedMany', { count: savedRows.length }));
+      }
+      paintThread(root, messages, data);
+      window.dispatchEvent(new Event('wp:changed'));
+    } catch (error) {
+      if (error?.code === 'premium_required') {
+        toast(t('walletner.premium'), 'info');
+        await render(root);
+        return;
+      }
+      if (errorEl) {
+        errorEl.textContent = error.message || t('walletner.errorGeneric');
+        errorEl.hidden = false;
+      }
+      if (confirm.isConnected) setBusy(confirm, false);
+    }
+  });
+}

@@ -29,10 +29,10 @@ export const TRIP_TABLES = [
   'trips', 'trip_category_budgets', 'trip_members', 'trip_transactions', 'trip_messages', 'trip_notifications',
 ];
 const DB_PREFIX = 'wallet_planner_u_';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 const STORES = [
   ...TABLES, ...FAMILY_TABLES, ...TRIP_TABLES,
-  'family_queue', 'trip_tx_queue', 'trip_chat_outbox', 'outbox', 'meta', 'files',
+  'family_queue', 'trip_tx_queue', 'trip_chat_outbox', 'walletner_messages', 'outbox', 'meta', 'files',
 ];
 const ACTIVE_KEY = 'wp_active_user_id';
 const ACCOUNTS_KEY = 'wp_accounts';
@@ -152,6 +152,8 @@ function openDb() {
       const tripMsgStore = transaction.objectStore('trip_messages');
       if (!tripMsgStore.indexNames.contains('by_trip_time')) tripMsgStore.createIndex('by_trip_time', ['trip_id', 'client_ts']);
       if (!tripMsgStore.indexNames.contains('by_trip')) tripMsgStore.createIndex('by_trip', 'trip_id');
+      const walletnerStore = transaction.objectStore('walletner_messages');
+      if (!walletnerStore.indexNames.contains('by_created_at')) walletnerStore.createIndex('by_created_at', 'created_at');
       for (const [name, field] of [
         ['trip_members', 'trip_id'], ['trip_transactions', 'trip_id'],
         ['trip_category_budgets', 'trip_id'], ['trip_notifications', 'trip_id'],
@@ -235,6 +237,33 @@ export async function softDeleteRow(table, id, { queue = true } = {}) {
   await tx(table, 'readwrite', (store) => store.delete(id));
   if (queue) await enqueue({ table, op: 'delete', data: { id } });
   return record;
+}
+
+/** Walletner chat history lives per account on this device only (not synced). */
+export async function getWalletnerMessages() {
+  const rows = await getAll('walletner_messages');
+  return rows.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
+}
+
+export async function putWalletnerMessage(message) {
+  const record = { ...message };
+  if (!record.id) record.id = `wnm_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  if (!record.created_at) record.created_at = Date.now();
+  return putRow('walletner_messages', record, { queue: false });
+}
+
+export async function clearWalletnerMessages() {
+  await tx('walletner_messages', 'readwrite', (store) => store.clear());
+}
+
+/** Keep only the newest `max` Walletner messages for this account. */
+export async function trimWalletnerMessages(max = 80) {
+  const rows = await getWalletnerMessages();
+  if (rows.length <= max) return;
+  const remove = rows.slice(0, rows.length - max);
+  await tx('walletner_messages', 'readwrite', (store) => {
+    for (const row of remove) store.delete(row.id);
+  });
 }
 
 /** Rows written by a sync pull must not be queued again. */

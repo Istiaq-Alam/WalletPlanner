@@ -104,10 +104,12 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     let code = '';
+    let details = null;
     try {
       const data = await response.json();
       message = data?.error?.message || message;
       code = data?.error?.code || '';
+      details = data?.error?.details || null;
     } catch { /* not JSON */ }
     if (response.status === 401) {
       // Keep queued offline changes; the UI asks the user to sign in again.
@@ -118,6 +120,7 @@ export async function request(path, { method = 'GET', body, form, blob, timeout 
     const error = new Error(message);
     error.status = response.status;
     error.code = code;
+    error.details = details;
     throw error;
   }
   if (response.status === 204) return null;

@@ -1486,6 +1486,7 @@ export async function openPremiumSheet({ root, planCode = 'bundle' }) {
       ? [
           'premium.feature1', 'premium.feature2', 'premium.feature3', 'premium.feature4', 'premium.feature5', 'premium.feature6',
           'premium.tripFeature1', 'premium.tripFeature2', 'premium.tripFeature3', 'premium.tripFeature4',
+          'premium.walletnerFeature',
         ]
       : ['premium.feature1', 'premium.feature2', 'premium.feature3', 'premium.feature4', 'premium.feature5', 'premium.feature6']);
   const taglineKey = (code) => (code === 'trip'

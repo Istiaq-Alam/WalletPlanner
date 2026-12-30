@@ -259,6 +259,20 @@ export async function render(root) {
           <span class="setting-chevron">${icon('chevronRight', 18)}</span>
         </span>
       </a>
+
+      <a class="settings-premium-card" href="/walletner">
+        <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
+        <span class="setting-main">
+          <span class="settings-premium-title-row">
+            <span class="setting-title">${t('settings.walletner')}</span>
+            <span class="premium-badge">${icon('sparkles', 12)} ${t('premium.badge')}</span>
+          </span>
+          <span class="setting-sub">${t('settings.walletnerSub')}</span>
+        </span>
+        <span class="settings-premium-side">
+          <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+        </span>
+      </a>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionMoney')}</p>

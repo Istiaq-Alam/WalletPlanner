@@ -11,6 +11,8 @@ import {
 } from '../ui.js';
 import { animateMoneyIn, animateRings, staggerIn } from '../animate.js';
 import { t, localizeDigits, translateCategoryName } from '../i18n.js';
+import { getMeta } from '../db-offline.js';
+import { buildLocalBudgetAlerts, walletnerAccess } from '../walletner-client.js';
 
 const PERIODS = ['month', 'last', 'quarter', 'year'];
 
@@ -62,6 +64,8 @@ export async function render(root) {
 
   const insightLines = insights({ stats, previousStats, split, days, saved, rows: baseRows, categories, balance });
   const completedMonth = period === 'last';
+  const wnAccess = walletnerAccess(await getMeta('entitlements', null).catch(() => null));
+  const localAlerts = buildLocalBudgetAlerts(budget);
 
   last = { range, rows: baseRows, cardRows, data };
   root.className = 'view view-insights';
@@ -142,28 +146,36 @@ export async function render(root) {
         ` : `<div class="empty"><div class="empty-icon">${icon('chart', 24)}</div><h3>${t('analytics.noSpending')}</h3><p>${t('analytics.noSpendingSub')}</p></div>`}
       </section>
 
-      <section class="budget-alerts" aria-labelledby="budget-alerts-title">
-        <div class="section-head">
-          <div class="chart-title-group">
-            <h2 class="section-title" id="budget-alerts-title">${t('analytics.budgetAlerts')}</h2>
-            <p class="chart-sub">${escapeHtml(t('analytics.budgetMonthNote', { month: focusMonthLabel }))}</p>
+      <a class="card walletner-entry" href="/walletner" data-walletner-entry aria-labelledby="walletner-entry-title">
+        <div class="walletner-entry-head">
+          <span class="walletner-entry-icon" aria-hidden="true">${icon('sparkles', 20)}</span>
+          <div class="walletner-entry-copy">
+            <div class="walletner-entry-title-row">
+              <h2 class="walletner-entry-title" id="walletner-entry-title">Walletner AI</h2>
+              <span class="premium-badge">${icon('sparkles', 11)} ${escapeHtml(t('premium.badge'))}</span>
+            </div>
+            <p class="chart-sub">${escapeHtml(t('walletner.cardSub'))}</p>
           </div>
-          <button class="pill-action" type="button" data-route="/budgets">${icon('budget', 14)} ${escapeHtml(t('analytics.openBudgets'))}</button>
         </div>
-        <div class="stack-sm alert-list">
-          ${budgetAlerts(budget).map((alert) => `
-            <div class="card alert-card is-${alert.tone}">
-              <span class="alert-icon">${icon(alert.tone === 'ok' ? 'check' : alert.tone === 'info' ? 'budget' : 'alert', 18)}</span>
-              <div class="alert-main">
-                <p class="alert-title">${alert.title}</p>
-                <p class="alert-detail">${alert.detail}</p>
+        <div class="wn-alert-list walletner-entry-alerts">
+          ${localAlerts.slice(0, 2).map((alert) => `
+            <div class="wn-alert is-${escapeHtml(alert.tone)}">
+              <span class="wn-alert-icon">${icon(alert.tone === 'ok' ? 'check' : alert.tone === 'info' ? 'budget' : 'alert', 16)}</span>
+              <div class="wn-alert-main">
+                <p class="alert-title">${escapeHtml(alert.title)}</p>
+                <p class="alert-detail">${escapeHtml(alert.detail)}</p>
               </div>
-              ${alert.value ? `<span class="alert-value">${escapeHtml(alert.value)}</span>` : ''}
+              ${alert.value ? `<span class="wn-alert-value">${escapeHtml(alert.value)}</span>` : ''}
             </div>`).join('')}
         </div>
-      </section>
+        ${localAlerts.length > 2 ? `<p class="field-hint walletner-entry-more">${escapeHtml(t('walletner.cardMoreAlerts', { count: localAlerts.length - 2 }))}</p>` : ''}
+        <div class="walletner-entry-foot">
+          <span class="btn primary walletner-entry-cta">${icon('message', 16)} ${escapeHtml(t(wnAccess.allowed ? 'walletner.openChat' : 'walletner.unlockCta'))} ${wnAccess.allowed ? '' : icon('lock', 14)}</span>
+          <span class="field-hint walletner-entry-hint">${escapeHtml(t(wnAccess.allowed ? 'walletner.cardHintPremium' : 'walletner.cardHintFree'))}</span>
+        </div>
+      </a>
 
-      <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2></div>
+      <div class="section-head"><h2 class="section-title">${t('analytics.whatStandsOut')}</h2><a class="pill-action walletner-ask" href="/walletner">${icon('sparkles', 14)} ${escapeHtml(t('walletner.ask'))}</a></div>
       ${completedMonth ? `
         <section class="card insight-total" aria-labelledby="insight-total-title">
           <div class="insight-total-head">
@@ -515,71 +527,6 @@ function savingsAdvice({ target, saved, isCurrent }) {
     daily: fmtMoney(daily),
     days: daysLeft,
   });
-}
-
-function budgetAlerts(progress) {
-  const out = [];
-  const overall = progress.overall;
-  if (overall) {
-    const percent = Math.round(overall.percent);
-    const value = t('analytics.budgetSpentOf', { spent: fmtMoney(overall.spent), cap: fmtMoney(overall.amount) });
-    if (overall.over) {
-      out.push({
-        tone: 'over',
-        title: t('analytics.overallOver'),
-        detail: t('analytics.overallOverDetail', { amount: fmtMoney(-overall.remaining), cap: fmtMoney(overall.amount) }),
-        value,
-      });
-    } else if (percent >= 85) {
-      out.push({
-        tone: 'warn',
-        title: t('analytics.overallNear'),
-        detail: t('analytics.overallNearDetail', { percent, amount: fmtMoney(Math.max(overall.remaining, 0)) }),
-        value,
-      });
-    } else {
-      out.push({
-        tone: 'ok',
-        title: t('analytics.overallOk'),
-        detail: t('analytics.overallOkDetail', { percent, amount: fmtMoney(Math.max(overall.remaining, 0)) }),
-        value,
-      });
-    }
-  } else {
-    out.push({ tone: 'info', title: t('analytics.noBudgetSet'), detail: t('analytics.noBudgetSetDetail'), value: '' });
-  }
-
-  const rows = progress.categories || [];
-  const over = rows.filter((row) => row.over);
-  const near = rows.filter((row) => !row.over && row.percent >= 85);
-  for (const row of [...over, ...near].slice(0, 4)) {
-    const name = escapeHtml(translateCategoryName(row.category));
-    const value = t('analytics.budgetSpentOf', { spent: fmtMoney(row.spent), cap: fmtMoney(row.amount) });
-    if (row.over) {
-      out.push({
-        tone: 'over',
-        title: t('analytics.categoryOver', { name }),
-        detail: t('analytics.categoryOverDetail', { amount: fmtMoney(-row.remaining), cap: fmtMoney(row.amount) }),
-        value,
-      });
-    } else {
-      out.push({
-        tone: 'warn',
-        title: t('analytics.categoryNear', { name }),
-        detail: t('analytics.categoryNearDetail', { percent: Math.round(row.percent), amount: fmtMoney(Math.max(row.remaining, 0)) }),
-        value,
-      });
-    }
-  }
-  if (rows.length && !over.length && !near.length) {
-    out.push({
-      tone: 'ok',
-      title: t('analytics.categoryOk'),
-      detail: t('analytics.categoryOkDetail', { count: rows.length }),
-      value: '',
-    });
-  }
-  return out;
 }
 
 function insights({ stats, previousStats, split, days, saved, rows, categories, balance }) {

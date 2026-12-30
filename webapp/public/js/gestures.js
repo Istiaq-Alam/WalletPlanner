@@ -24,7 +24,7 @@ function sheetOpen() {
 
 function blockedTarget(node) {
   return node instanceof Element && Boolean(node.closest(
-    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .segmented, .keypad, .trip-chat-screen',
+    'input, textarea, select, [contenteditable="true"], .sheet, .sheet-backdrop, [data-no-swipe], .segmented, .keypad, .trip-chat-screen, .walletner-screen',
   ));
 }
 

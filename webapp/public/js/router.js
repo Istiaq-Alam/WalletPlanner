@@ -15,6 +15,7 @@ const ROUTES = {
   '/analytics': { view: () => import('./views/analytics.js'), title: 'titles.insights' },
   '/family': { view: () => import('./views/family.js'), title: 'titles.family' },
   '/trips': { view: () => import('./views/trips.js'), title: 'titles.trips' },
+  '/walletner': { view: () => import('./views/walletner.js'), title: 'titles.walletner' },
   '/settings': { view: () => import('./views/settings.js'), title: 'titles.settings' },
 };
 
@@ -192,6 +193,7 @@ async function paintRoute(path) {
   }
 
   const route = matchRoute(path);
+  document.body.classList.toggle('is-walletner-open', path === '/walletner' && Boolean(route));
   if (!route) {
     document.title = t('titles.notFound');
     const { render } = await import('./views/not-found.js');
