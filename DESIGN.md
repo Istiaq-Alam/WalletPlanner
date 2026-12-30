@@ -4,7 +4,7 @@
 > **Reference Aesthetic:** Clean, airy off-white canvas paired with vibrant emerald-to-deep-teal gradient hero surfaces, soft hairline-bordered white cards, vivid rounded-square category/setting icon tiles, and tactile micro-interactions.  
 > **Architecture Constraint:** Zero-framework Vanilla HTML5, CSS3 (Custom Properties, Grid, Flexbox), and ES6+ JavaScript modules (`type="module"`), offline-first IndexedDB + Cloudflare Workers/D1/R2.
 
----
+---  
 
 ## 1. Color System & Tokens (`public/css/theme.css`)
 
