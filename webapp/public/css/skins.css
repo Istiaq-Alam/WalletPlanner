@@ -65,12 +65,13 @@
   --surface-elevated: rgba(255, 255, 255, 0.82);
   --surface-muted: rgba(255, 255, 255, 0.42);
   --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.06) 38%, rgba(255, 255, 255, 0.18) 100%);
-  --glass-hero: linear-gradient(135deg, rgba(18, 92, 218, 0.92) 0%, rgba(76, 46, 190, 0.90) 52%, rgba(12, 74, 180, 0.94) 100%);
-  /* Dedicated balance-card text colours so the hero never relies on a
-     general card colour that blends into the light glass field. */
+  --glass-hero: linear-gradient(135deg, rgba(8, 44, 148, 0.98) 0%, rgba(54, 26, 150, 0.97) 52%, rgba(4, 38, 132, 0.98) 100%);
+  /* Dedicated balance-card text colours for Glass light. The fill stays
+     opaque enough that bright light-glass backdrops never wash out the
+     white text. Only the Glass skin reads these tokens. */
   --glass-hero-text: #ffffff;
-  --glass-hero-text-soft: #e8f2ff;
-  --glass-hero-shadow: rgba(4, 20, 58, 0.42);
+  --glass-hero-text-soft: #f4f9ff;
+  --glass-hero-shadow: rgba(2, 10, 36, 0.62);
   --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.06));
   --glass-control: rgba(255, 255, 255, 0.34);
   --glass-rim: rgba(255, 255, 255, 0.78);
@@ -137,10 +138,11 @@
   --surface-elevated: rgba(14, 24, 52, 0.66);
   --surface-muted: rgba(255, 255, 255, 0.08);
   --glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 38%, rgba(255, 255, 255, 0.12) 100%);
-  --glass-hero: linear-gradient(135deg, rgba(30, 88, 220, 0.68) 0%, rgba(82, 52, 188, 0.62) 50%, rgba(16, 68, 164, 0.74) 100%);
+  --glass-hero: linear-gradient(135deg, rgba(18, 70, 198, 0.86) 0%, rgba(72, 42, 176, 0.84) 50%, rgba(12, 56, 152, 0.90) 100%);
+  /* Separate text palette for Glass dark, distinct from Glass light. */
   --glass-hero-text: #f4f9ff;
-  --glass-hero-text-soft: #d8e6fb;
-  --glass-hero-shadow: rgba(0, 4, 18, 0.55);
+  --glass-hero-text-soft: #cfe1ff;
+  --glass-hero-shadow: rgba(0, 4, 18, 0.66);
   --glass-bar-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
   --glass-control: rgba(255, 255, 255, 0.14);
   --glass-rim: rgba(255, 255, 255, 0.34);
@@ -292,9 +294,38 @@
 
 :root[data-skin='liquidglass'] .hero .month-pill,
 :root[data-skin='liquidglass'] .hero .hero-metro-btn,
-:root[data-skin='liquidglass'] .hero .glass-btn,
-:root[data-skin='liquidglass'] .hero .glass-circle {
+:root[data-skin='liquidglass'] .hero .glass-btn {
   color: var(--glass-hero-text);
+}
+
+/* Income and expense arrows keep their own green and red ink. The general
+   glass-circle rule above otherwise turns both icons white. */
+:root[data-skin='liquidglass'] .hero .glass-circle.hero-arrow-income {
+  background-color: rgba(22, 163, 74, 0.30);
+  background-image: linear-gradient(180deg, rgba(134, 239, 172, 0.26), rgba(22, 163, 74, 0.08));
+  border-color: rgba(134, 239, 172, 0.72);
+  color: #86efac;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 16px rgba(4, 24, 64, 0.18);
+}
+
+:root[data-skin='liquidglass'] .hero .glass-circle.hero-arrow-expense {
+  background-color: rgba(220, 38, 38, 0.30);
+  background-image: linear-gradient(180deg, rgba(252, 165, 165, 0.26), rgba(220, 38, 38, 0.08));
+  border-color: rgba(252, 165, 165, 0.72);
+  color: #fca5a5;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 16px rgba(4, 24, 64, 0.18);
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .hero .glass-circle.hero-arrow-income {
+  background-color: rgba(34, 197, 94, 0.24);
+  border-color: rgba(74, 222, 128, 0.62);
+  color: #4ade80;
+}
+
+:root[data-skin='liquidglass'][data-theme='dark'] .hero .glass-circle.hero-arrow-expense {
+  background-color: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.62);
+  color: #f87171;
 }
 
 :root[data-skin='liquidglass'] .hero::after {
@@ -649,7 +680,7 @@
     --surface-elevated: rgba(255, 255, 255, 0.94);
     --surface-muted: rgba(255, 255, 255, 0.56);
     --glass-control: rgba(255, 255, 255, 0.64);
-    --glass-hero: linear-gradient(135deg, rgba(16, 84, 208, 0.94) 0%, rgba(72, 44, 184, 0.92) 50%, rgba(10, 66, 168, 0.95) 100%);
+    --glass-hero: linear-gradient(135deg, rgba(8, 44, 148, 0.99) 0%, rgba(54, 26, 150, 0.98) 50%, rgba(4, 38, 132, 0.99) 100%);
     --topbar-bg: rgba(247, 251, 255, 0.94);
     --tabbar-bg: rgba(247, 251, 255, 0.94);
     --tabbar-solid: #eff7ff;
@@ -666,7 +697,7 @@
     --surface-elevated: rgba(10, 21, 42, 0.95);
     --surface-muted: rgba(255, 255, 255, 0.12);
     --glass-control: rgba(255, 255, 255, 0.18);
-    --glass-hero: linear-gradient(135deg, rgba(26, 78, 196, 0.84) 0%, rgba(74, 46, 176, 0.78) 50%, rgba(12, 60, 150, 0.88) 100%);
+    --glass-hero: linear-gradient(135deg, rgba(18, 70, 198, 0.88) 0%, rgba(72, 42, 176, 0.86) 50%, rgba(12, 56, 152, 0.92) 100%);
     --topbar-bg: rgba(8, 19, 38, 0.94);
     --tabbar-bg: rgba(8, 19, 38, 0.94);
     --tabbar-solid: #0a1831;

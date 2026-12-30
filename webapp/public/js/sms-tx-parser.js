@@ -19,12 +19,12 @@ const OTP_SHARE = /\b(?:do\s+not\s+share|don'?t\s+share|never\s+share|share\s+th
 const OTP_BN = /(?:ওটিপি|পিন|ভেরিফিকেশন|পাসওয়ার্ড|গোপন\s*কোড|গোপন|শেয়ার\s*করবেন\s*না|কাউকে\s*বলবেন\s*না|নিশ্চিতকরণ\s*কোড|কোড)/;
 const OTP_NEAR_CODE = /(?:code|verify|otp|pin|login|reset|কোড)[^\d]{0,35}\d{4,8}\b|\b\d{4,8}\b[^\d]{0,35}(?:code|verify|otp|pin|login|reset|কোড)/i;
 
-const PROMO_WORDS = /\b(?:offer|enjoy|win|win\s+tk|congrat\w*|bonus\s+up\s+to|cashback\s+up\s+to|discount\s+up\s+to|get\s+up\s+to|promo(?:\s+code)?|coupon|apply\s+now|limited\s+time|register\s+now|loan\s+offer|campaign|download)\b/i;
+const PROMO_WORDS = /\b(?:offer|enjoy|win|win\s+tk|bonus\s+up\s+to|cashback\s+up\s+to|discount\s+up\s+to|get\s+up\s+to|promo(?:\s+code)?|coupon|apply\s+now|limited\s+time|register\s+now|loan\s+offer|campaign|download)\b/i;
 const FAILED_WORDS = /\b(?:failed|declined|unsuccessful|rejected|cancelled|canceled|insufficient\s+balance|wrong\s+pin|invalid\s+pin|blocked|suspended|timed?\s*out|could\s+not\s+be\s+completed)\b/i;
 const FAILED_BN = /(?:ব্যর্থ|অসফল|বাতিল)/;
 
-const INCOME_CUES = /\b(?:you\s+have\s+received|received\s+(?:tk|bdt|৳|টাকা)|received\s+from|payment\s+received|cash[\s-]?in|credited|deposited|refund|add\s+money)\b|পেয়েছেন|ক্যাশ\s*ইন|জমা\s*হয়েছে/i;
-const EXPENSE_CUES = /\b(?:send\s+money|cash[\s-]?out|merchant\s+payment|payment\b[^.]{0,40}\bsuccessful|paid\b|bill\s*pay(?:ment)?|mobile\s+recharge|recharge\b[^.]{0,40}\bsuccessful|debited|withdrawn|withdrawal|purchase|\bpos\b|transfer\b[^.]{0,40}\bsuccessful|charged|fee\s+deducted)\b|পাঠানো\s*হয়েছে|ক্যাশ\s*আউট|পেমেন্ট\s*সফল|খরচ|কাটা\s*হয়েছে/i;
+const INCOME_CUES = /\b(?:you\s+have\s+received|received\s+(?:tk|bdt|৳|টাকা)|received\s+from|payment\s+received|cash\s+received|cash[\s-]?in|credited|deposited|refund|add\s+money|has\s+been\s+transferred\s+to\s+(?:a\/c|account)|transferred\s+to\s+(?:a\/c|account))\b|পেয়েছেন|ক্যাশ\s*ইন|জমা\s*হয়েছে/i;
+const EXPENSE_CUES = /\b(?:send\s+money|cash[\s-]?out|merchant\s+payment|payment\b[\s\S]{0,120}?\b(?:is\s+)?successful|paid\b|bill\s*pay(?:ment)?|mobile\s+recharge|recharge\b[\s\S]{0,120}?\b(?:is\s+)?successful|debited|withdrawn|withdrawal|purchase|\bpos\b|transfer\b[\s\S]{0,120}?\b(?:is\s+)?successful|charged|fee\s+deducted)\b|পাঠানো\s*হয়েছে|ক্যাশ\s*আউট|পেমেন্ট\s*সফল|খরচ|কাটা\s*হয়েছে/i;
 
 const PURPOSE_RULES = [
   {
@@ -37,7 +37,7 @@ const PURPOSE_RULES = [
     type: 'expense',
     id: 'cat_utilities',
     label: 'Utilities',
-    pattern: /\b(?:desco|dpdc|wasa|titas|electricity|internet|wifi|broadband|gas\s*bill|water\s*bill|utility|bill\s*pay(?:ment)?|mobile\s+recharge|recharge|bill)\b|বিদ্যুৎ|পানি|গ্যাস|বিল/i,
+    pattern: /\b(?:desco|dpdc|wasa|titas|electricity|internet|wifi|broadband|gas\s*bill|water\s*bill|utility|bill\s*pay(?:ment)?|mobile\s+recharge|recharge|bill|teletalk|robi|grameenphone|banglalink|airtel)\b|বিদ্যুৎ|পানি|গ্যাস|বিল/i,
   },
   {
     type: 'expense',
@@ -190,7 +190,7 @@ function countAnchors(text) {
   if (/(?:x{2,}|\*{2,}|•{2,})\s*\d{2,4}\b/i.test(text)
     || /\b(?:from|to)\s+(?:\+?88)?01[3-9]\d{8}\b/i.test(text)
     || /\b(?:at|to)\s+(?:[A-Z][A-Za-z0-9&.'-]+(?:\s+[A-Z][A-Za-z0-9&.'-]+){0,2}|[A-Za-z]{3,})\b/.test(text)) count += 1;
-  if (/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?:[ ,]+\d{1,2}:\d{2}(?::\d{2})?)?\b/.test(text)) count += 1;
+  if (/\b\d{1,2}[/-](?:\d{1,2}|[A-Za-z]{3,9})[/-]\d{2,4}(?:[ ,]+\d{1,2}:\d{2}(?::\d{2})?)?\b/.test(text)) count += 1;
   return count;
 }
 
@@ -203,12 +203,13 @@ function maskPhone(raw) {
 function extractCounterparty(text) {
   const phone = /\b(?:from|to)\s+((?:\+?88)?01[3-9]\d{8})\b/i.exec(text);
   if (phone) return maskPhone(phone[1]);
-  const merchant = /\b(?:at|to|from)\s+([^.,;\n]{1,40})/i.exec(text);
+  const merchant = /\b(?:at|to|from)\s+([^.,;\n]{1,80})/i.exec(text);
   if (!merchant) return '';
   let value = merchant[1].trim();
-  value = value.replace(/\b(?:ref|fee|balance|bal|avail|trxid|txnid|successful|successfully|your|the|this|account|bank|card|via|using|for|on)\b.*$/i, '').trim();
-  value = value.replace(/^[\s:.-]+|[\s:.-]+$/g, '');
+  value = value.replace(/\b(?:ref|fee|balance|bal|avail|trxid|txnid|success(?:ful(?:ly)?)?|your|the|this|account|bank|card|via|using|for|on)\b.*$/i, '').trim();
+  value = value.replace(/\s+\bis$/i, '').replace(/^[\s:.-]+|[\s:.-]+$/g, '');
   if (!value || value.length < 2 || /^(?:tk|bdt|taka)$/i.test(value)) return '';
+  if (/^(?:a\/c|acct|account|your\s+a\/c)\b/i.test(value)) return '';
   if (!/[A-Za-z\u0980-\u09FF]{2,}/.test(value) || /^\d/.test(value)) return '';
   return value.slice(0, 40);
 }
@@ -233,6 +234,8 @@ function extractRefNote(text) {
 function extractTransactionId(text) {
   const trx = /\b(?:trxid|txnid|txn\s*id|trans(?:action)?\s*id|auth(?:\s*id)?|receipt(?:\s*no\.?)?|ref\s*id)\s*[:.#]?\s*([A-Za-z0-9-]{4,24})/i.exec(text);
   if (trx) return trx[1];
+  const plainRef = /\bref(?:erence)?(?:\s*(?:no\.?|number|id))?\s*[:.#]\s*([A-Za-z0-9-]{4,24})\b/i.exec(text);
+  if (plainRef && /\d/.test(plainRef[1])) return plainRef[1];
   return '';
 }
 
@@ -243,20 +246,42 @@ function extractAccountLast4(text) {
   return labeled ? labeled[1] : '';
 }
 
-function parseTimestamp(text, now) {
-  const match = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\b/.exec(text);
-  if (!match) return now;
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  let year = Number(match[3]);
+const SMS_MONTHS = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+function buildSmsTimestamp(day, month, year, hour, minute, second, meridiem, now) {
   if (year < 100) year += 2000;
-  const hour = match[4] === undefined ? 12 : Number(match[4]);
-  const minute = Number(match[5] || 0);
-  const second = Number(match[6] || 0);
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return now;
+  let h = hour;
+  const ampm = String(meridiem || '').toLowerCase();
+  if (ampm.startsWith('p') && h < 12) h += 12;
+  if (ampm.startsWith('a') && h === 12) h = 0;
+  if (month < 1 || month > 12 || day < 1 || day > 31 || h > 23 || minute > 59 || second > 59) return now;
   // Bangladeshi transaction alerts use BST (UTC+6).
-  const ms = Date.UTC(year, month - 1, day, hour - 6, minute, second);
+  const ms = Date.UTC(year, month - 1, day, h - 6, minute, second);
   return Number.isFinite(ms) ? ms : now;
+}
+
+function parseTimestamp(text, now) {
+  const named = /\b(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s](\d{2,4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?\b/.exec(text);
+  if (named) {
+    const month = SMS_MONTHS[named[2].slice(0, 3).toLowerCase()];
+    if (month) {
+      return buildSmsTimestamp(
+        Number(named[1]), month, Number(named[3]),
+        named[4] === undefined ? 12 : Number(named[4]),
+        Number(named[5] || 0), Number(named[6] || 0), named[7], now,
+      );
+    }
+  }
+  const match = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?\b/.exec(text);
+  if (!match) return now;
+  return buildSmsTimestamp(
+    Number(match[1]), Number(match[2]), Number(match[3]),
+    match[4] === undefined ? 12 : Number(match[4]),
+    Number(match[5] || 0), Number(match[6] || 0), match[7], now,
+  );
 }
 
 function detectProvider(text) {
@@ -267,16 +292,19 @@ function detectProvider(text) {
   if (/(?:pos\s+purchase|\batm\b|debit\s+card|credit\s+card|card\s+(?:no|ending)|\*{4}\d{4}|x{4}\d{4})/i.test(text)
     && !/\ba\/c\b/i.test(text)) return 'card';
   if (PROVIDER_WORDS.test(text) || /\b(?:debited|credited|withdrawn|deposited|salary)\b/i.test(text)) return 'bank';
-  // Most bKash/Nagad P2P alerts do not repeat the brand name. Treat mobile
-  // wallet phrasing with a phone counterparty and TrxID as bKash.
+  // Most bKash alerts do not repeat the brand name. Treat mobile-wallet
+  // phrasing with a TrxID (and no bank A/C wording) as bKash.
   if (/(?:send\s+money|cash[\s-]?(?:out|in)|you\s+have\s+received|পেয়েছেন|পাঠানো\s*হয়েছে|ক্যাশ[\s-]?(?:আউট|ইন))/i.test(text)
     && /\b(?:trxid|txnid)\b/i.test(text)) return 'bkash';
   if (/\b(?:trxid|txnid)\b/i.test(text) && /\bfee\b/i.test(text)) return 'bkash';
+  if (/\btrxid\b/i.test(text) && !/\ba\/c\b|\bbank\b|\bcard\b/i.test(text)
+    && /\b(?:payment|received|cashback|recharge|balance|successful)\b/i.test(text)) return 'bkash';
   return 'unknown';
 }
 
 function detectKind(text, direction, provider) {
   if (direction === 'income') {
+    if (/\bcashback\b/i.test(text)) return 'cashback';
     if (/\bcash[\s-]?in\b|add\s+money/i.test(text)) return 'cash_in';
     if ((provider === 'bank' || provider === 'card') && /\b(?:credited|deposited|salary)\b/i.test(text)) return 'bank_credit';
     return 'received';
@@ -286,7 +314,7 @@ function detectKind(text, direction, provider) {
   if (/\bbill\s*pay(?:ment)?\b/i.test(text)) return 'bill_pay';
   if (/\b(?:mobile\s+)?recharge\b/i.test(text)) return 'recharge';
   if (/\b(?:merchant\s+payment|paid|purchase|pos\b)/i.test(text)
-    || /\bpayment\b[^.]{0,40}\bsuccessful\b/i.test(text)) return 'payment';
+    || /\bpayment\b[\s\S]{0,120}?\b(?:is\s+)?successful\b/i.test(text)) return 'payment';
   if (/\btransfer\b/i.test(text)) return 'transfer_hint';
   return 'bank_debit';
 }

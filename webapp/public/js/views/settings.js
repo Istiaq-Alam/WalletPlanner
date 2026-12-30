@@ -266,7 +266,7 @@ export async function render(root) {
       </a>
 
       <a class="settings-premium-card" href="/walletner">
-        <span class="settings-premium-icon">${icon('sparkles', 22)}</span>
+        <span class="settings-premium-icon settings-walletner-icon"><img src="/img/walletner-avatar.jpeg" alt="" width="44" height="44" loading="lazy" decoding="async"></span>
         <span class="setting-main">
           <span class="settings-premium-title-row">
             <span class="setting-title">${t('settings.walletner')}</span>
