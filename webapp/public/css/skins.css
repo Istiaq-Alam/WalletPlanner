@@ -597,3 +597,91 @@
   background-image: none;
   color: var(--text-primary);
 }
+
+/* ==================== LIQUID GLASS ON MOBILE ==========================
+   Live backdrop blur on every card, bar, chip and sheet is the main source
+   of jank on phones. Replace it with denser translucent fills, keep the
+   sheen and bright rim, and drop the long ambient glow and stagger motion.
+   Desktop keeps the full blurred Glass look. */
+
+:root[data-skin='liquidglass'].is-routing *,
+:root[data-skin='liquidglass'].is-routing *::before,
+:root[data-skin='liquidglass'].is-routing *::after,
+:root[data-skin='liquidglass'] #view.route-in * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+@media (max-width: 991.98px), (hover: none) and (pointer: coarse) {
+  :root[data-skin='liquidglass'] {
+    --surface-card: rgba(255, 255, 255, 0.78);
+    --surface-elevated: rgba(255, 255, 255, 0.94);
+    --surface-muted: rgba(255, 255, 255, 0.56);
+    --glass-control: rgba(255, 255, 255, 0.64);
+    --glass-hero: linear-gradient(135deg, rgba(26, 90, 214, 0.80) 0%, rgba(92, 56, 202, 0.74) 50%, rgba(14, 72, 172, 0.84) 100%);
+    --topbar-bg: rgba(247, 251, 255, 0.94);
+    --tabbar-bg: rgba(247, 251, 255, 0.94);
+    --tabbar-solid: #eff7ff;
+    --shadow-card: 0 1px 3px rgba(10, 40, 100, 0.10), 0 10px 24px rgba(10, 40, 100, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+    --shadow-hero: 0 12px 30px rgba(8, 34, 92, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.58), inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+    --shadow-fab: 0 8px 18px rgba(8, 34, 92, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.56);
+    --shadow-tabbar: 0 -4px 18px rgba(8, 34, 92, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+    --shadow-sheet: 0 -10px 28px rgba(8, 34, 92, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.76);
+    --shadow-raised: 0 14px 34px rgba(8, 34, 92, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.80);
+  }
+
+  :root[data-skin='liquidglass'][data-theme='dark'] {
+    --surface-card: rgba(14, 28, 54, 0.82);
+    --surface-elevated: rgba(10, 21, 42, 0.95);
+    --surface-muted: rgba(255, 255, 255, 0.12);
+    --glass-control: rgba(255, 255, 255, 0.18);
+    --glass-hero: linear-gradient(135deg, rgba(22, 74, 190, 0.76) 0%, rgba(72, 44, 170, 0.68) 50%, rgba(12, 58, 142, 0.82) 100%);
+    --topbar-bg: rgba(8, 19, 38, 0.94);
+    --tabbar-bg: rgba(8, 19, 38, 0.94);
+    --tabbar-solid: #0a1831;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 10px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    --shadow-hero: 0 12px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.40), inset 0 -1px 0 rgba(255, 255, 255, 0.10);
+    --shadow-fab: 0 8px 18px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+    --shadow-tabbar: 0 -4px 18px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+    --shadow-sheet: 0 -10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    --shadow-raised: 0 14px 34px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+
+  :root[data-skin='liquidglass'] .card,
+  :root[data-skin='liquidglass'] .stat,
+  :root[data-skin='liquidglass'] .chart-card,
+  :root[data-skin='liquidglass'] .list-card,
+  :root[data-skin='liquidglass'] .goal-card,
+  :root[data-skin='liquidglass'] .budget-strip,
+  :root[data-skin='liquidglass'] .install-banner,
+  :root[data-skin='liquidglass'] .chips .chip,
+  :root[data-skin='liquidglass'] .segmented,
+  :root[data-skin='liquidglass'] .pill-btn,
+  :root[data-skin='liquidglass'] .cselect-menu,
+  :root[data-skin='liquidglass'] .sheet,
+  :root[data-skin='liquidglass'] .sheet-backdrop,
+  :root[data-skin='liquidglass'] .topbar,
+  :root[data-skin='liquidglass'] .tabbar,
+  :root[data-skin='liquidglass'] .hero,
+  :root[data-skin='liquidglass'] .month-pill,
+  :root[data-skin='liquidglass'] .glass-btn,
+  :root[data-skin='liquidglass'] .glass-circle {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :root[data-skin='liquidglass'] .hero-glow,
+  :root[data-skin='liquidglass'] .stagger-item,
+  :root[data-skin='liquidglass'] .sync-chip[data-state='pending'] .dot {
+    animation: none;
+  }
+
+  /* The whole-view slide uses a small translate, not a scale. */
+  @keyframes glass-route-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  :root[data-skin='liquidglass'] #view.route-in {
+    animation: glass-route-in 220ms var(--ease-out) both;
+  }
+}

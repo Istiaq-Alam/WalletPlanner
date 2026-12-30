@@ -672,3 +672,21 @@
     opacity: 1 !important;
   }
 }
+
+/* Mobile Glass: dense fills replace the live backdrop blur on the tour card
+   and its glass buttons, keeping first-run guidance smooth on phones. */
+@media (max-width: 991.98px), (hover: none) and (pointer: coarse) {
+  :root[data-skin='liquidglass'] .tour-tip,
+  :root[data-skin='liquidglass'] .tour-btn-ghost,
+  :root[data-skin='liquidglass'] .tour-inline-btn {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-skin='liquidglass'] .tour-tip {
+    background-color: var(--surface-elevated);
+  }
+  :root[data-skin='liquidglass'] .tour-btn-ghost,
+  :root[data-skin='liquidglass'] .tour-inline-btn {
+    background-color: var(--glass-control);
+  }
+}

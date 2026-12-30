@@ -38,14 +38,23 @@ const SCROLL_MEMORY = new Map();
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
+ * Mobile Glass uses the lighter CSS route-in instead of View Transitions.
+ * Snapshots of a full page with frosted panels are costly to rasterise on a
+ * phone, so the new view animates on its own after Glass drops its blur.
+ */
+const prefersLightweightRouteMotion = () =>
+  document.documentElement.dataset.skin === 'liquidglass' &&
+  window.matchMedia('(max-width: 991.98px), (hover: none) and (pointer: coarse)').matches;
+
+/**
  * Route change: the browser animates it where View Transitions exist (Chrome,
  * Edge, Android). Safari and Firefox have no View Transitions yet, so the new
  * view runs the same rise-and-fade as a CSS animation instead. Both paths end
  * in the same picture, so the app never looks flat on one device only.
  */
 function withTransition(paint) {
-  if (!document.startViewTransition) return paintFallback(paint);
   if (prefersReducedMotion()) return paint();
+  if (!document.startViewTransition || prefersLightweightRouteMotion()) return paintFallback(paint);
   const root = document.documentElement;
   const settle = () => root.classList.remove('is-routing');
   root.classList.add('is-routing');

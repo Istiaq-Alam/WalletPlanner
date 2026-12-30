@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../theme/native_palette.dart';
@@ -54,8 +52,10 @@ class AppConfirmDialog extends StatelessWidget {
     final buttonShape = isVertex
         ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
         : const StadiumBorder();
+    // Glass uses a dense fill instead of a live backdrop blur: one less
+    // full-dialog filter keeps opening and closing smooth on phones.
     final cardColor = isGlass
-        ? palette.surface.withValues(alpha: palette.isDark ? 0.82 : 0.88)
+        ? palette.surface.withValues(alpha: palette.isDark ? 0.94 : 0.95)
         : palette.surface;
 
     Widget surface = Container(
@@ -172,13 +172,6 @@ class AppConfirmDialog extends StatelessWidget {
         ],
       ),
     );
-
-    if (isGlass) {
-      surface = BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: surface,
-      );
-    }
 
     return Dialog(
       backgroundColor: Colors.transparent,
