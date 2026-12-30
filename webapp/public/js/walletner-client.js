@@ -349,8 +349,13 @@ export async function fetchWalletnerAlertBrief({ monthKey, alerts, context, lang
 }
 
 function proposalDateMs(date) {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
-    const [year, month, day] = String(date).split('-').map(Number);
+  const key = String(date || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+    // A date-only entry for today must keep the current clock time so it sorts
+    // at the top of Recent transactions and Activity, not at noon below older
+    // afternoon entries.
+    if (key === todayInputValue(Date.now())) return Date.now();
+    const [year, month, day] = key.split('-').map(Number);
     const parsed = new Date(year, month - 1, day, 12, 0, 0, 0).getTime();
     if (Number.isFinite(parsed)) return parsed;
   }

@@ -440,7 +440,9 @@ function buildBudgetProposal(args, context, now) {
 
 function buildSystemPrompt({ lang, context, manualSections, now }) {
   const copy = COPY[lang] || COPY.en;
-  const today = new Date(now).toISOString().slice(0, 10);
+  // Prefer the client's local date so "today" is correct in timezones ahead
+  // of UTC (for example Bangladesh after midnight).
+  const today = context.today || new Date(now).toISOString().slice(0, 10);
   const manual = manualSections.map((section) => (
     `### ${section.title} (${section.id})\n${section.content}`
   )).join('\n\n');
