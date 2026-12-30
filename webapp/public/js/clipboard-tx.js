@@ -9,7 +9,7 @@
 import { getActiveUserId, getRow } from './db-offline.js';
 import { loadAll } from './store.js';
 import {
-  parseTransactionSms, computeClipHash,
+  parseTransactionSms, computeClipHash, findDuplicateSmsTransaction,
 } from './sms-tx-parser.js';
 import { openSheet, closeSheet, escapeHtml, icon, toast } from './ui.js';
 import { t } from './i18n.js';
@@ -152,9 +152,7 @@ async function parseAndDedupe(rawText) {
     rememberClipHash(hash, userId);
     return { handled: true, reason: 'rejected' };
   }
-  const duplicate = (data.transactions || []).some((tx) => (
-    tx && !tx.deleted_at && tx.external_ref && tx.external_ref === parsed.externalRef
-  ));
+  const duplicate = findDuplicateSmsTransaction(parsed, data.transactions || []);
   if (duplicate) {
     rememberClipHash(hash, userId);
     return { handled: true, reason: 'duplicate' };

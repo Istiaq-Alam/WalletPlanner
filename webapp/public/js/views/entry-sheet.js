@@ -9,7 +9,7 @@ import {
   getAll, putRow, softDeleteRow, saveLocalFile, deleteLocalFile, getLocalFile, getSettings,
   getFamilyState, getActiveUserId,
 } from '../db-offline.js';
-import { syncMrtCard, categoryIconKey } from '../mrt.js';
+import { syncMrtCard, categoryIconKey, findDuplicateMrtTopUp, MRT_RECHARGE_CATEGORY } from '../mrt.js';
 import { walletBalances } from '../store.js';
 import { activeFamilies, familyMembersById, isFamilyWritable } from '../family-store.js';
 import { queueFamilyTransaction, queueFamilyUpdateForMirror, queueFamilyDelete } from '../family-actions.js';
@@ -1051,6 +1051,20 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
           }
           setBusy(saveButton, true, transaction ? t('common.saving') : t('entry.adding'));
           try {
+            const txAt = dialogDate ? inputValueToMs(dialogDate, transaction?.transaction_at) : Date.now();
+            if (selectedType === 'expense' && selectedCategory === MRT_RECHARGE_CATEGORY) {
+              const mrtDuplicate = await findDuplicateMrtTopUp({
+                amountMinor: minor,
+                transactionAt: txAt,
+                excludeId: transaction?.id || null,
+              });
+              if (mrtDuplicate) {
+                closeSheet();
+                toast(t('entry.duplicateEntry'));
+                resolve(null);
+                return;
+              }
+            }
             if (pendingBlob) {
               receiptKey = await saveLocalFile(pendingBlob);
             }
@@ -1062,7 +1076,7 @@ export function openEntrySheet({ transaction = null, transfer = null, type = 'ex
               amount_minor: minor,
               note: titleInput.value.trim() || null,
               receipt_key: receiptKey || null,
-              transaction_at: dialogDate ? inputValueToMs(dialogDate, transaction?.transaction_at) : Date.now(),
+              transaction_at: txAt,
               is_pending: 0,
             };
             await putRow('transactions', row);

@@ -12,7 +12,7 @@ const CURRENCY = '(?:Tk\\.?|BDT|৳|টাকা)';
 const AMOUNT = '([0-9][0-9,]*(?:\\.[0-9]{1,2})?)';
 const DUMMY_REF = /^(?:|[-.]+|na|n\/a|nil|none|1|test|payment|paid|send money|cash out|cash in)$/i;
 
-const PROVIDER_WORDS = /\b(?:bkash|nagad|rocket|upay|dbbl|brac|city\s*bank|ebl|ibbl|islami\s*bank|scb|dutch[\s-]?bangla|mtb|ucb|prime\s*bank|sebl|pubali|sonali|bank\s*asia|ab\s*bank|one\s*bank|trust\s*bank|dhaka\s*bank|jamuna\s*bank|mercantile|nrb|modhumoti|bank)\b|\ba\/c\b|\bcard\b|বিকাশ|নগদ|রকেট|উপায়/i;
+const PROVIDER_WORDS = /\b(?:bkash|nagad|rocket|upay|dbbl|brac|city\s*bank|ebl|ibbl|islami\s*bank|scb|dutch[\s-]?bangla|mtb|ucb|prime\s*bank|sebl|pubali|sonali|bank\s*asia|ab\s*bank|one\s*bank|trust\s*bank|dhaka\s*bank|jamuna\s*bank|mercantile|nrb|modhumoti|bank|dtca|dmtcl|rapid\s*pass|mrt\s*pass|mrt\s*card|metro\s*(?:card|rail|pass))\b|\ba\/c\b|\bcard\b|বিকাশ|নগদ|রকেট|উপায়/i;
 
 const OTP_WORDS = /\b(?:otp|o\.t\.p|one[\s-]?time(?:\s+(?:password|passcode|pin|code))?|verification\s+code|verify\s+(?:code|your)|security\s+code|auth(?:entication)?\s+code|login\s+code|reset\s+code|activation\s+code|confirmation\s+code|passcode|2fa|mfa|pin\s*(?:code|number|is|:)?|\bpin\b|cvv|cvc|password|secret\s+code|temp(?:orary)?\s+code)\b/i;
 const OTP_SHARE = /\b(?:do\s+not\s+share|don'?t\s+share|never\s+share|share\s+this\s+code|enter\s+this\s+code|use\s+code\s+\d{4,8}|is\s+your\s+.*\bcode\b|valid\s+for\s+\d+\s*(?:min|minute|sec|second))\b/i;
@@ -20,18 +20,18 @@ const OTP_BN = /(?:ওটিপি|পিন|ভেরিফিকেশন|প�
 const OTP_NEAR_CODE = /(?:code|verify|otp|pin|login|reset|কোড)[^\d]{0,35}\d{4,8}\b|\b\d{4,8}\b[^\d]{0,35}(?:code|verify|otp|pin|login|reset|কোড)/i;
 
 const PROMO_WORDS = /\b(?:offer|enjoy|win|win\s+tk|bonus\s+up\s+to|cashback\s+up\s+to|discount\s+up\s+to|get\s+up\s+to|promo(?:\s+code)?|coupon|apply\s+now|limited\s+time|register\s+now|loan\s+offer|campaign|download)\b/i;
-const FAILED_WORDS = /\b(?:failed|declined|unsuccessful|rejected|cancelled|canceled|insufficient\s+balance|wrong\s+pin|invalid\s+pin|blocked|suspended|timed?\s*out|could\s+not\s+be\s+completed)\b/i;
+const FAILED_WORDS = /\b(?:failed|declined|unsuccessful|rejected|cancelled|canceled|insufficient\s+balance|wrong\s+pin|invalid\s+pin|blocked|suspended|timed?\s*out|could\s+not\s+be\s+completed|being\s+reserved|wait\s+for\s+confirmation)\b/i;
 const FAILED_BN = /(?:ব্যর্থ|অসফল|বাতিল)/;
 
 const INCOME_CUES = /\b(?:you\s+have\s+received|received\s+(?:tk|bdt|৳|টাকা)|received\s+from|payment\s+received|cash\s+received|cash[\s-]?in|credited|deposited|refund|add\s+money|has\s+been\s+transferred\s+to\s+(?:a\/c|account)|transferred\s+to\s+(?:a\/c|account))\b|পেয়েছেন|ক্যাশ\s*ইন|জমা\s*হয়েছে/i;
-const EXPENSE_CUES = /\b(?:send\s+money|cash[\s-]?out|merchant\s+payment|payment\b[\s\S]{0,120}?\b(?:is\s+)?successful|paid\b|bill\s*pay(?:ment)?|mobile\s+recharge|recharge\b[\s\S]{0,120}?\b(?:is\s+)?successful|debited|withdrawn|withdrawal|purchase|\bpos\b|transfer\b[\s\S]{0,120}?\b(?:is\s+)?successful|charged|fee\s+deducted)\b|পাঠানো\s*হয়েছে|ক্যাশ\s*আউট|পেমেন্ট\s*সফল|খরচ|কাটা\s*হয়েছে/i;
+const EXPENSE_CUES = /\b(?:send\s+money|cash[\s-]?out|merchant\s+payment|payment\b[\s\S]{0,120}?\b(?:is\s+)?successful|paid\b|bill\s*pay(?:ment)?|mobile\s+recharge|recharge\b[\s\S]{0,120}?\b(?:is\s+)?successful|successful\s+(?:recharge|top[\s-]?up)|top[\s-]?up\b[\s\S]{0,120}?\b(?:is\s+)?successful|recharged|debited|withdrawn|withdrawal|purchase|\bpos\b|transfer\b[\s\S]{0,120}?\b(?:is\s+)?successful|charged|fee\s+deducted)\b|পাঠানো\s*হয়েছে|ক্যাশ\s*আউট|পেমেন্ট\s*সফল|খরচ|কাটা\s*হয়েছে/i;
 
 const PURPOSE_RULES = [
   {
     type: 'expense',
     id: 'cat_mrt_recharge',
     label: 'MRT Recharge',
-    pattern: /\b(?:mrt|metro\s*(?:card|recharge|top[\s-]?up))\b|মেট্রো\s*রিচার্জ/i,
+    pattern: /\b(?:mrt|dmrt|dtca|dmtcl|rapid\s*pass|mrt\s*pass|metro\s*(?:card|recharge|top[\s-]?up|pass)|dhaka\s*metro\s*(?:card|recharge|top[\s-]?up))\b|মেট্রো\s*রিচার্জ|র‍্যাপিড\s*পাস/i,
   },
   {
     type: 'expense',
@@ -191,6 +191,7 @@ function countAnchors(text) {
     || /\b(?:from|to)\s+(?:\+?88)?01[3-9]\d{8}\b/i.test(text)
     || /\b(?:at|to)\s+(?:[A-Z][A-Za-z0-9&.'-]+(?:\s+[A-Z][A-Za-z0-9&.'-]+){0,2}|[A-Za-z]{3,})\b/.test(text)) count += 1;
   if (/\b\d{1,2}[/-](?:\d{1,2}|[A-Za-z]{3,9})[/-]\d{2,4}(?:[ ,]+\d{1,2}:\d{2}(?::\d{2})?)?\b/.test(text)) count += 1;
+  if (/\b(?:payment|recharge|top[\s-]?up|sent|received|withdrawn|debited|credited)\b[\s\S]{0,120}?\b(?:successful(?:ly)?|completed)\b/i.test(text)) count += 1;
   return count;
 }
 
@@ -251,36 +252,37 @@ const SMS_MONTHS = {
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
 };
 
-function buildSmsTimestamp(day, month, year, hour, minute, second, meridiem, now) {
+function buildSmsTimestamp(day, month, year, hour, minute, second, meridiem, fallback = null) {
   if (year < 100) year += 2000;
   let h = hour;
   const ampm = String(meridiem || '').toLowerCase();
   if (ampm.startsWith('p') && h < 12) h += 12;
   if (ampm.startsWith('a') && h === 12) h = 0;
-  if (month < 1 || month > 12 || day < 1 || day > 31 || h > 23 || minute > 59 || second > 59) return now;
+  if (month < 1 || month > 12 || day < 1 || day > 31 || h > 23 || minute > 59 || second > 59) return fallback;
   // Bangladeshi transaction alerts use BST (UTC+6).
   const ms = Date.UTC(year, month - 1, day, h - 6, minute, second);
-  return Number.isFinite(ms) ? ms : now;
+  return Number.isFinite(ms) ? ms : fallback;
 }
 
-function parseTimestamp(text, now) {
+function parseTimestamp(text) {
   const named = /\b(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s](\d{2,4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?\b/.exec(text);
   if (named) {
     const month = SMS_MONTHS[named[2].slice(0, 3).toLowerCase()];
     if (month) {
-      return buildSmsTimestamp(
+      const value = buildSmsTimestamp(
         Number(named[1]), month, Number(named[3]),
         named[4] === undefined ? 12 : Number(named[4]),
-        Number(named[5] || 0), Number(named[6] || 0), named[7], now,
+        Number(named[5] || 0), Number(named[6] || 0), named[7], null,
       );
+      if (value != null) return value;
     }
   }
   const match = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?\b/.exec(text);
-  if (!match) return now;
+  if (!match) return null;
   return buildSmsTimestamp(
     Number(match[1]), Number(match[2]), Number(match[3]),
     match[4] === undefined ? 12 : Number(match[4]),
-    Number(match[5] || 0), Number(match[6] || 0), match[7], now,
+    Number(match[5] || 0), Number(match[6] || 0), match[7], null,
   );
 }
 
@@ -291,14 +293,14 @@ function detectProvider(text) {
   if (/\bupay\b|উপায়/i.test(text)) return 'upay';
   if (/(?:pos\s+purchase|\batm\b|debit\s+card|credit\s+card|card\s+(?:no|ending)|\*{4}\d{4}|x{4}\d{4})/i.test(text)
     && !/\ba\/c\b/i.test(text)) return 'card';
-  if (PROVIDER_WORDS.test(text) || /\b(?:debited|credited|withdrawn|deposited|salary)\b/i.test(text)) return 'bank';
   // Most bKash alerts do not repeat the brand name. Treat mobile-wallet
   // phrasing with a TrxID (and no bank A/C wording) as bKash.
   if (/(?:send\s+money|cash[\s-]?(?:out|in)|you\s+have\s+received|পেয়েছেন|পাঠানো\s*হয়েছে|ক্যাশ[\s-]?(?:আউট|ইন))/i.test(text)
     && /\b(?:trxid|txnid)\b/i.test(text)) return 'bkash';
   if (/\b(?:trxid|txnid)\b/i.test(text) && /\bfee\b/i.test(text)) return 'bkash';
   if (/\btrxid\b/i.test(text) && !/\ba\/c\b|\bbank\b|\bcard\b/i.test(text)
-    && /\b(?:payment|received|cashback|recharge|balance|successful)\b/i.test(text)) return 'bkash';
+    && /\b(?:payment|received|cashback|recharge|top[\s-]?up|balance|successful)\b/i.test(text)) return 'bkash';
+  if (PROVIDER_WORDS.test(text) || /\b(?:debited|credited|withdrawn|deposited|salary)\b/i.test(text)) return 'bank';
   return 'unknown';
 }
 
@@ -312,7 +314,7 @@ function detectKind(text, direction, provider) {
   if (/\bcash[\s-]?out\b/i.test(text)) return 'cash_out';
   if (/\bsend\s+money\b/i.test(text)) return 'send_money';
   if (/\bbill\s*pay(?:ment)?\b/i.test(text)) return 'bill_pay';
-  if (/\b(?:mobile\s+)?recharge\b/i.test(text)) return 'recharge';
+  if (/\b(?:mobile\s+)?recharge\b|\btop[\s-]?up\b|\brecharged\b/i.test(text)) return 'recharge';
   if (/\b(?:merchant\s+payment|paid|purchase|pos\b)/i.test(text)
     || /\bpayment\b[\s\S]{0,120}?\b(?:is\s+)?successful\b/i.test(text)) return 'payment';
   if (/\btransfer\b/i.test(text)) return 'transfer_hint';
@@ -336,6 +338,52 @@ function externalRefFor(provider, trxId, text, now) {
   if (trxId) return `sms:${tag}:${trxId.toUpperCase()}`;
   const bucket = Math.floor(now / 180000);
   return `sms:${tag}:b${bucket}:${fallbackHash(text)}`;
+}
+
+const SMS_DUPE_WINDOW_MS = 5 * 60 * 1000;
+const MRT_DUPE_WINDOW_MS = 10 * 60 * 1000;
+
+function directionOf(value) {
+  return value === 'income' ? 'income' : 'expense';
+}
+
+/**
+ * Find an existing ledger row that is the same payment as a parsed SMS.
+ * A shared TrxID always matches. A manual entry or a linked Metro top-up has
+ * no SMS reference, so it matches by direction, amount and timestamp.
+ */
+export function findDuplicateSmsTransaction(parsed, transactions, { windowMs = SMS_DUPE_WINDOW_MS } = {}) {
+  if (!parsed || !parsed.isTransaction) return null;
+  const list = Array.isArray(transactions) ? transactions : [];
+  const ref = String(parsed.externalRef || '');
+  const direction = directionOf(parsed.direction);
+  const base = Number(parsed.amountMinor) || 0;
+  const fee = Number(parsed.feeMinor) || 0;
+  const amounts = new Set([base, base + fee].filter((value) => value > 0));
+  const when = Number(parsed.transactionAt) || 0;
+  const walletId = parsed.matchedWalletId || '';
+  const purposeText = String(parsed.__purposeText || parsed.refNote || `${parsed.suggestedPurpose || ''} ${parsed.counterparty || ''}`);
+  const isMrt = parsed.suggestedCategoryId === 'cat_mrt_recharge'
+    || /\b(?:mrt|dmrt|dtca|dmtcl|rapid\s*pass|metro)\b/i.test(purposeText);
+  const limit = isMrt ? Math.max(windowMs, MRT_DUPE_WINDOW_MS) : windowMs;
+  if (ref) {
+    const direct = list.find((tx) => tx && !tx.deleted_at && tx.external_ref && String(tx.external_ref) === ref);
+    if (direct) return direct;
+  }
+  if (!parsed.timestampParsed || !when) return null;
+  for (const tx of list) {
+    if (!tx || tx.deleted_at) continue;
+    if (directionOf(tx.type) !== direction) continue;
+    if (!amounts.has(Number(tx.amount_minor) || 0)) continue;
+    if (tx.wallet_id && walletId && tx.wallet_id !== walletId) continue;
+    if (Math.abs((Number(tx.transaction_at) || 0) - when) > limit) continue;
+    const existingRef = String(tx.external_ref || '');
+    // A different TrxID is a separate SMS payment. Manual, Metro top-up and
+    // other rows without an SMS reference can still be the same payment.
+    if (existingRef.startsWith('sms:') && parsed.maskedRef) continue;
+    return tx;
+  }
+  return null;
 }
 
 function detailsText(details) {
@@ -492,7 +540,9 @@ export function parseTransactionSms(raw, { wallets = [], categories = [], pastTr
   const trxId = extractTransactionId(text);
   const refNote = extractRefNote(text);
   const accountLast4 = extractAccountLast4(text) || null;
-  const transactionAt = parseTimestamp(text, now);
+  const parsedTimestamp = parseTimestamp(text);
+  const timestampParsed = parsedTimestamp != null;
+  const transactionAt = timestampParsed ? parsedTimestamp : now;
   const externalRef = externalRefFor(provider, trxId, text, now);
   const refCodeMatch = /\bref\s*[:.]?\s*([A-Za-z0-9-]{4,24})\b/i.exec(text);
   const refCode = refCodeMatch && /\d/.test(refCodeMatch[1]) ? refCodeMatch[1] : null;
@@ -511,6 +561,7 @@ export function parseTransactionSms(raw, { wallets = [], categories = [], pastTr
     accountLast4,
     refNote,
     transactionAt,
+    timestampParsed,
     externalRef,
     matchedWalletId: null,
     suggestedCategoryId: null,

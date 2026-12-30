@@ -542,7 +542,8 @@ export function syncNow({ force = false } = {}) {
           body: { changes: ordered.map(({ table, op, data }) => ({ table, op, data })) },
           timeout: 25_000,
         });
-        const applied = new Set((response?.data?.applied || []).map((a) => `${a.table}:${a.id}`));
+        const appliedRows = response?.data?.applied || [];
+        const applied = new Set(appliedRows.map((a) => `${a.table}:${a.id}`));
         const rejected = response?.data?.rejected || [];
         const rejectedKeys = new Set(rejected.map((r) => `${r.table}:${r.id}`));
         if (!stillActive()) return { skipped: true, reason: 'account-switched' };
@@ -555,6 +556,14 @@ export function syncNow({ force = false } = {}) {
           })
           .map((item) => item.seq);
         await removeOutbox(seqs);
+        // The server matched this row to an existing transaction (same TrxID
+        // or same amount and timestamp). Drop the local duplicate; the pull
+        // below brings the stored row back.
+        for (const row of appliedRows) {
+          if (row?.duplicate && row.table === 'transactions' && row.id) {
+            await removeLocalRow('transactions', row.id);
+          }
+        }
         if (rejected.length) {
           emitSync({ state: 'error', pending: Math.max(ordered.length - seqs.length, 0), message: rejected[0].error });
         }
@@ -696,6 +705,11 @@ async function pushLocalSnapshot(userId, seen) {
     });
     const rejected = response?.data?.rejected || [];
     if (rejected.length) console.warn('Rows the server would not take:', rejected.slice(0, 5));
+    for (const row of response?.data?.applied || []) {
+      if (row?.duplicate && row.table === 'transactions' && row.id) {
+        await removeLocalRow('transactions', row.id);
+      }
+    }
   }
   await setMeta(SNAPSHOT_FLAG, true);
   return changes.length;

@@ -14,7 +14,8 @@ import {
 } from '../ui.js';
 import { t, translateCategoryName, translateWalletName } from '../i18n.js';
 import { rememberClipHash, clearClipboardIfEnabled } from '../clipboard-tx.js';
-import { categoryIconKey, isMetroWallet } from '../mrt.js';
+import { categoryIconKey, isMetroWallet, syncMrtCard, MRT_RECHARGE_CATEGORY } from '../mrt.js';
+import { findDuplicateSmsTransaction } from '../sms-tx-parser.js';
 
 const PROVIDER_LABELS = {
   bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', upay: 'Upay', bank: 'Bank', card: 'Card', unknown: 'Bank',
@@ -392,10 +393,31 @@ export async function openClipboardTxModal(candidate, { clipHash = '' } = {}) {
         const feeIncluded = includeFee();
         const available = Number(balances.get(wallet.id) || 0);
         const dateValue = sheet.querySelector('#clip-datetime').value;
-        const txAt = dateValue ? new Date(dateValue).getTime() : Date.now();
+        const txAt = Number.isFinite(txAtValue(dateValue)) ? txAtValue(dateValue) : Date.now();
         const note = noteInput.value.trim().slice(0, 120) || candidate.suggestedPurpose || candidate.refNote || null;
+        const isMrtRecharge = direction === 'expense' && selectedCategoryId === MRT_RECHARGE_CATEGORY;
         setBusy(saveButton, true, t('walletner.saving'));
         try {
+          if (!state.transferMode) {
+            const fresh = await loadAll();
+            const duplicate = findDuplicateSmsTransaction({
+              ...candidate,
+              direction,
+              amountMinor: amount,
+              feeMinor: feeIncluded ? state.feeMinor : 0,
+              transactionAt: txAt,
+              timestampParsed: true,
+              suggestedCategoryId: selectedCategoryId,
+              matchedWalletId: wallet.id,
+            }, fresh.transactions || []);
+            if (duplicate) {
+              rememberClipHash(clipHash, userId);
+              await clearClipboardIfEnabled();
+              closeSheet();
+              toast(t('clipboardTx.alreadyAdded'));
+              return;
+            }
+          }
           if (state.transferMode) {
             const other = wallets.find((row) => row.id === state.otherWalletId);
             if (!other || other.id === wallet.id) {
@@ -438,17 +460,47 @@ export async function openClipboardTxModal(candidate, { clipHash = '' } = {}) {
               if (saveButton.isConnected) setBusy(saveButton, false);
               return;
             }
-            await putRow('transactions', {
-              type: direction,
-              category_id: selectedCategoryId,
-              wallet_id: wallet.id,
-              amount_minor: total,
-              note,
-              receipt_key: null,
-              transaction_at: Number.isFinite(txAt) ? txAt : Date.now(),
-              is_pending: 0,
-              external_ref: candidate.externalRef,
-            });
+            if (isMrtRecharge) {
+              // The Metro Card gets the top-up value only. A bKash fee stays
+              // as a separate line so the card is not credited with the fee.
+              const main = await putRow('transactions', {
+                type: direction,
+                category_id: selectedCategoryId,
+                wallet_id: wallet.id,
+                amount_minor: amount,
+                note,
+                receipt_key: null,
+                transaction_at: txAt,
+                is_pending: 0,
+                external_ref: candidate.externalRef,
+              });
+              if (feeIncluded && state.feeMinor > 0) {
+                await putRow('transactions', {
+                  type: 'expense',
+                  category_id: selectedCategoryId,
+                  wallet_id: wallet.id,
+                  amount_minor: state.feeMinor,
+                  note: t('clipboardTx.feeNote'),
+                  receipt_key: null,
+                  transaction_at: txAt,
+                  is_pending: 0,
+                  external_ref: candidate.externalRef ? `mrt:fee:${candidate.externalRef}` : null,
+                });
+              }
+              await syncMrtCard(null, main);
+            } else {
+              await putRow('transactions', {
+                type: direction,
+                category_id: selectedCategoryId,
+                wallet_id: wallet.id,
+                amount_minor: total,
+                note,
+                receipt_key: null,
+                transaction_at: txAt,
+                is_pending: 0,
+                external_ref: candidate.externalRef,
+              });
+            }
           }
           rememberClipHash(clipHash, userId);
           await clearClipboardIfEnabled();
@@ -466,4 +518,10 @@ export async function openClipboardTxModal(candidate, { clipHash = '' } = {}) {
 
 function typeFieldText(value) {
   return String(value ?? '').replace(/[^\d.]/g, '');
+}
+
+function txAtValue(dateValue) {
+  if (!dateValue) return NaN;
+  const value = new Date(dateValue).getTime();
+  return Number.isFinite(value) ? value : NaN;
 }

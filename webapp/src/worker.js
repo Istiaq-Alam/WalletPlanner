@@ -438,6 +438,49 @@ async function upsertRow(env, table, input, now, userId) {
     throw Object.assign(new Error('That record was deleted'), { status: 409, code: 'deleted' });
   }
 
+  if (table === 'transactions' && row.external_ref) {
+    const ref = String(row.external_ref);
+    const clash = await env.DB.prepare(
+      'SELECT id FROM transactions WHERE user_id = ? AND external_ref = ? AND id <> ?'
+    ).bind(userId, ref, row.id).first();
+    if (clash) {
+      throw Object.assign(new Error('That reference was already synced'), {
+        status: 409, code: 'external_ref_taken', existingId: clash.id, incomingId: row.id,
+      });
+    }
+    // An SMS payment and a Metro top-up can arrive from a second device with a
+    // different row id. Match them by direction, amount and timestamp.
+    const isSms = ref.startsWith('sms:') && !ref.endsWith(':fee');
+    const isMrtTopUp = ref.startsWith('mrt:topup-') && !ref.endsWith(':fee');
+    if (isSms || isMrtTopUp) {
+      const at = Number(row.transaction_at) || 0;
+      const windowMs = isMrtTopUp ? 90 * 1000 : 5 * 60 * 1000;
+      const { results: near = [] } = await env.DB.prepare(
+        `SELECT * FROM transactions
+          WHERE user_id = ? AND deleted_at IS NULL AND id <> ?
+            AND type = ? AND amount_minor = ?
+            AND transaction_at BETWEEN ? AND ?`
+      ).bind(userId, row.id, row.type, row.amount_minor, at - windowMs, at + windowMs).all();
+      const match = (near || []).find((item) => {
+        if (row.wallet_id && item.wallet_id && row.wallet_id !== item.wallet_id) return false;
+        const itemRef = String(item.external_ref || '');
+        if (itemRef.startsWith('sms:') && itemRef !== ref) return false;
+        if (!itemRef || itemRef.startsWith('mrt:topup-')) return true;
+        return !itemRef.startsWith('sms:');
+      });
+      if (match) {
+        if (!match.external_ref && isSms) {
+          await env.DB.prepare(
+            'UPDATE transactions SET external_ref = ?, updated_at = ? WHERE id = ? AND user_id = ?'
+          ).bind(ref, now, match.id, userId).run();
+        }
+        throw Object.assign(new Error('That transaction was already synced'), {
+          status: 409, code: 'external_ref_taken', existingId: match.id, incomingId: row.id,
+        });
+      }
+    }
+  }
+
   const columns = Object.keys(row).filter((c) => spec.columns.includes(c));
   const placeholders = columns.map(() => '?').join(', ');
   const updates = columns.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
@@ -2759,10 +2802,18 @@ async function handleSyncPost(request, env, userId) {
 
   const applied = [];
   const rejected = [];
+  // A row the server already has under another id must not come back through a
+  // later update in the same batch under that duplicate id.
+  const duplicateIds = new Set();
   for (const change of changes) {
     try {
       const table = String(change.table || '').replace(/-/g, '_');
       if (!TABLES[table]) throw Object.assign(new Error(`Unknown table "${table}"`), { status: 404 });
+      const incomingId = String(change?.data?.id || change?.id || '');
+      if (change.op !== 'delete' && duplicateIds.has(`${table}:${incomingId}`)) {
+        applied.push({ table, op: 'upsert', id: incomingId, duplicate: true });
+        continue;
+      }
       const data = { ...(change.data || {}) };
       // Family entries are created and changed only through the family ledger.
       if (table === 'transactions'
@@ -2813,7 +2864,11 @@ async function handleSyncPost(request, env, userId) {
             if (error.code === 'external_ref_taken') {
               // Report the incoming id as applied: the client clears its outbox by
               // the id it sent, so returning the stored id would loop forever.
-              applied.push({ table, op: 'upsert', id: error.incomingId, duplicate: true });
+              if (error.incomingId) duplicateIds.add(`${table}:${error.incomingId}`);
+              applied.push({
+                table, op: 'upsert', id: error.incomingId,
+                duplicate: true, existingId: error.existingId || null,
+              });
               continue;
             }
             throw error;

@@ -23,6 +23,7 @@ export const MRT_TRANSPORT_CATEGORY = 'cat_transport';
 // Scan refs use `mrt:<idm>:<uid>`, so these prefixes never clash with them.
 const MRT_TOPUP_CARD_REF_PREFIX = 'mrt:topup-card:';
 const MRT_TOPUP_SRC_REF_PREFIX = 'mrt:topup-src:';
+const MRT_TOPUP_FEE_REF_PREFIX = 'mrt:fee:';
 const MRT_TOPUP_MATCH_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 /** MRT wallets use the transit card look in the dashboard widget. */
@@ -165,6 +166,7 @@ export async function mrtCardWallet() {
 /** Value a transaction puts on the card, in whole units. */
 async function rechargeValue(row, card) {
   if (!row || row.deleted_at) return 0;
+  if (String(row.external_ref || '').startsWith(MRT_TOPUP_FEE_REF_PREFIX)) return 0;
   if (row.type !== 'expense' || row.category_id !== MRT_RECHARGE_CATEGORY) return 0;
   if (row.wallet_id === card.id) return 0; // paid from the card itself
   const wallet = row.wallet_id ? await getRow('wallets', row.wallet_id) : null;
@@ -178,8 +180,29 @@ function cardTopUpRow(tx, cardId) {
 }
 
 function sourceTopUpRow(tx, cardId) {
-  return Boolean(tx && !tx.deleted_at && tx.wallet_id && tx.wallet_id !== cardId
+  if (!tx || tx.deleted_at) return false;
+  if (String(tx.external_ref || '').startsWith(MRT_TOPUP_FEE_REF_PREFIX)) return false;
+  return Boolean(tx.wallet_id && tx.wallet_id !== cardId
     && tx.type === 'expense' && tx.category_id === MRT_RECHARGE_CATEGORY);
+}
+
+/**
+ * Find an existing source top-up with the same amount near the same time.
+ * Stops a manual log and an SMS top-up for one recharge from both staying.
+ */
+export async function findDuplicateMrtTopUp({ amountMinor, transactionAt, excludeId = null, windowMs = 10 * 60 * 1000 } = {}) {
+  const amount = Number(amountMinor) || 0;
+  if (amount <= 0) return null;
+  const when = Number(transactionAt) || Date.now();
+  const card = await mrtCardWallet();
+  const cardId = card?.id || '';
+  const rows = liveRows(await getAll('transactions'));
+  return rows.find((tx) => {
+    if (tx.id === excludeId) return false;
+    if (!sourceTopUpRow(tx, cardId)) return false;
+    if (Number(tx.amount_minor) !== amount) return false;
+    return Math.abs((Number(tx.transaction_at) || 0) - when) <= windowMs;
+  }) || null;
 }
 
 /** A card income row that a manual top-up made, not one imported by a scan. */

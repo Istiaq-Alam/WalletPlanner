@@ -633,6 +633,7 @@ export default {
     dateOrderError: 'The start date is after the end date.',
   },
   entry: {
+    duplicateEntry: 'This transaction is already in your ledger.',
     editTitle: 'Edit transaction',
     addTitle: 'Add transaction',
     editHint: 'Saved changes apply straight away.',
@@ -1784,6 +1785,8 @@ export default {
     pasteActionSub: 'Add from a copied bKash, Nagad or bank SMS',
     manualEmpty: 'Paste a transaction SMS first.',
     manualNoTx: 'No completed transaction found. OTPs, numbers, promos and unrelated text are ignored.',
+    alreadyAdded: 'This transaction is already in your ledger.',
+    feeNote: 'Metro recharge fee',
     manualDuplicate: 'This transaction SMS was already added or dismissed.',
     pasteBlocked: 'Could not read the clipboard. Paste the SMS text manually.',
     signInFirst: 'Sign in first to add a transaction SMS.',
