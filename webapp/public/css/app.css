@@ -5235,6 +5235,16 @@ a,
 }
 
 /* Home plan strips stay on one compact row, like the budget strip. */
+/* Walletner home strip: same single-row rhythm as the budget strip. */
+.walletner-strip .tile {
+  background: linear-gradient(145deg, #0a7f66 0%, #075e4d 100%);
+  color: #ffffff;
+}
+:root[data-skin='liquidglass'] .walletner-strip .tile {
+  background: linear-gradient(145deg, #0a7f66 0%, #075e4d 100%);
+  color: #ffffff;
+}
+
 .family-strip {
   display: flex;
   align-items: center;
@@ -5740,8 +5750,12 @@ a,
   flex-direction: column;
   gap: 12px;
   align-content: start;
+  min-height: 0;
   padding: 10px 14px calc(var(--safe-bottom) + 12px);
 }
+/* Keep every member card at its natural height; the sheet body scrolls
+   instead of shrinking the green plan card (which clipped it on phones). */
+.premium-member-body > * { flex: 0 0 auto; min-height: auto; }
 .premium-member-hero {
   position: relative;
   overflow: hidden;

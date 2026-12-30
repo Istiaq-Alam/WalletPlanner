@@ -1619,6 +1619,9 @@ export default {
   walletner: {
     title: 'Walletner',
     sub: 'আপনার ব্যক্তিগত বাজেট এআই সহকারী',
+    homeTitle: 'Walletner বাজেট AI',
+    homeSub: 'আপনার ব্যক্তিগত বাজেট এআই সহকারী',
+    homeCta: 'চ্যাট',
     back: 'ইনসাইটে ফিরুন',
     premiumBadge: 'প্রিমিয়াম',
     cardTitle: 'Walletner বাজেট সতর্কতা AI',

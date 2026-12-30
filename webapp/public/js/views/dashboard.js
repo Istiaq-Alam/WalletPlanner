@@ -205,8 +205,10 @@ export async function render(root, { keepMetro = false } = {}) {
     ? entitlements.features : {};
   // Added members see their active family/trip card even when their own plan
   // does not include the feature; the card is gated only when it is empty.
+  const showWalletnerCard = planActive && (Boolean(planFeatures.walletner_ai) || entitlements?.free_premium === true);
   const showFamilyCard = Boolean(activeFamily) || (planActive && Boolean(planFeatures.wallet_family));
-  const showTripCard = Boolean(activeTrip) || (planActive && Boolean(planFeatures.wallet_trip));
+  // Bundle/premium users see the trip card only after they add a trip.
+  const showTripCard = Boolean(activeTrip) || (planActive && Boolean(planFeatures.wallet_trip) && !showWalletnerCard);
   const { start, end } = monthBounds(month.year, month.month);
   const wallets = new Map(data.wallets.map((wallet) => [wallet.id, wallet]));
   const monthTx = transactionsBetween(data.transactions, start, end)
@@ -313,6 +315,16 @@ export async function render(root, { keepMetro = false } = {}) {
           ${icon('chevronRight', 16)}
         </span>
       </a>
+
+      ${showWalletnerCard ? `
+        <a class="budget-strip card pressable walletner-strip" href="/walletner" data-route="/walletner" aria-label="${escapeHtml(t('walletner.homeTitle'))}">
+          <span class="tile tile-teal">${icon('sparkles', 22)}</span>
+          <span class="strip-main">
+            <span class="strip-title">${escapeHtml(t('walletner.homeTitle'))}</span>
+            <span class="strip-sub">${escapeHtml(t('walletner.homeSub'))}</span>
+          </span>
+          <span class="strip-end">${escapeHtml(t('walletner.homeCta'))} ${icon('chevronRight', 16)}</span>
+        </a>` : ''}
 
       ${showFamilyCard ? (activeFamily ? `
         <section class="card family-strip" aria-label="${escapeHtml(t('family.title'))}">

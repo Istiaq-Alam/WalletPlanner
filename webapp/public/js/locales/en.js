@@ -1619,6 +1619,9 @@ export default {
   walletner: {
     title: 'Walletner',
     sub: 'Your personal budget AI assistant',
+    homeTitle: 'Walletner Budget AI',
+    homeSub: 'Your personal budget AI assistant',
+    homeCta: 'Chat',
     back: 'Back to Insights',
     premiumBadge: 'Premium',
     cardTitle: 'Walletner Budget Alert AI',
