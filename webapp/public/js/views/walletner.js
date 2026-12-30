@@ -42,6 +42,9 @@ function normalizeAssistantMarkdown(value) {
   const original = String(value ?? '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
   const singleLine = !original.includes('\n');
   let text = original.replace(/^\s*```[a-z0-9_-]*\s*$/gim, '');
+  // Break headings packed on one line or placed after a sentence.
+  text = text.replace(/([^\n])\s+(#{1,6}\s+)/g, '$1\n$2');
+  text = text.replace(/([:.!?)])\s*(#{1,6}\s+)/g, '$1\n$2');
   // Break inline bullets/numbers that follow a colon or sentence ending.
   text = text.replace(/([:.!?)])\s+[-•*]\s+/g, '$1\n- ');
   text = text.replace(/([:.!?)])\s+(\d{1,2})[.)]\s+/g, '$1\n$2. ');
@@ -71,30 +74,60 @@ function normalizeAssistantMarkdown(value) {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Escape HTML first; then allow only safe inline emphasis, code and quote text. */
+/** Escape HTML first; then allow only safe inline markdown. */
 function inlineAssistantMarkdown(raw) {
   let out = escapeHtml(String(raw ?? ''));
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) => {
+    const href = String(url || '').replace(/&amp;/g, '&');
+    if (!/^(?:https?:\/\/|mailto:)/i.test(href)) return label;
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
-  out = out.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1');
+  // Never leave raw heading markers in rendered text.
+  out = out.replace(/(^|\s)#{1,6}\s+/g, '$1');
   return out;
 }
 
 function isAssistantBlockStart(rawLine) {
   const line = String(rawLine || '').trim();
   return !line
-    || /^#{1,4}\s+/.test(line)
+    || /^#{1,6}\s*/.test(line)
     || /^[-*•–—]\s+/.test(line)
     || /^\d{1,2}[.)]\s+/.test(line)
     || /^>\s?/.test(line)
     || /^([-*_])\1{2,}$/.test(line)
+    || /^\|.*\|$/.test(line)
     || /^\*\*[^*\n]{1,90}:?\*\*\s*$/.test(line)
     || /^\*\*[^*\n]{1,90}:\*\*\s+/.test(line);
 }
 
-/** Render an organized, XSS-safe assistant reply: headings, lists, quotes, bold. */
+function splitTableRow(line) {
+  return String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
+function isTableSeparator(line) {
+  const clean = String(line || '').trim();
+  if (!clean.includes('-') || !clean.includes('|')) return false;
+  const cells = splitTableRow(clean);
+  return cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
+}
+
+function renderMarkdownTable(headerLine, bodyLines) {
+  const headerCells = splitTableRow(headerLine);
+  const head = headerCells.map((cell) => `<th>${inlineAssistantMarkdown(cell)}</th>`).join('');
+  const rows = bodyLines.map((line) => {
+    const cells = splitTableRow(line);
+    while (cells.length < headerCells.length) cells.push('');
+    return `<tr>${cells.slice(0, headerCells.length).map((cell) => `<td>${inlineAssistantMarkdown(cell)}</td>`).join('')}</tr>`;
+  }).join('');
+  return `<div class="wn-md-table-wrap"><table class="wn-md-table"><thead><tr>${head}</tr></thead>${rows ? `<tbody>${rows}</tbody>` : ''}</table></div>`;
+}
+
+/** Render an organized, XSS-safe assistant reply: headings, lists, tables, quotes, bold. */
 function formatAssistantText(value) {
   const text = normalizeAssistantMarkdown(value);
   if (!text) return '';
@@ -114,7 +147,19 @@ function formatAssistantText(value) {
       continue;
     }
 
-    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (/^\|.*\|$/.test(line) && isTableSeparator(lines[index + 1])) {
+      const bodyLines = [];
+      index += 2;
+      while (index < lines.length && /^\|.*\|$/.test(lines[index].trim())) {
+        bodyLines.push(lines[index].trim());
+        index += 1;
+      }
+      blocks.push(renderMarkdownTable(line, bodyLines));
+      lastBlockType = 'table';
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s*(.+?)\s*#*\s*$/.exec(line);
     if (heading) {
       blocks.push(`<h4 class="wn-md-heading">${inlineAssistantMarkdown(heading[2])}</h4>`);
       index += 1;
@@ -183,7 +228,10 @@ function formatAssistantText(value) {
       blocks.push(`<p>${paragraph.join('<br>')}</p>`);
       lastBlockType = 'p';
     } else {
+      // Unknown marker line: keep its text visible without raw markdown symbols.
+      blocks.push(`<p>${inlineAssistantMarkdown(lines[index].trim())}</p>`);
       index += 1;
+      lastBlockType = 'p';
     }
   }
   return blocks.join('');
@@ -474,7 +522,7 @@ function renderMessage(message, data) {
     ? `<span class="wn-local-badge">${escapeHtml(t('walletner.localBadge'))}</span>`
     : '';
   return `
-    <div class="wn-msg is-assistant">
+    <div class="wn-msg is-assistant" data-wn-msg-id="${escapeHtml(message.id || '')}">
       ${walletnerAvatarHtml()}
       <div class="wn-msg-body">
         <div class="wn-bubble wn-rich">${formatAssistantText(message.text || '')}${localBadge}</div>
@@ -519,6 +567,90 @@ function updateQuotaDom(root, quotaData) {
   chip.classList.toggle('is-low', Number(quotaData.remainingToday) <= 2 || Boolean(quotaData.globalLimited));
 }
 
+let revealCleanup = null;
+
+function cancelActiveReveal() {
+  if (!revealCleanup) return;
+  const stop = revealCleanup;
+  revealCleanup = null;
+  stop();
+}
+
+/** Type out a newly arrived assistant reply inside its rendered markdown. */
+function startAssistantReveal(root, messageId) {
+  cancelActiveReveal();
+  if (!messageId || typeof window === 'undefined') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const scroller = root.querySelector('[data-wn-scroll]');
+  const msg = [...root.querySelectorAll('[data-wn-msg-id]')].find((el) => el.dataset.wnMsgId === String(messageId));
+  const bubble = msg?.querySelector('.wn-bubble.wn-rich');
+  if (!msg || !bubble) return;
+  msg.classList.add('is-revealing');
+  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement?.closest('.wn-local-badge')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const entries = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const full = node.nodeValue;
+    if (!full) continue;
+    entries.push({ node, full, shown: 0 });
+    node.nodeValue = '';
+  }
+  const total = entries.reduce((sum, entry) => sum + entry.full.length, 0);
+  if (!total) {
+    msg.classList.remove('is-revealing');
+    return;
+  }
+  const duration = Math.min(2600, Math.max(650, total * 4.2));
+  let started = 0;
+  let rafId = 0;
+  let done = false;
+  const nearBottom = () => {
+    if (!scroller) return false;
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
+  };
+  let follow = nearBottom();
+  const onScroll = () => { follow = nearBottom(); };
+  scroller?.addEventListener('scroll', onScroll, { passive: true });
+  function finish() {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(rafId);
+    scroller?.removeEventListener('scroll', onScroll);
+    for (const entry of entries) entry.node.nodeValue = entry.full;
+    msg.classList.remove('is-revealing');
+    if (revealCleanup === finish) revealCleanup = null;
+  }
+  revealCleanup = finish;
+  const paintProgress = (count) => {
+    let left = count;
+    for (const entry of entries) {
+      const take = Math.min(entry.full.length, Math.max(0, left));
+      if (entry.shown !== take) {
+        entry.node.nodeValue = entry.full.slice(0, take);
+        entry.shown = take;
+      }
+      left -= entry.full.length;
+    }
+  };
+  const step = (timestamp) => {
+    if (done) return;
+    if (!bubble.isConnected || !msg.isConnected) { finish(); return; }
+    if (!started) started = timestamp;
+    const progress = Math.min(1, (timestamp - started) / duration);
+    paintProgress(Math.floor(progress * total));
+    if (progress >= 1) { finish(); return; }
+    if (follow && scroller) scroller.scrollTop = scroller.scrollHeight;
+    rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+}
+
 function scrollBottom(root) {
   requestAnimationFrame(() => {
     const scroller = root.querySelector('[data-wn-scroll]');
@@ -527,6 +659,7 @@ function scrollBottom(root) {
 }
 
 function paintThread(root, messages, data, typing = false) {
+  cancelActiveReveal();
   const thread = root.querySelector('[data-wn-thread]');
   if (thread) thread.innerHTML = renderThread(messages, data, typing);
   const hasUser = messages.some((message) => message.role === 'user');
@@ -569,10 +702,10 @@ function paywallMarkup(alerts) {
 
 function chatMarkup(messages, alerts, data) {
   return `
-    <div class="wn-quota-row">
-      <span class="wn-quota-chip" data-wn-quota>${escapeHtml(quotaChipText(null))}</span>
-    </div>
     <div class="walletner-scroll" data-wn-scroll>
+      <div class="wn-quota-row">
+        <span class="wn-quota-chip" data-wn-quota>${escapeHtml(quotaChipText(null))}</span>
+      </div>
       <div class="walletner-inner">
         ${alerts.length ? `<div class="wn-alert-strip" role="group" aria-label="${escapeHtml(t('walletner.alertsAria'))}">
           ${alerts.slice(0, 4).map((alert) => `
@@ -766,11 +899,12 @@ function wireChat(root, state) {
     let premiumRevoked = false;
     let typing = false;
     sending = true;
-    const paint = (isTyping) => {
+    const paint = (isTyping, revealId = null) => {
       typing = isTyping;
       if (seq !== renderSeq || !root.querySelector('[data-wn-thread]')) return;
       paintThread(root, messages, data, isTyping);
       scrollBottom(root);
+      if (revealId) startAssistantReveal(root, revealId);
     };
     try {
       const userMsg = await putWalletnerMessage({ role: 'user', text, created_at: Date.now() });
@@ -828,7 +962,7 @@ function wireChat(root, state) {
       messages.push(savedAssistant);
       await trimWalletnerMessages(80);
       if (replyData?.quota && seq === renderSeq) updateQuotaDom(root, replyData.quota);
-      paint(false);
+      paint(false, savedAssistant.id);
     } catch (error) {
       toast(t('common.couldNotSave', { message: error.message }), 'error');
     } finally {
@@ -903,7 +1037,7 @@ function wireChat(root, state) {
       if (result) {
         const label = brief.source === 'local' ? t('walletner.localBadge') : t('walletner.briefAiLabel');
         result.hidden = false;
-        result.innerHTML = `<div class="wn-brief-ai-head">${icon('sparkles', 15)}<span>${escapeHtml(label)}</span></div><p>${nl2br(brief.summary || '')}</p>`;
+        result.innerHTML = `<div class="wn-brief-ai-head">${icon('sparkles', 15)}<span>${escapeHtml(label)}</span></div><div class="wn-brief-ai-body wn-rich">${formatAssistantText(brief.summary || '')}</div>`;
       }
     } catch (error) {
       if (error?.code === 'premium_required') {

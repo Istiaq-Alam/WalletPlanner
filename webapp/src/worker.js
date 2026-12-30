@@ -452,7 +452,7 @@ async function upsertRow(env, table, input, now, userId) {
     // different row id. Match them by direction, amount and timestamp.
     const isSms = ref.startsWith('sms:') && !ref.endsWith(':fee');
     const isMrtTopUp = ref.startsWith('mrt:topup-') && !ref.endsWith(':fee');
-    if (isSms || isMrtTopUp) {
+    if (!existing && (isSms || isMrtTopUp)) {
       const at = Number(row.transaction_at) || 0;
       const windowMs = isMrtTopUp ? 90 * 1000 : 5 * 60 * 1000;
       const { results: near = [] } = await env.DB.prepare(
