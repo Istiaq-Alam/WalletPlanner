@@ -30,15 +30,160 @@ function nl2br(value) {
   return escapeHtml(value).replace(/\n/g, '<br>');
 }
 
-/** Escape first, then allow only **bold** and simple bullet lines. */
-function formatAssistantText(value) {
-  return escapeHtml(value).split('\n').map((line) => {
-    let out = line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    if (/^\s*[-•*]\s+/.test(out)) {
-      out = `<span class="wn-li">• ${out.replace(/^\s*[-•*]\s+/, '')}</span>`;
+/**
+ * Normalize model markdown before parsing. Models sometimes return a whole
+ * answer on one line with inline bullets/numbered items; break those into
+ * real lines so the structured renderer can organize them.
+ */
+function normalizeAssistantMarkdown(value) {
+  const original = String(value ?? '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+  const singleLine = !original.includes('\n');
+  let text = original.replace(/^\s*```[a-z0-9_-]*\s*$/gim, '');
+  // Break inline bullets/numbers that follow a colon or sentence ending.
+  text = text.replace(/([:.!?)])\s+[-•*]\s+/g, '$1\n- ');
+  text = text.replace(/([:.!?)])\s+(\d{1,2})[.)]\s+/g, '$1\n$2. ');
+  // Also break them after a bold label, for example "**Categories:** 1. Food".
+  text = text.replace(/(:\*\*)\s+[-•*]\s+/g, '$1\n- ');
+  text = text.replace(/(:\*\*)\s+(\d{1,2})[.)]\s+/g, '$1\n$2. ');
+  // Numbered steps often start with a bold label and have no punctuation
+  // before them in one-line answers.
+  text = text.replace(/\s+(\d{1,2})[.)]\s+(?=\*\*)/g, '\n$1. ');
+  // Break a quote marker and text after a closing quote.
+  text = text.replace(/([.!?)])\s+>\s?/g, '$1\n> ');
+  text = text.replace(/^(>\s*["“][^"”\n]+["”])\s+(?=[A-Z\u0980-\u09FF])/gm, '$1\n');
+  // Split packed bullet lists, while keeping a one-dash explanation inside
+  // a normal multiline list item.
+  text = text.split('\n').map((line) => {
+    const markers = (line.match(/\s[-•]\s/g) || []).length;
+    const startsBullet = /^\s*[-•]\s+/.test(line);
+    if (markers >= 2 || (singleLine && startsBullet && markers >= 1)) {
+      return line.replace(/\s+[-•]\s+/g, '\n- ');
     }
-    return out;
-  }).join('<br>');
+    return line;
+  }).join('\n');
+  // Break an inline bold heading that starts after a sentence.
+  text = text.split('\n').map((line) => line.replace(
+    /([a-z0-9%)])\s+(\*\*[A-Z\u0980-\u09FF][^*\n]{1,70}:\*\*)/g, '$1\n$2',
+  )).join('\n');
+  return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Escape HTML first; then allow only safe inline emphasis, code and quote text. */
+function inlineAssistantMarkdown(raw) {
+  let out = escapeHtml(String(raw ?? ''));
+  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  out = out.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1');
+  return out;
+}
+
+function isAssistantBlockStart(rawLine) {
+  const line = String(rawLine || '').trim();
+  return !line
+    || /^#{1,4}\s+/.test(line)
+    || /^[-*•–—]\s+/.test(line)
+    || /^\d{1,2}[.)]\s+/.test(line)
+    || /^>\s?/.test(line)
+    || /^([-*_])\1{2,}$/.test(line)
+    || /^\*\*[^*\n]{1,90}:?\*\*\s*$/.test(line)
+    || /^\*\*[^*\n]{1,90}:\*\*\s+/.test(line);
+}
+
+/** Render an organized, XSS-safe assistant reply: headings, lists, quotes, bold. */
+function formatAssistantText(value) {
+  const text = normalizeAssistantMarkdown(value);
+  if (!text) return '';
+  const lines = text.split('\n');
+  const blocks = [];
+  let index = 0;
+  let lastBlockType = '';
+
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    if (!line) { index += 1; continue; }
+
+    if (/^([-*_])\1{2,}$/.test(line)) {
+      blocks.push('<hr class="wn-md-hr">');
+      index += 1;
+      lastBlockType = 'hr';
+      continue;
+    }
+
+    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (heading) {
+      blocks.push(`<h4 class="wn-md-heading">${inlineAssistantMarkdown(heading[2])}</h4>`);
+      index += 1;
+      lastBlockType = 'heading';
+      continue;
+    }
+
+    const boldOnly = /^\*\*([^*\n]{1,90}?)\*\*\s*:?\s*$/.exec(line);
+    if (boldOnly) {
+      blocks.push(`<h4 class="wn-md-heading">${inlineAssistantMarkdown(boldOnly[1].replace(/:\s*$/, ''))}</h4>`);
+      index += 1;
+      lastBlockType = 'heading';
+      continue;
+    }
+
+    const boldLead = /^\*\*([^*\n]{1,90}):\*\*\s+(.+)$/.exec(line);
+    if (boldLead) {
+      blocks.push(`<h4 class="wn-md-heading">${inlineAssistantMarkdown(boldLead[1].replace(/:\s*$/, ''))}</h4>`);
+      lines[index] = boldLead[2];
+      continue;
+    }
+
+    if (/^>\s?/.test(line)) {
+      const quote = [];
+      while (index < lines.length && /^>\s?/.test(lines[index].trim())) {
+        quote.push(inlineAssistantMarkdown(lines[index].trim().replace(/^>\s?/, '')));
+        index += 1;
+      }
+      blocks.push(`<blockquote class="wn-md-quote">${quote.join('<br>')}</blockquote>`);
+      lastBlockType = 'quote';
+      continue;
+    }
+
+    if (/^[-*•–—]\s+/.test(line)) {
+      const items = [];
+      while (index < lines.length && /^[-*•–—]\s+/.test(lines[index].trim())) {
+        const content = lines[index].trim().replace(/^[-*•–—]\s+/, '').replace(/\s+-\s+/g, ' — ');
+        items.push(inlineAssistantMarkdown(content));
+        index += 1;
+      }
+      const sublist = lastBlockType === 'ol' ? ' wn-md-sublist' : '';
+      blocks.push(`<ul class="wn-md-list${sublist}">${items.map((item) => `<li>${item}</li>`).join('')}</ul>`);
+      lastBlockType = 'ul';
+      continue;
+    }
+
+    if (/^\d{1,2}[.)]\s+/.test(line)) {
+      const firstNumber = Number(/^(\d{1,2})[.)]\s+/.exec(line)[1]);
+      const items = [];
+      while (index < lines.length && /^\d{1,2}[.)]\s+/.test(lines[index].trim())) {
+        items.push(inlineAssistantMarkdown(lines[index].trim().replace(/^\d{1,2}[.)]\s+/, '')));
+        index += 1;
+      }
+      const startAttr = firstNumber > 1 ? ` start="${firstNumber}"` : '';
+      blocks.push(`<ol class="wn-md-list"${startAttr}>${items.map((item) => `<li>${item}</li>`).join('')}</ol>`);
+      lastBlockType = 'ol';
+      continue;
+    }
+
+    const paragraph = [];
+    while (index < lines.length && !isAssistantBlockStart(lines[index])) {
+      paragraph.push(inlineAssistantMarkdown(lines[index].trim()));
+      index += 1;
+    }
+    if (paragraph.length) {
+      blocks.push(`<p>${paragraph.join('<br>')}</p>`);
+      lastBlockType = 'p';
+    } else {
+      index += 1;
+    }
+  }
+  return blocks.join('');
 }
 
 function alertIconName(tone) {
@@ -204,7 +349,7 @@ function renderMessage(message, data) {
     <div class="wn-msg is-assistant">
       <span class="wn-avatar" aria-hidden="true">${icon('sparkles', 15)}</span>
       <div class="wn-msg-body">
-        <div class="wn-bubble"><p>${formatAssistantText(message.text || '')}</p>${localBadge}</div>
+        <div class="wn-bubble wn-rich">${formatAssistantText(message.text || '')}${localBadge}</div>
         ${message.notice ? `<div class="wn-notice-links">
           <a class="btn sm" href="/">${escapeHtml(t('walletner.manualAdd'))}</a>
           <a class="btn sm" href="/analytics">${escapeHtml(t('walletner.viewAlerts'))}</a>
