@@ -59,6 +59,17 @@ function money(minor, currency) {
   return fmtMoney(Number(minor) || 0, { currency });
 }
 
+function tripIsArchived(trip) {
+  return Boolean(trip?.archived_at) || trip?.status === 'archived';
+}
+
+function tripIsClosed(trip) {
+  if (!trip) return false;
+  if (trip.archived_at || trip.status === 'chat_expired' || trip.status === 'archived') return true;
+  const validUntil = Number(trip.valid_until || 0);
+  return validUntil > 0 && validUntil <= Date.now();
+}
+
 function timeLabel(ms) {
   if (!ms) return '';
   try {
@@ -625,8 +636,10 @@ function paintView(root, ctx) {
   const { trip, members, categoryBudgets, transactions, entitlements, userId } = ctx;
   const myMember = members.find((row) => row.trip_id === trip.id && row.user_id === userId);
   const manager = canManageTrip(myMember);
-  const expired = trip.status === 'chat_expired';
+  const archived = tripIsArchived(trip);
+  const expired = tripIsClosed(trip);
   const validUntil = Number(trip.valid_until || 0);
+  const expiring = !expired && validUntil > Date.now() && validUntil <= Date.now() + 3 * 86400000;
   const summary = tripSummary(trip, members, categoryBudgets, transactions);
   // Keep the chat input focused (and the keyboard open) across any repaint.
   const previousChatInput = activeTab === 'chat' ? root.querySelector('#trip-chat-input') : null;
@@ -698,10 +711,10 @@ function paintView(root, ctx) {
         <h1 class="page-title">${escapeHtml(trip.name)}</h1>
         <p class="page-sub">${escapeHtml(trip.start_date || '')}${trip.end_date && trip.end_date !== trip.start_date ? ` — ${escapeHtml(trip.end_date)}` : ''} · ${escapeHtml(t('trip.membersCount', { count: localizeDigits(String(summary.actualMembers)) }))}</p>
       </div>
-      ${expired ? `<span class="trip-status is-expired">${escapeHtml(t('trip.statusExpired'))}</span>` : (validUntil && validUntil < Date.now() + 3 * 86400000 ? `<span class="trip-status is-warn">${escapeHtml(t('trip.expiringSoon'))}</span>` : '')}
+      ${archived ? `<span class="trip-status is-archived">${escapeHtml(t('trip.statusArchived'))}</span>` : expired ? `<span class="trip-status is-expired">${escapeHtml(t('trip.statusExpired'))}</span>` : expiring ? `<span class="trip-status is-warn">${escapeHtml(t('trip.expiringSoon'))}</span>` : ''}
     </div>
 
-    ${expired ? `<div class="card trip-expired-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.chatExpiredBanner'))}</span></div>` : ''}
+    ${archived ? `<div class="card trip-expired-banner trip-archived-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.archivedBanner'))}</span></div>` : expired ? `<div class="card trip-expired-banner">${icon('clock', 18)} <span>${escapeHtml(t('trip.chatExpiredBanner'))}</span></div>` : expiring ? `<div class="card trip-expired-banner trip-expiry-warning">${icon('clock', 18)} <span>${escapeHtml(t('trip.expiringBanner', { date: fmtDate(validUntil, 'long') }))}</span></div>` : ''}
 
     ${(activeTab === 'ledger' || activeTab === 'insights') ? `
     <section class="hero hero-compact trip-hero" aria-labelledby="trip-balance-label">
@@ -736,14 +749,14 @@ function paintView(root, ctx) {
       ${activeTab === 'ledger' ? ledgerHtml({ trip, members, transactions, summary, manager, myMember, userId, currency }) : ''}
       ${activeTab === 'budget' ? budgetHtml({ trip, summary, currency }) : ''}
       ${activeTab === 'insights' ? insightsHtml({ trip, members, summary, myMember, userId, currency, manager }) : ''}
-      ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil }) : ''}
+      ${activeTab === 'members' ? membersHtml({ trip, members, myMember, manager, summary, currency, validUntil, archived, closed: expired }) : ''}
     </div>
 
     <nav class="tabbar trip-tabbar" aria-label="${escapeHtml(t('trip.tabsAria'))}">
       <div class="tabbar-inner">
         ${tabs.slice(0, 2).map(navButton).join('')}
         <div class="tab-fab-slot">
-          <button class="fab pressable" type="button" data-trip-fab aria-label="${escapeHtml(t('trip.addExpense'))}">${icon('plus', 26)}</button>
+          ${expired ? '' : `<button class="fab pressable" type="button" data-trip-fab aria-label="${escapeHtml(t('trip.addExpense'))}">${icon('plus', 26)}</button>`}
         </div>
         ${tabs.slice(2).map(navButton).join('')}
       </div>
