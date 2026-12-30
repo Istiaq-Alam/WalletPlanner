@@ -318,7 +318,7 @@ export async function render(root, { keepMetro = false } = {}) {
 
       ${showWalletnerCard ? `
         <a class="budget-strip card pressable walletner-strip" href="/walletner" data-route="/walletner" aria-label="${escapeHtml(t('walletner.homeTitle'))}">
-          <span class="tile tile-teal">${icon('sparkles', 22)}</span>
+          <span class="tile tile-teal wn-tile-img"><img src="/img/walletner-avatar.jpeg" alt="" width="40" height="40" loading="lazy" decoding="async"></span>
           <span class="strip-main">
             <span class="strip-title">${escapeHtml(t('walletner.homeTitle'))}</span>
             <span class="strip-sub">${escapeHtml(t('walletner.homeSub'))}</span>

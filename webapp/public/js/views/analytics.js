@@ -148,7 +148,7 @@ export async function render(root) {
 
       <a class="card walletner-entry" href="/walletner" data-walletner-entry aria-labelledby="walletner-entry-title">
         <div class="walletner-entry-head">
-          <span class="walletner-entry-icon" aria-hidden="true">${icon('sparkles', 20)}</span>
+          <span class="walletner-entry-icon" aria-hidden="true"><img src="/img/walletner-avatar.jpeg" alt="" width="42" height="42" loading="lazy" decoding="async"></span>
           <div class="walletner-entry-copy">
             <div class="walletner-entry-title-row">
               <h2 class="walletner-entry-title" id="walletner-entry-title">${escapeHtml(t('walletner.cardTitle'))}</h2>

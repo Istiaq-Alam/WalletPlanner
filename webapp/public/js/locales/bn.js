@@ -1662,6 +1662,7 @@ export default {
     inputPlaceholder: 'বাজেট নিয়ে জিজ্ঞেস করুন বা খরচের কথা লিখুন…',
     send: 'পাঠান',
     sending: 'ভাবছে…',
+    typing: 'Walletner লিখছে…',
     clear: 'চ্যাট মুছুন',
     clearTitle: 'চ্যাট ইতিহাস মুছবেন?',
     clearBody: 'এই ডিভাইসে এই অ্যাকাউন্টের সংরক্ষিত Walletner বার্তা মুছে যাবে। আপনার লেনদেন ও বাজেট বদলাবে না।',

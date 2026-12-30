@@ -8,19 +8,28 @@
 
 .walletner-screen {
   position: fixed;
-  inset: 0;
+  top: var(--wn-vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
   z-index: 90;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100vh;
   height: 100dvh;
+  height: var(--wn-vv-height, 100dvh);
   max-height: 100dvh;
+  max-height: var(--wn-vv-height, 100dvh);
   overflow: hidden;
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--text-primary);
 }
+/* Keep the header and background fixed; only the thread scrolls when the
+   mobile keyboard opens. */
+.walletner-screen.is-keyboard-open .wn-composer { padding-bottom: 8px; }
+.walletner-screen.is-keyboard-open .wn-disclaimer { display: none; }
 
 .walletner-top {
   flex: 0 0 auto;
@@ -34,6 +43,17 @@
 .walletner-back { flex: 0 0 auto; }
 .walletner-title-wrap { flex: 1 1 auto; min-width: 0; }
 .walletner-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wn-brand-avatar {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+  box-shadow: 0 2px 6px rgba(10, 40, 100, 0.14);
+}
+.wn-brand-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .walletner-title {
   margin: 0;
   display: inline-flex;
@@ -211,13 +231,16 @@
 .wn-pay-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
   background: linear-gradient(140deg, var(--accent-primary), color-mix(in srgb, var(--accent-primary) 62%, #0b3d33));
   color: #fff;
   box-shadow: var(--shadow-card);
 }
+.wn-pay-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wn-pay-title { margin: 2px 0 0; font-size: 22px; font-weight: 850; line-height: 1.2; letter-spacing: -0.015em; }
 .wn-pay-desc { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
 .wn-pay-card { padding: 18px; }
@@ -241,7 +264,7 @@
 .wn-thread { display: flex; flex-direction: column; gap: 14px; }
 .wn-msg { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; }
 .wn-msg.is-user { justify-content: flex-end; }
-.wn-msg.is-assistant { animation: wn-rise 220ms ease both; }
+.wn-thread > .wn-msg.is-assistant:last-child { animation: wn-rise 220ms ease both; }
 .wn-avatar {
   flex: 0 0 auto;
   display: grid;
@@ -249,11 +272,34 @@
   width: 28px;
   height: 28px;
   margin-top: 2px;
+  padding: 0;
+  overflow: hidden;
   border-radius: 9px;
-  background: color-mix(in srgb, var(--accent-primary) 13%, var(--surface-card));
+  background: var(--surface-muted);
   color: var(--accent-primary);
   border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(17, 24, 21, 0.08);
 }
+.wn-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wn-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  color: var(--text-secondary);
+}
+.wn-typing-label { font-size: 12px; font-weight: 650; line-height: 1.2; }
+.wn-typing-dots { display: inline-flex; align-items: center; gap: 4px; }
+.wn-typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  opacity: 0.35;
+  animation: wnTypingDot 1.2s ease-in-out infinite;
+}
+.wn-typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+.wn-typing-dots span:nth-child(3) { animation-delay: 0.3s; }
 .wn-msg-body {
   display: flex;
   flex-direction: column;
@@ -346,14 +392,17 @@ ol.wn-md-list { list-style: decimal outside; }
 .wn-empty-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
   color: var(--accent-primary);
   box-shadow: var(--shadow-card);
 }
+.wn-empty-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wn-empty-title { margin: 8px 0 0; font-size: 16px; font-weight: 800; }
 .wn-empty-sub { margin: 0; max-width: 430px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 
@@ -549,7 +598,7 @@ ol.wn-md-list { list-style: decimal outside; }
   background: transparent;
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.45;
 }
 .wn-input::placeholder { color: var(--text-tertiary, var(--text-secondary)); }
@@ -581,6 +630,10 @@ ol.wn-md-list { list-style: decimal outside; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes wnTypingDot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.3; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
 
 @media (max-width: 480px) {
   .walletner-top { padding-left: 12px; padding-right: 12px; }
@@ -602,8 +655,9 @@ ol.wn-md-list { list-style: decimal outside; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wn-msg.is-assistant,
+  .wn-thread > .wn-msg.is-assistant:last-child,
   .wn-proposal { animation: none; }
+  .wn-typing-dots span { animation: none; opacity: 0.8; }
   .wn-suggest-chip:active { transform: none; }
 }
 
@@ -627,11 +681,14 @@ ol.wn-md-list { list-style: decimal outside; }
   place-items: center;
   width: 42px;
   height: 42px;
+  padding: 0;
+  overflow: hidden;
   border-radius: 13px;
   background: linear-gradient(140deg, var(--accent-primary), color-mix(in srgb, var(--accent-primary) 62%, #0b3d33));
   color: #fff;
   box-shadow: var(--shadow-tile, var(--shadow-card));
 }
+.walletner-entry-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .walletner-entry-copy { min-width: 0; }
 .walletner-entry-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .walletner-entry-title { margin: 0; font-size: 16px; font-weight: 850; line-height: 1.25; letter-spacing: -0.01em; }
@@ -653,7 +710,7 @@ ol.wn-md-list { list-style: decimal outside; }
 body.is-walletner-open .topbar,
 body.is-walletner-open .tabbar,
 body.is-walletner-open .global-chat-head { display: none !important; }
-body.is-walletner-open { overflow: hidden; }
+body.is-walletner-open { overflow: hidden; overscroll-behavior: none; }
 
 /* Tappable active-alert strip and minimal assistant formatting */
 .wn-alert-strip {

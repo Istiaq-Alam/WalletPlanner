@@ -1662,6 +1662,7 @@ export default {
     inputPlaceholder: 'Ask about your budget or type an expense…',
     send: 'Send',
     sending: 'Thinking…',
+    typing: 'Walletner is typing…',
     clear: 'Clear chat',
     clearTitle: 'Clear chat history?',
     clearBody: 'This removes the Walletner messages saved on this device for this account. Your transactions and budgets are not changed.',

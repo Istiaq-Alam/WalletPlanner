@@ -20,6 +20,7 @@ const SHELL = [
   '/vendor/three.module.js',
   '/vendor/three.core.js',
   '/img/qr-info.svg',
+  '/img/walletner-avatar.jpeg',
   '/manifest.webmanifest',
   '/css/theme.css',
   '/css/animations.css',
