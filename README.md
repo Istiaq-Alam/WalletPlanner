@@ -12,7 +12,6 @@ WalletPlanner is one project with two public faces on the same domain:
 | --- | --- |
 | `https://walletplanner.pages.dev/` | The web app. Works online and offline. |
 | `https://walletplanner.pages.dev/info` | The landing page. Explains the app and how to install it. |
-| `https://walletplanner.pages.dev/admin` | The admin console. Only for accounts with the `admin` role. Only available with a Worker backend. |
 
 The app keeps every record in the browser, so it opens and works with no network.
 An optional Cloudflare backend adds sign-in, sync between devices and receipt storage.
