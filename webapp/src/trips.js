@@ -15,6 +15,7 @@ const TRIP_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TRIP_ARCHIVE_AFTER_MS = 24 * 60 * 60 * 1000;
 const TRIP_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TRIP_WALLET_ONLY = new Set(['MRT']);
+const TRIP_REACTIONS = new Set(['love', 'haha', 'like', 'dislike', 'sad', 'angry']);
 const TRIP_CURRENCIES = new Set(['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD', 'PKR', 'LKR', 'NPR']);
 const TRIP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DEFAULT_FOOTER = 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না';
@@ -1235,7 +1236,7 @@ function parseReactionMap(raw) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
   for (const [userId, reaction] of Object.entries(value)) {
-    if (userId && (reaction === 'like' || reaction === 'dislike')) out[userId] = reaction;
+    if (userId && TRIP_REACTIONS.has(reaction)) out[userId] = reaction;
   }
   return out;
 }
@@ -1247,7 +1248,7 @@ async function handleMessageReaction(request, env, auth, tripId, msgId) {
   if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
   const body = await readJson(request);
   const raw = body?.reaction;
-  const reaction = raw === 'like' || raw === 'dislike' ? raw : null;
+  const reaction = TRIP_REACTIONS.has(raw) ? raw : null;
   if (raw !== null && raw !== undefined && reaction === null) {
     return fail(422, 'Invalid reaction', 'invalid_reaction');
   }

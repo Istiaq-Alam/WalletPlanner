@@ -1,12 +1,30 @@
 /**
  * Messenger-style chat reactions: long-press a message bubble to open a
- * small reaction popup, pick like/dislike, and the reaction sticks to the
- * bubble. Trip reactions store a JSON map of user ids; local AI reactions
- * store one value per message.
+ * small reaction popup, pick one of six reactions, and the reaction sticks
+ * to the bubble with an animated badge. Trip reactions store a JSON map of
+ * user ids; local AI reactions store one value per message.
  */
 
+export const CHAT_REACTIONS = [
+  { id: 'love', emoji: '❤️', labelKey: 'reactLove', label: 'Love' },
+  { id: 'haha', emoji: '😂', labelKey: 'reactHaha', label: 'Haha' },
+  { id: 'like', emoji: '👍', labelKey: 'reactLike', label: 'Like' },
+  { id: 'dislike', emoji: '👎', labelKey: 'reactDislike', label: 'Dislike' },
+  { id: 'sad', emoji: '😢', labelKey: 'reactSad', label: 'Sad' },
+  { id: 'angry', emoji: '😡', labelKey: 'reactAngry', label: 'Angry' },
+];
 export const REACTION_LIKE = 'like';
 export const REACTION_DISLIKE = 'dislike';
+
+const REACTION_BY_ID = new Map(CHAT_REACTIONS.map((item) => [item.id, item]));
+
+export function getReactionMeta(value) {
+  return typeof value === 'string' ? REACTION_BY_ID.get(value) || null : null;
+}
+
+export function isReaction(value) {
+  return REACTION_BY_ID.has(value);
+}
 
 export function parseReactions(raw) {
   let value = raw;
@@ -18,7 +36,7 @@ export function parseReactions(raw) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
   for (const [userId, reaction] of Object.entries(value)) {
-    if (reaction === REACTION_LIKE || reaction === REACTION_DISLIKE) out[userId] = reaction;
+    if (userId && isReaction(reaction)) out[userId] = reaction;
   }
   return out;
 }
@@ -26,7 +44,7 @@ export function parseReactions(raw) {
 export function encodeReactions(map) {
   const clean = {};
   for (const [userId, reaction] of Object.entries(map || {})) {
-    if (userId && (reaction === REACTION_LIKE || reaction === REACTION_DISLIKE)) {
+    if (userId && isReaction(reaction)) {
       clean[userId] = reaction;
     }
   }
@@ -35,15 +53,12 @@ export function encodeReactions(map) {
 
 export function summarizeReactions(raw, userId) {
   const map = parseReactions(raw);
-  let like = 0;
-  let dislike = 0;
+  const counts = {};
   for (const reaction of Object.values(map)) {
-    if (reaction === REACTION_LIKE) like += 1;
-    else if (reaction === REACTION_DISLIKE) dislike += 1;
+    if (isReaction(reaction)) counts[reaction] = (counts[reaction] || 0) + 1;
   }
   return {
-    like,
-    dislike,
+    counts,
     mine: (userId && map[userId]) || null,
     map,
   };
@@ -52,7 +67,7 @@ export function summarizeReactions(raw, userId) {
 /** Toggle one member's reaction. Same choice removes it. */
 export function toggleUserReaction(raw, userId, picked) {
   const map = parseReactions(raw);
-  if (!userId || (picked !== REACTION_LIKE && picked !== REACTION_DISLIKE)) {
+  if (!userId || !isReaction(picked)) {
     return encodeReactions(map);
   }
   if (map[userId] === picked) delete map[userId];
@@ -64,10 +79,31 @@ export function toggleUserReaction(raw, userId, picked) {
 export function setUserReaction(raw, userId, reaction) {
   const map = parseReactions(raw);
   if (userId) {
-    if (reaction === REACTION_LIKE || reaction === REACTION_DISLIKE) map[userId] = reaction;
+    if (isReaction(reaction)) map[userId] = reaction;
     else delete map[userId];
   }
   return encodeReactions(map);
+}
+
+/** Float a picked reaction emoji up from a bubble as a short burst. */
+export function playReactionBurst(anchor, reactionId) {
+  if (!anchor || !anchor.isConnected || typeof document === 'undefined') return;
+  const meta = getReactionMeta(reactionId);
+  if (!meta) return;
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  } catch { /* ignore */ }
+  const rect = anchor.getBoundingClientRect();
+  const burst = document.createElement('span');
+  burst.className = 'chat-react-burst';
+  burst.setAttribute('aria-hidden', 'true');
+  burst.textContent = meta.emoji;
+  burst.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+  burst.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+  document.body.appendChild(burst);
+  const remove = () => burst.remove();
+  burst.addEventListener('animationend', remove, { once: true });
+  setTimeout(remove, 900);
 }
 
 function escapeAttr(value) {
@@ -88,7 +124,7 @@ export function closeReactionPopover() {
 
 /**
  * Open the small Messenger-style reaction popup anchored above (or below)
- * a message bubble. `onPick` receives "like" or "dislike".
+ * a message bubble. `onPick` receives one reaction id from CHAT_REACTIONS.
  */
 export function openReactionPopover({ anchor, value = null, labels = {}, onPick } = {}) {
   if (!anchor || !anchor.isConnected || typeof document === 'undefined') return;
@@ -97,10 +133,11 @@ export function openReactionPopover({ anchor, value = null, labels = {}, onPick 
   pop.className = 'chat-react-pop';
   pop.setAttribute('role', 'menu');
   if (labels.menu) pop.setAttribute('aria-label', escapeAttr(labels.menu));
-  const options = [
-    { id: REACTION_LIKE, emoji: '👍', label: labels.like || 'Like' },
-    { id: REACTION_DISLIKE, emoji: '👎', label: labels.dislike || 'Dislike' },
-  ];
+  const options = CHAT_REACTIONS.map((meta) => ({
+    id: meta.id,
+    emoji: meta.emoji,
+    label: labels[meta.id] || meta.label,
+  }));
   pop.innerHTML = options.map((option, index) => `
     <button class="chat-react-option${value === option.id ? ' is-active' : ''}" type="button"
       data-react-value="${option.id}" role="menuitemradio" aria-checked="${value === option.id}"

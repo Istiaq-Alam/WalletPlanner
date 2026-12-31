@@ -29,8 +29,8 @@ import { downloadBlobFile } from '../export-utils.js';
 import { animateRings } from '../animate.js';
 import { bindChatViewport } from '../chat-viewport.js';
 import {
-  parseReactions, summarizeReactions, toggleUserReaction,
-  openReactionPopover, bindChatLongPress, closeReactionPopover,
+  CHAT_REACTIONS, parseReactions, summarizeReactions, toggleUserReaction,
+  openReactionPopover, bindChatLongPress, closeReactionPopover, playReactionBurst,
 } from '../chat-reactions.js';
 
 const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(16).slice(2)}`);
@@ -215,21 +215,24 @@ function updatePresenceUi(root, ctx) {
   });
 }
 
+function tripReactionLabels() {
+  const labels = { menu: t('trip.reactMenu') };
+  for (const meta of CHAT_REACTIONS) labels[meta.id] = t(`trip.${meta.labelKey}`);
+  return labels;
+}
+
 function tripReactionBadgeHtml(msg, userId) {
   const summary = summarizeReactions(msg.reactions, userId);
-  if (!summary.like && !summary.dislike) return '';
-  const likeCount = localizeDigits(String(summary.like));
-  const dislikeCount = localizeDigits(String(summary.dislike));
   const chips = [];
   const parts = [];
-  if (summary.like) {
-    chips.push(`<span class="chat-react-chip is-like${summary.mine === 'like' ? ' is-mine' : ''}" aria-hidden="true">👍<b>${likeCount}</b></span>`);
-    parts.push(`${t('trip.reactLike')} ${likeCount}`);
+  for (const meta of CHAT_REACTIONS) {
+    const count = summary.counts[meta.id] || 0;
+    if (!count) continue;
+    const countText = localizeDigits(String(count));
+    chips.push(`<span class="chat-react-chip is-${meta.id}${summary.mine === meta.id ? ' is-mine' : ''}" aria-hidden="true">${meta.emoji}<b>${countText}</b></span>`);
+    parts.push(`${t(`trip.${meta.labelKey}`)} ${countText}`);
   }
-  if (summary.dislike) {
-    chips.push(`<span class="chat-react-chip is-dislike${summary.mine === 'dislike' ? ' is-mine' : ''}" aria-hidden="true">👎<b>${dislikeCount}</b></span>`);
-    parts.push(`${t('trip.reactDislike')} ${dislikeCount}`);
-  }
+  if (!chips.length) return '';
   return `<span class="chat-react-badge trip-react-badge" data-react-badge role="img" aria-label="${escapeHtml(parts.join(', '))}">${chips.join('')}</span>`;
 }
 
@@ -312,13 +315,21 @@ function replaceChatMessage(root, ctx, message) {
   return true;
 }
 
-/** Replace one bubble in place and pop the reaction badge after a change. */
-function applyReactionDom(root, ctx, message, animate = true) {
+/** Replace one bubble in place and animate its reaction badge after a change. */
+function applyReactionDom(root, ctx, message, animate = true, picked = null) {
   if (activeTab !== 'chat' || !message?.id) return;
   replaceChatMessage(root, ctx, message);
   if (!animate) return;
-  const badge = root.querySelector(`[data-msg-id="${CSS.escape(message.id)}"] [data-react-badge]`);
+  const msgEl = root.querySelector(`[data-msg-id="${CSS.escape(message.id)}"]`);
+  const badge = msgEl?.querySelector('[data-react-badge]');
   if (badge) badge.classList.add('is-pop');
+  const bubble = msgEl?.querySelector('.trip-msg-bubble');
+  if (!bubble) return;
+  bubble.classList.remove('is-reacted');
+  void bubble.offsetWidth;
+  bubble.classList.add('is-reacted');
+  setTimeout(() => bubble.classList.remove('is-reacted'), 700);
+  if (picked) playReactionBurst(bubble, picked);
 }
 
 function updateReplyBar(root) {
@@ -1845,11 +1856,7 @@ function wireChat(root, ctx) {
         openReactionPopover({
           anchor,
           value: summary.mine,
-          labels: {
-            menu: t('trip.reactMenu'),
-            like: t('trip.reactLike'),
-            dislike: t('trip.reactDislike'),
-          },
+          labels: tripReactionLabels(),
           onPick: (picked) => { reactToMessage(id, picked); },
         });
       },
@@ -1914,7 +1921,7 @@ function wireChat(root, ctx) {
     const nextMine = parseReactions(next)[myId] || null;
     message.reactions = next;
     await cacheTripMessage(message);
-    applyReactionDom(root, ctx, message, true);
+    applyReactionDom(root, ctx, message, true, nextMine);
     try {
       const response = await request(
         `/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}/reaction`,
@@ -1924,7 +1931,7 @@ function wireChat(root, ctx) {
       if (saved !== undefined && (saved ?? null) !== (message.reactions ?? null)) {
         message.reactions = saved;
         await cacheTripMessage(message);
-        applyReactionDom(root, ctx, message, true);
+        applyReactionDom(root, ctx, message, true, nextMine);
       }
     } catch (error) {
       message.reactions = previous;

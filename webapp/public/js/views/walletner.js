@@ -23,7 +23,8 @@ import { refreshEntitlements, isOnline, authToken } from '../api.js';
 import { t, currentLanguage, translateCategoryName, translateWalletName } from '../i18n.js';
 import { bindChatViewport } from '../chat-viewport.js';
 import {
-  openReactionPopover, bindChatLongPress, closeReactionPopover,
+  CHAT_REACTIONS, getReactionMeta, openReactionPopover, bindChatLongPress,
+  closeReactionPopover, playReactionBurst,
 } from '../chat-reactions.js';
 
 let renderSeq = 0;
@@ -32,6 +33,12 @@ let briefLoading = false;
 let viewportCleanup = null;
 const WALLETNER_AVATAR = '/img/walletner-avatar.jpeg';
 const SUGGESTION_KEYS = ['walletner.suggest1', 'walletner.suggest2', 'walletner.suggest3', 'walletner.suggest4'];
+
+function walletnerReactionLabels() {
+  const labels = { menu: t('walletner.reactMenu') };
+  for (const meta of CHAT_REACTIONS) labels[meta.id] = t(`walletner.${meta.labelKey}`);
+  return labels;
+}
 
 function nl2br(value) {
   return escapeHtml(value).replace(/\n/g, '<br>');
@@ -525,9 +532,10 @@ function renderMessage(message, data) {
   const localBadge = message.source === 'local'
     ? `<span class="wn-local-badge">${escapeHtml(t('walletner.localBadge'))}</span>`
     : '';
-  const reaction = message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null;
-  const reactionEmoji = reaction === 'like' ? '👍' : reaction === 'dislike' ? '👎' : '';
-  const reactionLabel = reaction ? t(reaction === 'like' ? 'walletner.reactLike' : 'walletner.reactDislike') : '';
+  const reactionMeta = getReactionMeta(message.reaction);
+  const reaction = reactionMeta?.id || null;
+  const reactionEmoji = reactionMeta?.emoji || '';
+  const reactionLabel = reactionMeta ? t(`walletner.${reactionMeta.labelKey}`) : '';
   return `
     <div class="wn-msg is-assistant" data-wn-msg-id="${escapeHtml(message.id || '')}">
       ${walletnerAvatarHtml()}
@@ -674,31 +682,39 @@ function scrollBottom(root) {
 }
 
 /** Update one assistant message reaction in place without rebuilding the thread. */
-function updateAssistantReactionDom(root, messageId, reaction) {
+function updateAssistantReactionDom(root, messageId, reaction, animate = true) {
   const msg = [...root.querySelectorAll('[data-wn-msg-id]')]
     .find((el) => el.dataset.wnMsgId === String(messageId));
   const badge = msg?.querySelector('[data-wn-reaction-badge]');
   if (!badge) return;
-  const next = reaction === 'like' || reaction === 'dislike' ? reaction : null;
-  badge.classList.toggle('is-like', next === 'like');
-  badge.classList.toggle('is-dislike', next === 'dislike');
+  const meta = getReactionMeta(reaction);
+  const next = meta?.id || null;
+  const bubble = msg?.querySelector('.wn-bubble');
+  badge.classList.remove('is-pop', ...CHAT_REACTIONS.map((item) => `is-${item.id}`));
+  bubble?.classList.remove('is-reacted');
   if (!next) {
     badge.hidden = true;
     badge.textContent = '';
     badge.setAttribute('aria-hidden', 'true');
     badge.removeAttribute('aria-label');
     badge.removeAttribute('role');
-    badge.classList.remove('is-pop');
     return;
   }
   badge.hidden = false;
-  badge.textContent = next === 'like' ? '👍' : '👎';
+  badge.textContent = meta.emoji;
+  badge.classList.add(`is-${next}`);
   badge.setAttribute('aria-hidden', 'false');
   badge.setAttribute('role', 'img');
-  badge.setAttribute('aria-label', t(next === 'like' ? 'walletner.reactLike' : 'walletner.reactDislike'));
-  badge.classList.remove('is-pop');
+  badge.setAttribute('aria-label', t(`walletner.${meta.labelKey}`));
+  if (!animate) return;
   void badge.offsetWidth;
   badge.classList.add('is-pop');
+  if (bubble) {
+    void bubble.offsetWidth;
+    bubble.classList.add('is-reacted');
+    setTimeout(() => bubble.classList.remove('is-reacted'), 700);
+    playReactionBurst(bubble, next);
+  }
 }
 
 function paintThread(root, messages, data, typing = false) {
@@ -1059,24 +1075,22 @@ function wireChat(root, state) {
     },
     onLongPress({ message, anchor }) {
       if (message.role !== 'assistant') return;
+      const current = getReactionMeta(message.reaction)?.id || null;
       openReactionPopover({
         anchor,
-        value: message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null,
-        labels: {
-          menu: t('walletner.reactMenu'),
-          like: t('walletner.reactLike'),
-          dislike: t('walletner.reactDislike'),
-        },
+        value: current,
+        labels: walletnerReactionLabels(),
         onPick: async (picked) => {
-          const previous = message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null;
+          if (!getReactionMeta(picked)) return;
+          const previous = getReactionMeta(message.reaction)?.id || null;
           const next = previous === picked ? null : picked;
           message.reaction = next;
-          updateAssistantReactionDom(root, message.id, next);
+          updateAssistantReactionDom(root, message.id, next, true);
           try {
             await putWalletnerMessage(message);
           } catch {
             message.reaction = previous;
-            updateAssistantReactionDom(root, message.id, previous);
+            updateAssistantReactionDom(root, message.id, previous, false);
             toast(t('walletner.reactionFailed'), 'error');
           }
         },
