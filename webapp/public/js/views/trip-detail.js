@@ -576,7 +576,10 @@ export async function render(root) {
       const known = ctx.messages || [];
       const data = await refreshTripMessages(tripId);
       if (tripId !== currentTripId) return;
-      const incoming = data?.messages || [];
+      // A failed poll returns null; never treat it as an empty chat and wipe
+      // the local messages.
+      if (!data || !Array.isArray(data.messages)) return;
+      const incoming = data.messages;
       const incomingIds = new Set(incoming.map((message) => message.id));
       const byId = new Map(known.map((row) => [row.id, row]));
       let changed = false;

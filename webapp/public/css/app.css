@@ -270,7 +270,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .month-pill {
@@ -2941,11 +2942,17 @@ body.is-onboarding .view {
   .brand-name { display: none; }
 }
 
-/* Icon only: keeps the month pill and the two hero buttons on one row.
-   The eye button stays 34px so it matches the Metro button. */
-@media (max-width: 400px) {
+/* Phone layout: keep the month pill, SOS paste, hide and Metro buttons
+   on one row when space allows, and wrap the tools to the right when not.
+   Icon-only Metro button avoids cropping the eye button on 360-480px phones. */
+@media (max-width: 480px) {
+  .hero-top { gap: 8px; }
+  .month-pill { gap: 1px; padding: 0 4px; font-size: 12px; }
+  .month-pill button { width: 26px; height: 26px; }
+  .hero-tools { gap: 5px; margin-left: auto; }
   .hero-metro-btn span { display: none; }
   .hero-metro-btn { width: 34px; padding: 0; gap: 0; }
+  .hero-tools .glass-btn { flex: 0 0 auto; }
 }
 
 /* Touch screens keep a 44px hit area without making the buttons look bigger. */
@@ -3889,6 +3896,8 @@ a,
   align-items: center;
   gap: 6px;
   flex: none;
+  margin-left: auto;
+  max-width: 100%;
 }
 
 .hero-metro-btn {
