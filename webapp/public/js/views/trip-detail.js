@@ -657,22 +657,29 @@ export async function render(root) {
   const tourSeen = (() => { try { return localStorage.getItem(tourKey) === '1'; } catch { return true; } })();
   const showTourIfNeeded = () => {
     if (tourSeen || tourShownFor === tripId) return;
+    const memberNow = (ctx.members || []).find((row) => row.trip_id === tripId && row.user_id === ctx.userId);
+    // Never cover the trip details form while the member is still entering
+    // their name and payment status, and never replace another open sheet.
+    if (!memberNow?.confirmed_at) return;
+    if (document.querySelector('.sheet-backdrop')) return;
     tourShownFor = tripId;
     openTripTourSheet({ trip: ctx.trip, onDone: paint });
   };
   const myMember = ctx.members.find((row) => row.trip_id === tripId && row.user_id === ctx.userId);
-  if (myMember && !myMember.confirmed_at && onboardingShownFor !== tripId) {
-    onboardingShownFor = tripId;
-    openOnboardingSheet({
-      root,
-      trip: ctx.trip,
-      member: myMember,
-      onDone: async () => {
-        await paint();
-        setTimeout(showTourIfNeeded, 250);
-      },
-    });
-  } else if (myMember) {
+  if (myMember && !myMember.confirmed_at) {
+    if (onboardingShownFor !== tripId) {
+      onboardingShownFor = tripId;
+      openOnboardingSheet({
+        root,
+        trip: ctx.trip,
+        member: myMember,
+        onDone: async () => {
+          await paint();
+          setTimeout(showTourIfNeeded, 250);
+        },
+      });
+    }
+  } else if (myMember?.confirmed_at) {
     setTimeout(showTourIfNeeded, 350);
   }
 
