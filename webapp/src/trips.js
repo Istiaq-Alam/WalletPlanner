@@ -16,6 +16,7 @@ const TRIP_ARCHIVE_AFTER_MS = 24 * 60 * 60 * 1000;
 const TRIP_DELETE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const TRIP_WALLET_ONLY = new Set(['MRT']);
 const TRIP_REACTIONS = new Set(['love', 'haha', 'like', 'dislike', 'sad', 'angry']);
+const TRIP_REACTION_EMOJI = { love: '❤️', haha: '😂', like: '👍', dislike: '👎', sad: '😢', angry: '😡' };
 const TRIP_CURRENCIES = new Set(['BDT', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'AED', 'MYR', 'SGD', 'PKR', 'LKR', 'NPR']);
 const TRIP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DEFAULT_FOOTER = 'অবশিষ্ট টাকা চাহিয়া লজ্জা দিবেন না';
@@ -1177,6 +1178,41 @@ async function notifyChatMembers(env, trip, { senderUserId, senderName, body, re
   }
 }
 
+async function notifyReactionMembers(env, trip, { message, reactorUserId, reactorName, reaction, now }) {
+  try {
+    const { results = [] } = await env.DB.prepare(
+      'SELECT user_id FROM trip_members WHERE trip_id = ? AND user_id IS NOT NULL AND is_guest = 0 AND user_id != ?'
+    ).bind(trip.id, reactorUserId).all();
+    if (!results.length) return;
+    const emoji = TRIP_REACTION_EMOJI[reaction] || '';
+    const preview = String(message.body || '').trim().slice(0, 120) || (message.receipt_key ? '[Photo]' : '');
+    const senderName = message.sender_name_snapshot || 'Member';
+    const entries = results.map((row) => {
+      const target = row.user_id === message.sender_user_id ? 'your message' : `${senderName}'s message`;
+      const body = `${reactorName}: reacted ${emoji} to ${target}${preview ? ` — ${preview}` : ''}`;
+      return { id: newId('tnotif'), user_id: row.user_id, body };
+    });
+    const title = `${trip.name} · New reaction`;
+    await env.DB.batch(entries.map((entry) => env.DB.prepare(
+      `INSERT INTO trip_notifications (id, user_id, trip_id, kind, title, body, read_at, created_at)
+       VALUES (?, ?, ?, 'chat_reaction', ?, ?, NULL, ?)`
+    ).bind(entry.id, entry.user_id, trip.id, title, entry.body, now)));
+    // Immediate push to every joined group member (reactor excluded above).
+    await Promise.all(entries.map((entry) => sendChatPush(env, {
+      notificationId: entry.id,
+      userId: entry.user_id,
+      title,
+      body: `${reactorName} reacted ${emoji} to ${entry.user_id === message.sender_user_id ? 'your message' : `${senderName}'s message`}${preview ? ` — ${preview}` : ''}`,
+      url: `/trip/${trip.id}`,
+      tag: `wp-trip-chat-${trip.id}`,
+    }).catch((error) => {
+      console.warn('Trip reaction push failed:', error?.message || error);
+    })));
+  } catch (error) {
+    console.warn('Trip reaction notification failed:', error?.message || error);
+  }
+}
+
 async function handleMessagePost(request, env, auth, tripId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
@@ -1242,7 +1278,7 @@ function parseReactionMap(raw) {
 }
 
 async function handleMessageReaction(request, env, auth, tripId, msgId) {
-  await requireTripMember(env, tripId, auth.user.id);
+  const member = await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
   if (!trip) return fail(404, 'Trip not found', 'not_found');
   if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
@@ -1260,14 +1296,30 @@ async function handleMessageReaction(request, env, auth, tripId, msgId) {
     return fail(403, 'You can only react to messages from others', 'own_message');
   }
   const map = parseReactionMap(msg.reactions);
-  if (reaction) map[auth.user.id] = reaction;
+  const previous = map[auth.user.id] || null;
+  const next = reaction || null;
+  if (previous === next) {
+    const unchanged = Object.keys(map).length ? JSON.stringify(map) : null;
+    return json({ data: { id: msgId, reactions: unchanged } });
+  }
+  if (next) map[auth.user.id] = next;
   else delete map[auth.user.id];
   const keys = Object.keys(map);
   const encoded = keys.length ? JSON.stringify(map) : null;
   await env.DB.prepare(
     'UPDATE trip_messages SET reactions = ? WHERE id = ? AND trip_id = ?'
   ).bind(encoded, msgId, tripId).run();
+  // Broadcast first so every open chat updates at once. Then notify members.
   await tripBroadcast(env, tripId, { type: 'chat_reaction', id: msgId, reactions: encoded });
+  if (next) {
+    await notifyReactionMembers(env, trip, {
+      message: msg,
+      reactorUserId: auth.user.id,
+      reactorName: member.display_name || auth.user.name || 'Member',
+      reaction: next,
+      now: nowMs(),
+    });
+  }
   return json({ data: { id: msgId, reactions: encoded } });
 }
 

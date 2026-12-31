@@ -50,25 +50,38 @@ function scheduleReconnect(tripId) {
 
 async function connect(tripId) {
   if (!tripId || !authToken()) return;
-  if (currentTripId !== tripId) disconnect();
-  currentTripId = tripId;
-  const gen = ++generation;
-  clearTimeout(reconnectTimer);
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-    if (socket.readyState === WebSocket.OPEN) return;
-    try { socket.close(); } catch { /* ignore */ }
+  if (currentTripId !== tripId) {
+    disconnect();
+    currentTripId = tripId;
   }
-  emitStatus('connecting');
+  clearTimeout(reconnectTimer);
+  // Reuse a live socket. Do not bump the generation here, or the existing
+  // socket listeners would start ignoring frames.
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    if (status !== 'open') emitStatus('open');
+    return;
+  }
+  if (socket && socket.readyState === WebSocket.CONNECTING) return;
+  const gen = ++generation;
+  // A background socket retry must not replace the Connected state while
+  // REST polling is already working.
+  if (status !== 'rest') emitStatus('connecting');
   let ticket;
   try {
     const response = await request(`/api/trips/${encodeURIComponent(tripId)}/ws-ticket`, { method: 'POST', timeout: 10_000 });
     ticket = response?.data?.ticket;
   } catch {
+    if (gen !== generation) return;
     emitStatus('rest');
     scheduleReconnect(tripId);
     return;
   }
   if (gen !== generation || currentTripId !== tripId) return;
+  if (!ticket) {
+    emitStatus('rest');
+    scheduleReconnect(tripId);
+    return;
+  }
   try {
     socket = new WebSocket(wsUrlFor(`/api/trips/${encodeURIComponent(tripId)}/ws?ticket=${encodeURIComponent(ticket)}`));
   } catch {
@@ -108,7 +121,7 @@ async function connect(tripId) {
   });
   localSocket.addEventListener('error', () => {
     if (gen !== generation) return;
-    emitStatus('rest');
+    if (status !== 'open') emitStatus('rest');
   });
 }
 
@@ -118,19 +131,29 @@ export function connectTripChat(tripId) {
 }
 
 function disconnect() {
+  generation += 1;
   clearTimeout(reconnectTimer);
   clearInterval(heartbeatTimer);
   if (socket) {
-    try { socket.close(); } catch { /* ignore */ }
+    const old = socket;
     socket = null;
+    try { old.close(); } catch { /* ignore */ }
   }
 }
 
 export function disconnectTripChat() {
   currentTripId = null;
-  generation += 1;
   disconnect();
   emitStatus('closed');
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (currentTripId && navigator.onLine !== false) connect(currentTripId);
+  });
+  window.addEventListener('offline', () => {
+    if (currentTripId) emitStatus('rest');
+  });
 }
 
 export function sendTripFrame(frame) {

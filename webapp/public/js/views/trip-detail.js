@@ -549,13 +549,12 @@ export async function render(root) {
   if (wsStatusHandler) window.removeEventListener('wp:trip-ws-status', wsStatusHandler);
   wsStatusHandler = (event) => {
     if (event.detail?.tripId !== currentTripId) return;
-    const dot = root.querySelector('[data-chat-status]');
-    if (dot) {
-      const status = event.detail.status;
-      dot.textContent = status === 'open' ? t('trip.online') : status === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
-    }
-    root.querySelector('.trip-live-dot')?.classList.toggle('is-live', event.detail.status === 'open');
-    if (event.detail.status === 'open' && ctx.userId) {
+    const status = event.detail.status;
+    const state = chatStatusState(status, tripIsClosed(ctx.trip));
+    const label = root.querySelector('[data-chat-status]');
+    if (label) label.textContent = state.label;
+    root.querySelector('.trip-chat-screen .trip-live-dot')?.classList.toggle('is-live', state.live);
+    if ((status === 'open' || status === 'rest') && ctx.userId) {
       presence.online.add(ctx.userId);
       updatePresenceUi(root, ctx);
       refreshTripPresence().catch(() => {});
@@ -592,10 +591,14 @@ export async function render(root) {
           ctx.messages.push(saved);
           changed = true;
           fresh.push(saved);
-        } else if (existing.status !== 'sent' || Number(existing.server_ts || 0) !== Number(saved.server_ts || 0)) {
-          Object.assign(existing, saved);
-          changed = true;
-          updated.push(existing);
+        } else {
+          const reactionsChanged = (existing.reactions ?? null) !== (saved.reactions ?? null);
+          const contentChanged = existing.status !== 'sent' || Number(existing.server_ts || 0) !== Number(saved.server_ts || 0);
+          if (reactionsChanged || contentChanged) {
+            Object.assign(existing, saved);
+            changed = true;
+            updated.push({ message: existing, reactionChanged: reactionsChanged });
+          }
         }
         await cacheTripMessage(saved);
       }
@@ -622,7 +625,10 @@ export async function render(root) {
         if (fresh.length) {
           for (const message of fresh) appendChatMessage(root, ctx, message);
         }
-        for (const message of updated) replaceChatMessage(root, ctx, message);
+        for (const item of updated) {
+          if (item.reactionChanged) applyReactionDom(root, ctx, item.message, true);
+          else replaceChatMessage(root, ctx, item.message);
+        }
         // Do not rebuild the chat for status changes; keep focus and scroll.
       }
       window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId } }));
@@ -1609,6 +1615,15 @@ function wireInsights(root, ctx) {
 
 /* ---------------------------------- chat ---------------------------------- */
 
+/** Chat is usable over the live socket or the REST polling fallback. */
+function chatStatusState(wsStatus, readOnly) {
+  if (readOnly) return { label: t('trip.chatReadOnly'), live: false };
+  if (!isOnline()) return { label: t('trip.reconnecting'), live: false };
+  if (wsStatus === 'open' || wsStatus === 'rest') return { label: t('trip.connected'), live: true };
+  if (wsStatus === 'connecting') return { label: t('trip.connecting'), live: false };
+  return { label: t('trip.reconnecting'), live: false };
+}
+
 function chatHtml({ trip, members, myMember, userId, expired }) {
   const memberList = tripMembers(trip.id, members);
   // Online members appear first in the strip at the top of the chat.
@@ -1618,7 +1633,9 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
   const onlineCount = memberList.filter((member) => isPresenceOnline(member.user_id, member)).length;
   const wsStatus = tripSocketStatus();
   const readOnly = Boolean(expired);
-  const statusLabel = readOnly ? t('trip.chatReadOnly') : wsStatus === 'open' ? t('trip.online') : wsStatus === 'connecting' ? t('trip.connecting') : t('trip.reconnecting');
+  const statusState = chatStatusState(wsStatus, readOnly);
+  const statusLabel = statusState.label;
+  const statusLive = statusState.live;
   return `
     <section class="trip-chat-screen" role="dialog" aria-modal="true" aria-label="${escapeHtml(`${trip.name} · ${t('trip.tabChat')}`)}">
       <header class="trip-chat-top">
@@ -1626,7 +1643,7 @@ function chatHtml({ trip, members, myMember, userId, expired }) {
         <div class="trip-chat-title-wrap">
           <h2 class="trip-chat-title">${escapeHtml(trip.name)} · ${escapeHtml(t('trip.tabChat'))}</h2>
           <p class="trip-chat-sub">
-            <span class="trip-live-dot ${wsStatus === 'open' ? 'is-live' : ''}"></span>
+            <span class="trip-live-dot ${statusLive ? 'is-live' : ''}"></span>
             <span data-chat-status>${escapeHtml(statusLabel)}</span>
             <span>·</span>
             <span data-chat-online-count>${escapeHtml(t('trip.onlineCount', { count: localizeDigits(String(onlineCount)) }))}</span>
