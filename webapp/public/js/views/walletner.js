@@ -712,7 +712,7 @@ function updateAssistantReactionDom(root, messageId, reaction, animate = true) {
   if (bubble) {
     void bubble.offsetWidth;
     bubble.classList.add('is-reacted');
-    setTimeout(() => bubble.classList.remove('is-reacted'), 700);
+    setTimeout(() => bubble.classList.remove('is-reacted'), 950);
     playReactionBurst(bubble, next);
   }
 }

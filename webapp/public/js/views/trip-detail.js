@@ -328,7 +328,7 @@ function applyReactionDom(root, ctx, message, animate = true, picked = null) {
   bubble.classList.remove('is-reacted');
   void bubble.offsetWidth;
   bubble.classList.add('is-reacted');
-  setTimeout(() => bubble.classList.remove('is-reacted'), 700);
+  setTimeout(() => bubble.classList.remove('is-reacted'), 950);
   if (picked) playReactionBurst(bubble, picked);
 }
 

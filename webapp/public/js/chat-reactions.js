@@ -94,16 +94,24 @@ export function playReactionBurst(anchor, reactionId) {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
   } catch { /* ignore */ }
   const rect = anchor.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const startX = rect.left + rect.width / 2;
+  const startY = rect.top + rect.height / 2;
+  // Travel from the tapped bubble up to the top of the visible chat screen.
+  const rise = Math.max(48, startY - (viewTop + 12));
   const burst = document.createElement('span');
   burst.className = 'chat-react-burst';
   burst.setAttribute('aria-hidden', 'true');
   burst.textContent = meta.emoji;
-  burst.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
-  burst.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+  burst.style.left = `${Math.round(startX)}px`;
+  burst.style.top = `${Math.round(startY)}px`;
+  burst.style.setProperty('--burst-mid', `${Math.round(rise * 0.55)}px`);
+  burst.style.setProperty('--burst-rise', `${Math.round(rise)}px`);
   document.body.appendChild(burst);
   const remove = () => burst.remove();
   burst.addEventListener('animationend', remove, { once: true });
-  setTimeout(remove, 900);
+  setTimeout(remove, 2200);
 }
 
 function escapeAttr(value) {
