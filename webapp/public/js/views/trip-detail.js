@@ -238,21 +238,24 @@ function tripReactionBadgeHtml(msg, userId) {
 }
 
 /** Bottom sheet that lists the members who gave each reaction on a message. */
-function openReactionListSheet({ trip, members, message, selected }) {
+function openReactionListSheet({ trip, members, message }) {
   const memberList = tripMembers(trip.id, members);
   const userId = getActiveUserId();
   const summary = summarizeReactions(message.reactions, userId);
   const available = CHAT_REACTIONS.filter((meta) => (summary.counts[meta.id] || 0) > 0);
   if (!available.length) return;
-  let active = available.some((meta) => meta.id === selected) ? selected : available[0].id;
+  let active = 'all';
+  const emojiById = new Map(CHAT_REACTIONS.map((meta) => [meta.id, meta.emoji]));
   const order = new Map(memberList.map((member, index) => [member.user_id, index]));
   const usersFor = (reactionId) => Object.entries(parseReactions(message.reactions))
-    .filter(([, reaction]) => reaction === reactionId)
-    .map(([id]) => {
+    .filter(([, reaction]) => reactionId === 'all' || reaction === reactionId)
+    .map(([id, reaction]) => {
       const member = memberList.find((row) => row.user_id === id);
       const isMe = id === userId;
       return {
         id,
+        reaction,
+        emoji: emojiById.get(reaction) || '',
         isMe,
         name: member?.display_name || (isMe ? t('trip.you') : t('trip.memberFallback')),
         avatar: memberAvatarUrl(member, userId),
@@ -260,6 +263,12 @@ function openReactionListSheet({ trip, members, message, selected }) {
     })
     .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
 
+  const totalCount = localizeDigits(String(summary.total || usersFor('all').length));
+  const allLabel = t('trip.reactionsAll');
+  const allTab = `<button type="button" class="chat-react-sheet-tab is-all" role="tab" data-react-tab="all" aria-selected="true" aria-label="${escapeHtml(`${allLabel} ${totalCount}`)}">
+      <span class="chat-react-sheet-all-label">${escapeHtml(allLabel)}</span>
+      <span class="chat-react-sheet-count">${totalCount}</span>
+    </button>`;
   const tabHtml = available.map((meta) => {
     const count = localizeDigits(String(summary.counts[meta.id] || 0));
     const label = t(`trip.${meta.labelKey}`);
@@ -281,7 +290,7 @@ function openReactionListSheet({ trip, members, message, selected }) {
         </div>
         <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
       </div>
-      <div class="chat-react-sheet-tabs" role="tablist" aria-label="${escapeHtml(t('trip.reactionsTitle'))}">${tabHtml}</div>
+      <div class="chat-react-sheet-tabs" role="tablist" aria-label="${escapeHtml(t('trip.reactionsTitle'))}">${allTab}${tabHtml}</div>
       <div class="sheet-body chat-react-sheet-body" role="list" data-react-user-list></div>`,
     mount: (sheet, close) => {
       sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
@@ -292,7 +301,6 @@ function openReactionListSheet({ trip, members, message, selected }) {
           tab.classList.toggle('is-active', on);
           tab.setAttribute('aria-selected', String(on));
         });
-        const meta = available.find((item) => item.id === active) || available[0];
         const rows = usersFor(active);
         list.innerHTML = rows.map((row) => `
           <div class="chat-react-user" role="listitem">
@@ -301,7 +309,7 @@ function openReactionListSheet({ trip, members, message, selected }) {
               <strong>${escapeHtml(row.name)}</strong>
               ${row.isMe ? `<span class="chat-react-you">${escapeHtml(t('trip.you'))}</span>` : ''}
             </div>
-            <span class="chat-react-user-emoji" aria-hidden="true">${meta.emoji}</span>
+            <span class="chat-react-user-emoji" aria-hidden="true">${row.emoji}</span>
           </div>`).join('');
       };
       sheet.querySelector('.chat-react-sheet-tabs')?.addEventListener('click', (event) => {
@@ -1943,7 +1951,6 @@ function wireChat(root, ctx) {
             trip,
             members,
             message: msg,
-            selected: reactChip.dataset.reactOpen,
           });
         }
         return;

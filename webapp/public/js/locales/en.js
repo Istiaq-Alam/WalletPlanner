@@ -1525,6 +1525,7 @@ export default {
     messageDeleted: 'Message deleted',
     reactMenu: 'React to this message',
     reactionsTitle: 'Reactions',
+    reactionsAll: 'All',
     reactLove: 'Love',
     reactHaha: 'Haha',
     reactLike: 'Like',
