@@ -229,11 +229,90 @@ function tripReactionBadgeHtml(msg, userId) {
     const count = summary.counts[meta.id] || 0;
     if (!count) continue;
     const countText = localizeDigits(String(count));
-    chips.push(`<span class="chat-react-chip is-${meta.id}${summary.mine === meta.id ? ' is-mine' : ''}" aria-hidden="true">${meta.emoji}<b>${countText}</b></span>`);
-    parts.push(`${t(`trip.${meta.labelKey}`)} ${countText}`);
+    const label = t(`trip.${meta.labelKey}`);
+    chips.push(`<button type="button" class="chat-react-chip is-${meta.id}${summary.mine === meta.id ? ' is-mine' : ''}" data-react-open="${meta.id}" aria-label="${escapeHtml(`${label} ${countText}`)}">${meta.emoji}<b>${countText}</b></button>`);
+    parts.push(`${label} ${countText}`);
   }
   if (!chips.length) return '';
-  return `<span class="chat-react-badge trip-react-badge" data-react-badge role="img" aria-label="${escapeHtml(parts.join(', '))}">${chips.join('')}</span>`;
+  return `<span class="chat-react-badge trip-react-badge" data-react-badge role="group" aria-label="${escapeHtml(parts.join(', '))}">${chips.join('')}</span>`;
+}
+
+/** Bottom sheet that lists the members who gave each reaction on a message. */
+function openReactionListSheet({ trip, members, message, selected }) {
+  const memberList = tripMembers(trip.id, members);
+  const userId = getActiveUserId();
+  const summary = summarizeReactions(message.reactions, userId);
+  const available = CHAT_REACTIONS.filter((meta) => (summary.counts[meta.id] || 0) > 0);
+  if (!available.length) return;
+  let active = available.some((meta) => meta.id === selected) ? selected : available[0].id;
+  const order = new Map(memberList.map((member, index) => [member.user_id, index]));
+  const usersFor = (reactionId) => Object.entries(parseReactions(message.reactions))
+    .filter(([, reaction]) => reaction === reactionId)
+    .map(([id]) => {
+      const member = memberList.find((row) => row.user_id === id);
+      const isMe = id === userId;
+      return {
+        id,
+        isMe,
+        name: member?.display_name || (isMe ? t('trip.you') : t('trip.memberFallback')),
+        avatar: memberAvatarUrl(member, userId),
+      };
+    })
+    .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
+
+  const tabHtml = available.map((meta) => {
+    const count = localizeDigits(String(summary.counts[meta.id] || 0));
+    const label = t(`trip.${meta.labelKey}`);
+    return `<button type="button" class="chat-react-sheet-tab" role="tab" data-react-tab="${meta.id}" aria-selected="false" aria-label="${escapeHtml(`${label} ${count}`)}">
+      <span class="chat-react-sheet-emoji" aria-hidden="true">${meta.emoji}</span>
+      <span class="chat-react-sheet-count">${count}</span>
+    </button>`;
+  }).join('');
+
+  openSheet({
+    title: t('trip.reactionsTitle'),
+    className: 'chat-react-list-sheet',
+    backdropClassName: 'chat-react-backdrop',
+    render: () => `
+      <div class="chat-react-sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 class="sheet-title">${escapeHtml(t('trip.reactionsTitle'))}</h2>
+        </div>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${escapeHtml(t('common.close'))}">${icon('close')}</button>
+      </div>
+      <div class="chat-react-sheet-tabs" role="tablist" aria-label="${escapeHtml(t('trip.reactionsTitle'))}">${tabHtml}</div>
+      <div class="sheet-body chat-react-sheet-body" role="list" data-react-user-list></div>`,
+    mount: (sheet, close) => {
+      sheet.querySelectorAll('[data-act="close"]').forEach((button) => button.addEventListener('click', close));
+      const list = sheet.querySelector('[data-react-user-list]');
+      const draw = () => {
+        sheet.querySelectorAll('[data-react-tab]').forEach((tab) => {
+          const on = tab.dataset.reactTab === active;
+          tab.classList.toggle('is-active', on);
+          tab.setAttribute('aria-selected', String(on));
+        });
+        const meta = available.find((item) => item.id === active) || available[0];
+        const rows = usersFor(active);
+        list.innerHTML = rows.map((row) => `
+          <div class="chat-react-user" role="listitem">
+            ${memberAvatarHtml(row.name, row.avatar, 'is-sm')}
+            <div class="chat-react-user-name">
+              <strong>${escapeHtml(row.name)}</strong>
+              ${row.isMe ? `<span class="chat-react-you">${escapeHtml(t('trip.you'))}</span>` : ''}
+            </div>
+            <span class="chat-react-user-emoji" aria-hidden="true">${meta.emoji}</span>
+          </div>`).join('');
+      };
+      sheet.querySelector('.chat-react-sheet-tabs')?.addEventListener('click', (event) => {
+        const tab = event.target.closest('[data-react-tab]');
+        if (!tab) return;
+        active = tab.dataset.reactTab;
+        draw();
+      });
+      draw();
+    },
+  });
 }
 
 function chatMessageHtml(msg, memberList, userId, readOnly = false) {
@@ -253,9 +332,13 @@ function chatMessageHtml(msg, memberList, userId, readOnly = false) {
         <div class="trip-msg-line">
           <div class="trip-msg-content">
             ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
-            ${msg.body ? `<div class="trip-msg-bubble-wrap"><div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>${reactionBadge}</div>` : reactionBadge}
-            ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+            ${msg.body ? `<div class="trip-msg-bubble-wrap"><div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>${msg.receipt_key ? '' : reactionBadge}</div>` : ''}
+            ${msg.receipt_key ? `<div class="trip-msg-photo-wrap">
+              <div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
+              ${reactionBadge}
+            </div>
               ${!readOnly && canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
+            ${!msg.body && !msg.receipt_key ? reactionBadge : ''}
           </div>
           ${readOnly ? '' : `<div class="trip-msg-actions">
             <button class="trip-msg-tool" type="button" data-reply-to="${escapeHtml(msg.id)}" aria-label="${escapeHtml(t('trip.reply'))}" title="${escapeHtml(t('trip.reply'))}">${icon('repeat', 14)}</button>
@@ -323,13 +406,14 @@ function applyReactionDom(root, ctx, message, animate = true, picked = null) {
   const msgEl = root.querySelector(`[data-msg-id="${CSS.escape(message.id)}"]`);
   const badge = msgEl?.querySelector('[data-react-badge]');
   if (badge) badge.classList.add('is-pop');
-  const bubble = msgEl?.querySelector('.trip-msg-bubble');
-  if (!bubble) return;
-  bubble.classList.remove('is-reacted');
-  void bubble.offsetWidth;
-  bubble.classList.add('is-reacted');
-  setTimeout(() => bubble.classList.remove('is-reacted'), 950);
-  if (picked) playReactionBurst(bubble, picked);
+  // Text bubbles and photo messages both pulse and show the emoji burst.
+  const anchor = msgEl?.querySelector('.trip-msg-bubble, .trip-msg-photo');
+  if (!anchor) return;
+  anchor.classList.remove('is-reacted');
+  void anchor.offsetWidth;
+  anchor.classList.add('is-reacted');
+  setTimeout(() => anchor.classList.remove('is-reacted'), 950);
+  if (picked) playReactionBurst(anchor, picked);
 }
 
 function updateReplyBar(root) {
@@ -1850,6 +1934,20 @@ function wireChat(root, ctx) {
         openDeleteMessageSheet({ ctx, msgId: deleteBtn.dataset.deleteMsg });
         return;
       }
+      const reactChip = event.target.closest('[data-react-open]');
+      if (reactChip) {
+        const msgEl = reactChip.closest('[data-msg-id]');
+        const msg = (ctx.messages || []).find((m) => m.id === msgEl?.dataset.msgId);
+        if (msg) {
+          openReactionListSheet({
+            trip,
+            members,
+            message: msg,
+            selected: reactChip.dataset.reactOpen,
+          });
+        }
+        return;
+      }
       const photo = event.target.closest('.trip-msg-photo');
       if (photo) {
         const img = photo.querySelector('img');
@@ -1865,7 +1963,7 @@ function wireChat(root, ctx) {
   if (stream && !stream.dataset.chatReactBound) {
     stream.dataset.chatReactBound = '1';
     chatLongPressCleanup = bindChatLongPress(stream, {
-      targetSelector: '.trip-msg-bubble',
+      targetSelector: '.trip-msg-bubble, .trip-msg-photo',
       resolve(bubble) {
         const msgEl = bubble.closest('.trip-msg');
         if (!msgEl) return null;

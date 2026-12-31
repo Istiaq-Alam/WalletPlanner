@@ -1524,6 +1524,7 @@ export default {
     logAsExpense: 'খরচ হিসেবে যোগ করুন',
     messageDeleted: 'বার্তা মুছে ফেলা হয়েছে',
     reactMenu: 'এই বার্তায় রিয়েক্ট করুন',
+    reactionsTitle: 'রিয়েক্ট',
     reactLove: 'ভালোবাসা',
     reactHaha: 'হাহা',
     reactLike: 'লাইক',

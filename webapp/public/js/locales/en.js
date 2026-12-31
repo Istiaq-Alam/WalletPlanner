@@ -1524,6 +1524,7 @@ export default {
     logAsExpense: 'Log as expense',
     messageDeleted: 'Message deleted',
     reactMenu: 'React to this message',
+    reactionsTitle: 'Reactions',
     reactLove: 'Love',
     reactHaha: 'Haha',
     reactLike: 'Like',

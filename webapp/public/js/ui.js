@@ -506,11 +506,11 @@ export function closeSheet() {
  * Open a bottom sheet. Returns a promise that resolves when it closes.
  * `render(close)` returns the sheet HTML; `mount(sheetEl, close)` wires events.
  */
-export function openSheet({ title, render, mount, dismissible = true, fullscreen = false, className = '' }) {
+export function openSheet({ title, render, mount, dismissible = true, fullscreen = false, className = '', backdropClassName = '' }) {
   closeSheet();
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
-    backdrop.className = fullscreen ? 'sheet-backdrop is-fullscreen' : 'sheet-backdrop';
+    backdrop.className = `${fullscreen ? 'sheet-backdrop is-fullscreen' : 'sheet-backdrop'}${backdropClassName ? ` ${backdropClassName}` : ''}`;
     const sheet = document.createElement('div');
     sheet.className = `sheet ${className}`.trim();
     sheet.setAttribute('role', 'dialog');
