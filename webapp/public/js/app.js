@@ -260,7 +260,7 @@ async function boot() {
     try {
       const tripState = await getTripState();
       const unreadChat = (tripState.notifications || [])
-        .filter((row) => row.kind === 'chat_message' && !row.read_at)
+        .filter((row) => (row.kind === 'chat_message' || row.kind === 'chat_reaction') && !row.read_at)
         .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
       const lastSeen = Number(await getMeta('trip_notif_seen_at', 0)) || 0;
       if (!lastSeen) {
@@ -268,7 +268,7 @@ async function boot() {
       } else if (unreadChat.length && Number(unreadChat[0].created_at || 0) > lastSeen) {
         const latest = unreadChat[0];
         const actor = String(latest.body || '').split(':')[0].trim() || t('trip.title');
-        toast(t('trip.newChatToast', { name: actor }));
+        toast(t(latest.kind === 'chat_reaction' ? 'trip.newReactionToast' : 'trip.newChatToast', { name: actor }));
         await setMeta('trip_notif_seen_at', Number(latest.created_at || 0));
       }
     } catch (error) {

@@ -243,11 +243,11 @@ export async function runChatPushQueue(env, now = Date.now()) {
   try {
     // Chat alerts follow the general notification switch for every user.
     const result = await env.DB.prepare(
-      `SELECT n.id, n.user_id, n.trip_id, n.title, n.body, n.created_at,
+      `SELECT n.id, n.user_id, n.trip_id, n.kind, n.title, n.body, n.created_at,
               COALESCE(t.name, 'Trip') AS trip_name
          FROM trip_notifications n
          LEFT JOIN trips t ON t.id = n.trip_id
-        WHERE n.kind = 'chat_message' AND n.read_at IS NULL AND n.created_at >= ?
+        WHERE n.kind IN ('chat_message', 'chat_reaction') AND n.read_at IS NULL AND n.created_at >= ?
           AND EXISTS (
             SELECT 1 FROM users u WHERE u.id = n.user_id
               AND u.deleted_at IS NULL AND u.is_active = 1
@@ -274,7 +274,9 @@ export async function runChatPushQueue(env, now = Date.now()) {
     let channels = 0;
     try {
       const res = await sendUserPush(env, row.user_id, {
-        title: `${row.trip_name} · New message`,
+        title: row.kind === 'chat_reaction'
+          ? `${row.trip_name} · New reaction`
+          : `${row.trip_name} · New message`,
         body: bodyText,
         url: row.trip_id ? `/trip/${row.trip_id}` : '/trips',
         tag: row.trip_id ? `wp-trip-chat-${row.trip_id}` : `wp-chat-${row.id}`,

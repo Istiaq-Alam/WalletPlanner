@@ -64,7 +64,8 @@ export async function refreshGlobalChatHead() {
         && msg.sender_user_id && msg.sender_user_id !== userId)
       .map((msg) => Number(msg.client_ts || msg.created_at || 0));
     const notifTs = notifications
-      .filter((row) => row && row.trip_id === tripId && row.kind === 'chat_message' && !row.read_at)
+      .filter((row) => row && row.trip_id === tripId
+        && (row.kind === 'chat_message' || row.kind === 'chat_reaction') && !row.read_at)
       .map((row) => Number(row.created_at || 0));
     const allTs = [...otherTs, ...notifTs];
     const latest = allTs.length ? Math.max(...allTs) : 0;

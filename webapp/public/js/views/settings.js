@@ -2256,7 +2256,7 @@ function openTripNotificationsSheet({ root, notifications }) {
         ${notifications.length ? `<div class="trip-notification-list">
           ${notifications.slice(0, 30).map((row) => `
             <div class="trip-notification-row ${row.read_at ? '' : 'is-unread'}">
-              <span class="setting-icon setting-icon-soft">${icon(row.kind === 'chat_message' ? 'message' : 'bell', 18)}</span>
+              <span class="setting-icon setting-icon-soft">${icon(row.kind === 'chat_message' ? 'message' : row.kind === 'chat_reaction' ? 'heart' : 'bell', 18)}</span>
               <div class="setting-main">
                 <span class="setting-title">${escapeHtml(row.title || kindLabel(row.kind))}</span>
                 <span class="setting-sub">${escapeHtml(row.body || '')}</span>
