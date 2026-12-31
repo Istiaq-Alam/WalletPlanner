@@ -148,21 +148,42 @@ export function openReactionPopover({ anchor, value = null, labels = {}, onPick 
 
   const place = () => {
     const rect = anchor.getBoundingClientRect();
-    const popRect = pop.getBoundingClientRect();
+    // Use the real layout box. getBoundingClientRect() includes the pop-in
+    // scale animation, which makes the popup think it is smaller than it is
+    // and lets the right side go off screen.
+    const popW = pop.offsetWidth;
+    const popH = pop.offsetHeight;
+    const vv = window.visualViewport;
+    const viewLeft = vv ? vv.offsetLeft : 0;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewW = vv ? vv.width : window.innerWidth;
+    const viewH = vv ? vv.height : window.innerHeight;
+    const edge = 8;
     const gap = 10;
+    const topAbove = rect.top - popH - gap;
+    const topBelow = rect.bottom + gap;
     let placement = 'top';
-    let top = rect.top - popRect.height - gap;
-    if (top < 8) {
+    let top = topAbove;
+    if (topAbove < viewTop + edge) {
       placement = 'bottom';
-      top = rect.bottom + gap;
+      top = topBelow;
     }
-    const maxLeft = Math.max(8, window.innerWidth - popRect.width - 8);
-    const left = Math.min(Math.max(8, rect.left + (rect.width - popRect.width) / 2), maxLeft);
-    const originX = Math.min(Math.max(rect.left + rect.width / 2 - left, 12), popRect.width - 12);
+    if (top + popH > viewTop + viewH - edge && topAbove >= viewTop + edge) {
+      placement = 'top';
+      top = topAbove;
+    }
+    const minTop = viewTop + edge;
+    const maxTop = Math.max(minTop, viewTop + viewH - popH - edge);
+    top = Math.min(Math.max(top, minTop), maxTop);
+    const minLeft = viewLeft + edge;
+    const maxLeft = Math.max(minLeft, viewLeft + viewW - popW - edge);
+    const desiredLeft = rect.left + (rect.width - popW) / 2;
+    const left = Math.min(Math.max(minLeft, desiredLeft), maxLeft);
+    const originX = Math.min(Math.max(rect.left + rect.width / 2 - left, 12), Math.max(12, popW - 12));
     pop.dataset.placement = placement;
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(top)}px`;
-    pop.style.transformOrigin = `${Math.round(originX)}px ${placement === 'top' ? popRect.height : 0}px`;
+    pop.style.transformOrigin = `${Math.round(originX)}px ${placement === 'top' ? popH : 0}px`;
   };
   place();
 
