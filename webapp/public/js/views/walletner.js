@@ -21,6 +21,10 @@ import {
 } from '../walletner-client.js';
 import { refreshEntitlements, isOnline, authToken } from '../api.js';
 import { t, currentLanguage, translateCategoryName, translateWalletName } from '../i18n.js';
+import { bindChatViewport } from '../chat-viewport.js';
+import {
+  openReactionPopover, bindChatLongPress, closeReactionPopover,
+} from '../chat-reactions.js';
 
 let renderSeq = 0;
 let sending = false;
@@ -521,11 +525,17 @@ function renderMessage(message, data) {
   const localBadge = message.source === 'local'
     ? `<span class="wn-local-badge">${escapeHtml(t('walletner.localBadge'))}</span>`
     : '';
+  const reaction = message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null;
+  const reactionEmoji = reaction === 'like' ? '👍' : reaction === 'dislike' ? '👎' : '';
+  const reactionLabel = reaction ? t(reaction === 'like' ? 'walletner.reactLike' : 'walletner.reactDislike') : '';
   return `
     <div class="wn-msg is-assistant" data-wn-msg-id="${escapeHtml(message.id || '')}">
       ${walletnerAvatarHtml()}
       <div class="wn-msg-body">
-        <div class="wn-bubble wn-rich">${formatAssistantText(message.text || '')}${localBadge}</div>
+        <div class="wn-bubble-wrap">
+          <div class="wn-bubble wn-rich">${formatAssistantText(message.text || '')}${localBadge}</div>
+          <span class="chat-react-badge wn-react-badge${reaction ? ` is-${reaction}` : ''}" data-wn-reaction-badge${reaction ? ` role="img" aria-label="${escapeHtml(reactionLabel)}"` : ' hidden'} aria-hidden="${reaction ? 'false' : 'true'}">${reactionEmoji}</span>
+        </div>
         ${message.notice ? `<div class="wn-notice-links">
           <a class="btn sm" href="/">${escapeHtml(t('walletner.manualAdd'))}</a>
           <a class="btn sm" href="/analytics">${escapeHtml(t('walletner.viewAlerts'))}</a>
@@ -652,10 +662,43 @@ function startAssistantReveal(root, messageId) {
 }
 
 function scrollBottom(root) {
-  requestAnimationFrame(() => {
+  const jump = () => {
     const scroller = root.querySelector('[data-wn-scroll]');
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  };
+  jump();
+  requestAnimationFrame(() => {
+    jump();
+    requestAnimationFrame(jump);
   });
+}
+
+/** Update one assistant message reaction in place without rebuilding the thread. */
+function updateAssistantReactionDom(root, messageId, reaction) {
+  const msg = [...root.querySelectorAll('[data-wn-msg-id]')]
+    .find((el) => el.dataset.wnMsgId === String(messageId));
+  const badge = msg?.querySelector('[data-wn-reaction-badge]');
+  if (!badge) return;
+  const next = reaction === 'like' || reaction === 'dislike' ? reaction : null;
+  badge.classList.toggle('is-like', next === 'like');
+  badge.classList.toggle('is-dislike', next === 'dislike');
+  if (!next) {
+    badge.hidden = true;
+    badge.textContent = '';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.removeAttribute('aria-label');
+    badge.removeAttribute('role');
+    badge.classList.remove('is-pop');
+    return;
+  }
+  badge.hidden = false;
+  badge.textContent = next === 'like' ? '👍' : '👎';
+  badge.setAttribute('aria-hidden', 'false');
+  badge.setAttribute('role', 'img');
+  badge.setAttribute('aria-label', t(next === 'like' ? 'walletner.reactLike' : 'walletner.reactDislike'));
+  badge.classList.remove('is-pop');
+  void badge.offsetWidth;
+  badge.classList.add('is-pop');
 }
 
 function paintThread(root, messages, data, typing = false) {
@@ -758,77 +801,27 @@ function screenHeader(access, hasMessages) {
     </header>`;
 }
 
-/** Pin the chat shell to the visual viewport so the mobile keyboard never
- * pans the page or shifts the header/background upward. */
-function bindViewport(root, seq) {
+/** Keep the chat screen fixed while the keyboard opens and follow the newest
+ * message; the shared helper also locks the page behind and allows scrolling. */
+function bindViewport(root) {
   const screen = root.querySelector('.walletner-screen');
-  if (!screen || typeof window === 'undefined') return () => {};
-  const vv = window.visualViewport;
-  let timers = [];
-  let wasKeyboard = false;
-  let active = true;
-
-  const clearTimers = () => {
-    timers.forEach((timer) => clearTimeout(timer));
-    timers = [];
+  if (!screen) return () => {};
+  const cleanup = bindChatViewport({
+    screen,
+    scroller: root.querySelector('[data-wn-scroll]'),
+    routePath: '/walletner',
+  });
+  return () => {
+    closeReactionPopover();
+    cleanup();
   };
-  const teardown = () => {
-    if (!active) return;
-    active = false;
-    clearTimers();
-    vv?.removeEventListener('resize', sync);
-    vv?.removeEventListener('scroll', sync);
-    window.removeEventListener('resize', sync);
-    window.removeEventListener('scroll', onWindowScroll);
-    window.removeEventListener('wp:route-rendered', onRoute);
-    root.removeEventListener('focusin', scheduleSync);
-  };
-  const sync = () => {
-    if (seq !== renderSeq || !screen.isConnected) { teardown(); return; }
-    if (vv) {
-      const height = Math.max(1, Math.round(vv.height));
-      const top = Math.max(0, Math.round(vv.offsetTop || 0));
-      screen.style.setProperty('--wn-vv-height', `${height}px`);
-      screen.style.setProperty('--wn-vv-top', `${top}px`);
-    }
-    const keyboard = Boolean(vv && Math.max(0, window.innerHeight - vv.height) > 120);
-    screen.classList.toggle('is-keyboard-open', keyboard);
-    if (keyboard && !wasKeyboard) {
-      requestAnimationFrame(() => {
-        const scroller = root.querySelector('[data-wn-scroll]');
-        const thread = root.querySelector('[data-wn-thread]');
-        if (scroller && thread?.querySelector('.wn-msg')) scroller.scrollTop = scroller.scrollHeight;
-      });
-    }
-    wasKeyboard = keyboard;
-    if (keyboard && window.scrollY !== 0) window.scrollTo(0, 0);
-  };
-  const scheduleSync = () => {
-    clearTimers();
-    timers.push(setTimeout(sync, 60));
-    timers.push(setTimeout(sync, 300));
-  };
-  const onWindowScroll = () => {
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
-  };
-  const onRoute = (event) => {
-    if (event?.detail?.path !== '/walletner') teardown();
-  };
-
-  vv?.addEventListener('resize', sync);
-  vv?.addEventListener('scroll', sync);
-  window.addEventListener('resize', sync);
-  window.addEventListener('scroll', onWindowScroll, { passive: true });
-  window.addEventListener('wp:route-rendered', onRoute);
-  root.addEventListener('focusin', scheduleSync);
-  sync();
-  return teardown;
 }
 
 export async function render(root) {
   const seq = ++renderSeq;
   viewportCleanup?.();
   viewportCleanup = null;
+  closeReactionPopover();
   root.className = 'view view-walletner';
   root.innerHTML = `<div class="walletner-screen"><div class="wn-loading" role="status">${spinner()}<span>${escapeHtml(t('common.loading'))}</span></div></div>`;
   let entitlements = await getMeta('entitlements', null);
@@ -862,7 +855,7 @@ export async function render(root) {
     return;
   }
   wireChat(root, { seq, data, alerts, messages });
-  viewportCleanup = bindViewport(root, seq);
+  viewportCleanup = bindViewport(root);
   scrollBottom(root);
   if (isOnline() && authToken()) {
     fetchWalletnerQuota().then((quotaData) => {
@@ -1054,6 +1047,42 @@ function wireChat(root, state) {
   });
 
   const thread = root.querySelector('[data-wn-thread]');
+  bindChatLongPress(thread, {
+    targetSelector: '.wn-bubble',
+    resolve(bubble) {
+      const msgEl = bubble.closest('.wn-msg.is-assistant');
+      const id = msgEl?.dataset.wnMsgId;
+      if (!id) return null;
+      const message = (messages || []).find((item) => item.id === id);
+      if (!message) return null;
+      return { message, id };
+    },
+    onLongPress({ message, anchor }) {
+      if (message.role !== 'assistant') return;
+      openReactionPopover({
+        anchor,
+        value: message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null,
+        labels: {
+          menu: t('walletner.reactMenu'),
+          like: t('walletner.reactLike'),
+          dislike: t('walletner.reactDislike'),
+        },
+        onPick: async (picked) => {
+          const previous = message.reaction === 'like' || message.reaction === 'dislike' ? message.reaction : null;
+          const next = previous === picked ? null : picked;
+          message.reaction = next;
+          updateAssistantReactionDom(root, message.id, next);
+          try {
+            await putWalletnerMessage(message);
+          } catch {
+            message.reaction = previous;
+            updateAssistantReactionDom(root, message.id, previous);
+            toast(t('walletner.reactionFailed'), 'error');
+          }
+        },
+      });
+    },
+  });
   thread?.addEventListener('click', async (event) => {
     const card = event.target.closest('.wn-proposal');
     if (!card) return;

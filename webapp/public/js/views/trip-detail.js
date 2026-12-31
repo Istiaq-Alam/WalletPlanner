@@ -27,6 +27,11 @@ import { exportTripPdf, exportTripExcel } from '../trip-report.js';
 import { navigate } from '../router.js';
 import { downloadBlobFile } from '../export-utils.js';
 import { animateRings } from '../animate.js';
+import { bindChatViewport } from '../chat-viewport.js';
+import {
+  parseReactions, summarizeReactions, toggleUserReaction,
+  openReactionPopover, bindChatLongPress, closeReactionPopover,
+} from '../chat-reactions.js';
 
 const UUID = () => (crypto.randomUUID ? crypto.randomUUID() : `msg_${Date.now()}_${Math.random().toString(16).slice(2)}`);
 
@@ -47,7 +52,22 @@ let presenceTimer = null;
 let chatPollTimer = null;
 let chatPollBusy = false;
 let chatScrollMemory = null;
+let chatViewportCleanup = null;
+let chatLongPressCleanup = null;
+let chatReturnScroll = 0;
 const deletedChatIds = new Set();
+
+function closeChatViewport() {
+  closeReactionPopover();
+  if (chatLongPressCleanup) {
+    chatLongPressCleanup();
+    chatLongPressCleanup = null;
+  }
+  if (chatViewportCleanup) {
+    chatViewportCleanup();
+    chatViewportCleanup = null;
+  }
+}
 
 function tripIdFromPath() {
   const match = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/);
@@ -195,6 +215,24 @@ function updatePresenceUi(root, ctx) {
   });
 }
 
+function tripReactionBadgeHtml(msg, userId) {
+  const summary = summarizeReactions(msg.reactions, userId);
+  if (!summary.like && !summary.dislike) return '';
+  const likeCount = localizeDigits(String(summary.like));
+  const dislikeCount = localizeDigits(String(summary.dislike));
+  const chips = [];
+  const parts = [];
+  if (summary.like) {
+    chips.push(`<span class="chat-react-chip is-like${summary.mine === 'like' ? ' is-mine' : ''}" aria-hidden="true">👍<b>${likeCount}</b></span>`);
+    parts.push(`${t('trip.reactLike')} ${likeCount}`);
+  }
+  if (summary.dislike) {
+    chips.push(`<span class="chat-react-chip is-dislike${summary.mine === 'dislike' ? ' is-mine' : ''}" aria-hidden="true">👎<b>${dislikeCount}</b></span>`);
+    parts.push(`${t('trip.reactDislike')} ${dislikeCount}`);
+  }
+  return `<span class="chat-react-badge trip-react-badge" data-react-badge role="img" aria-label="${escapeHtml(parts.join(', '))}">${chips.join('')}</span>`;
+}
+
 function chatMessageHtml(msg, memberList, userId, readOnly = false) {
   const own = msg.sender_user_id === userId;
   const senderMember = memberList.find((m) => m.user_id === msg.sender_user_id);
@@ -203,6 +241,7 @@ function chatMessageHtml(msg, memberList, userId, readOnly = false) {
   const pending = msg.status === 'pending' || msg._pending;
   // Only the sender can delete a message, and nobody can change a closed trip.
   const canDelete = own && !readOnly;
+  const reactionBadge = tripReactionBadgeHtml(msg, userId);
   return `
     <div class="trip-msg ${own ? 'is-own' : ''}" data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(msg.sender_user_id || '')}">
       ${memberAvatarHtml(sender, senderAvatar)}
@@ -211,7 +250,7 @@ function chatMessageHtml(msg, memberList, userId, readOnly = false) {
         <div class="trip-msg-line">
           <div class="trip-msg-content">
             ${msg.reply_preview_snapshot || msg.reply_to_id ? `<div class="trip-msg-reply">${icon('repeat', 12)} ${escapeHtml(msg.reply_preview_snapshot || t('trip.replyPhoto'))}</div>` : ''}
-            ${msg.body ? `<div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>` : ''}
+            ${msg.body ? `<div class="trip-msg-bubble-wrap"><div class="trip-msg-bubble">${escapeHtml(msg.body)}</div>${reactionBadge}</div>` : reactionBadge}
             ${msg.receipt_key ? `<div class="trip-msg-photo" data-photo-key="${escapeHtml(msg.receipt_key)}">${icon('image', 20)}</div>
               ${!readOnly && canManageTrip(memberList.find((m) => m.user_id === userId)) ? `<button class="pill-action" type="button" data-log-expense="${escapeHtml(msg.receipt_key)}">${icon('receipt', 13)} ${escapeHtml(t('trip.logAsExpense'))}</button>` : ''}` : ''}
           </div>
@@ -271,6 +310,15 @@ function replaceChatMessage(root, ctx, message) {
   existing.replaceWith(next);
   hydratePhotos(next);
   return true;
+}
+
+/** Replace one bubble in place and pop the reaction badge after a change. */
+function applyReactionDom(root, ctx, message, animate = true) {
+  if (activeTab !== 'chat' || !message?.id) return;
+  replaceChatMessage(root, ctx, message);
+  if (!animate) return;
+  const badge = root.querySelector(`[data-msg-id="${CSS.escape(message.id)}"] [data-react-badge]`);
+  if (badge) badge.classList.add('is-pop');
 }
 
 function updateReplyBar(root) {
@@ -443,6 +491,16 @@ export async function render(root) {
       ctx.messages = [...(ctx.messages || []).filter((row) => row.id !== saved.id), saved];
       // Keep the chat scroll position and focus: update the row in place.
       if (activeTab === 'chat') replaceChatMessage(root, ctx, saved);
+      return;
+    }
+    if (frame.type === 'chat_reaction' && frame.id) {
+      const row = (ctx.messages || []).find((item) => item.id === frame.id);
+      if (!row) return;
+      const nextReactions = frame.reactions ?? null;
+      if ((row.reactions ?? null) === nextReactions) return;
+      row.reactions = nextReactions;
+      await cacheTripMessage(row);
+      if (activeTab === 'chat') applyReactionDom(root, ctx, row, true);
       return;
     }
     if (frame.type === 'chat_deleted' && frame.id) {
@@ -621,6 +679,8 @@ if (typeof window !== 'undefined' && !window.__wpTripRouteListener) {
       window.__wpTripOpenEntry = null;
       window.__wpTripOpenChat = null;
       window.__wpTripBackHandler = null;
+      closeChatViewport();
+      chatReturnScroll = 0;
       document.body.classList.remove('is-trip-detail');
       document.body.classList.remove('is-chat-open');
       if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
@@ -655,6 +715,8 @@ function paintView(root, ctx) {
 
   // Chat is a focused full-screen Messenger-style screen.
   if (activeTab === 'chat') {
+    if (!chatViewportCleanup) chatReturnScroll = window.scrollY || 0;
+    closeChatViewport();
     root.classList.add('trip-chat-opened');
     document.body.classList.add('is-chat-open');
     if (expired) disconnectTripChat();
@@ -681,7 +743,17 @@ function paintView(root, ctx) {
         window.dispatchEvent(new CustomEvent('wp:chat-updated', { detail: { tripId: trip.id } }));
       });
     });
+    const stickOnRender = chatScrollMemory ? chatScrollMemory.stick : true;
     wireChat(root, ctx);
+    const chatScreen = root.querySelector('.trip-chat-screen');
+    if (chatScreen) {
+      chatViewportCleanup = bindChatViewport({
+        screen: chatScreen,
+        scroller: root.querySelector('#trip-chat-scroll'),
+        routePath: `/trip/${trip.id}`,
+        followBottom: stickOnRender,
+      });
+    }
     if (chatHadFocus) {
       const nextInput = root.querySelector('#trip-chat-input');
       if (nextInput) {
@@ -696,6 +768,9 @@ function paintView(root, ctx) {
     return;
   }
 
+  closeChatViewport();
+  const restoreScroll = chatReturnScroll;
+  chatReturnScroll = 0;
   document.body.classList.remove('is-chat-open');
   const tabs = [
     ['ledger', t('trip.tabLedger'), 'ledger'],
@@ -782,6 +857,11 @@ function paintView(root, ctx) {
   else if (activeTab === 'insights') wireInsights(root, ctx);
   else if (activeTab === 'members') wireMembers(root, ctx);
   else if (activeTab === 'budget') animateRings(root);
+  if (restoreScroll) {
+    requestAnimationFrame(() => {
+      if (activeTab !== 'chat') window.scrollTo(0, restoreScroll);
+    });
+  }
 }
 
 /* --------------------------------- budget --------------------------------- */
@@ -1744,6 +1824,37 @@ function wireChat(root, ctx) {
       }
     });
   }
+  if (stream && !stream.dataset.chatReactBound) {
+    stream.dataset.chatReactBound = '1';
+    chatLongPressCleanup = bindChatLongPress(stream, {
+      targetSelector: '.trip-msg-bubble',
+      resolve(bubble) {
+        const msgEl = bubble.closest('.trip-msg');
+        if (!msgEl) return null;
+        const id = msgEl.dataset.msgId || '';
+        const message = (ctx.messages || []).find((row) => row.id === id);
+        if (!message) return null;
+        const myId = getActiveUserId();
+        if (!myId || message.sender_user_id === myId) return null;
+        if (message.status === 'pending' || message._pending) return null;
+        if (tripIsClosed(ctx.trip)) return null;
+        return { message, id };
+      },
+      onLongPress({ message, id, anchor }) {
+        const summary = summarizeReactions(message.reactions, getActiveUserId());
+        openReactionPopover({
+          anchor,
+          value: summary.mine,
+          labels: {
+            menu: t('trip.reactMenu'),
+            like: t('trip.reactLike'),
+            dislike: t('trip.reactDislike'),
+          },
+          onPick: (picked) => { reactToMessage(id, picked); },
+        });
+      },
+    });
+  }
 
   const photoInput = root.querySelector('#trip-chat-photo');
   root.querySelector('[data-chat-photo-btn]')?.addEventListener('click', () => photoInput?.click());
@@ -1789,6 +1900,39 @@ function wireChat(root, ctx) {
     await sendChatMessage({ body });
     keepInputFocus();
   });
+
+  async function reactToMessage(msgId, picked) {
+    const message = (ctx.messages || []).find((row) => row.id === msgId);
+    if (!message) return;
+    const myId = getActiveUserId();
+    if (!myId || message.sender_user_id === myId) return;
+    if (tripIsClosed(ctx.trip)) { toast(t('trip.closedReadOnly')); return; }
+    if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
+    const previous = message.reactions ?? null;
+    const next = toggleUserReaction(previous, myId, picked);
+    if (next === previous) return;
+    const nextMine = parseReactions(next)[myId] || null;
+    message.reactions = next;
+    await cacheTripMessage(message);
+    applyReactionDom(root, ctx, message, true);
+    try {
+      const response = await request(
+        `/api/trips/${encodeURIComponent(ctx.trip.id)}/messages/${encodeURIComponent(msgId)}/reaction`,
+        { method: 'PATCH', body: { reaction: nextMine }, timeout: 25_000 },
+      );
+      const saved = response?.data?.reactions;
+      if (saved !== undefined && (saved ?? null) !== (message.reactions ?? null)) {
+        message.reactions = saved;
+        await cacheTripMessage(message);
+        applyReactionDom(root, ctx, message, true);
+      }
+    } catch (error) {
+      message.reactions = previous;
+      await cacheTripMessage(message);
+      applyReactionDom(root, ctx, message, false);
+      toast(error?.message || t('trip.needsOnline'), 'error');
+    }
+  }
 
   async function sendChatMessage({ body, receipt_key = null }) {
     if (tripIsClosed(trip)) {

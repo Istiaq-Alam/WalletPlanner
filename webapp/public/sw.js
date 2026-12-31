@@ -51,6 +51,8 @@ const SHELL = [
   '/js/trip-store.js',
   '/js/trip-ws.js',
   '/js/trip-chat-global.js',
+  '/js/chat-viewport.js',
+  '/js/chat-reactions.js',
   '/js/trip-report.js',
   '/js/export-utils.js',
   '/js/automation.js',

@@ -8,7 +8,7 @@
 
 .walletner-screen {
   position: fixed;
-  top: var(--wn-vv-top, 0px);
+  top: var(--chat-vv-top, 0px);
   left: 0;
   right: 0;
   bottom: auto;
@@ -18,9 +18,9 @@
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  height: var(--wn-vv-height, 100dvh);
+  height: var(--chat-vv-height, 100dvh);
   max-height: 100dvh;
-  max-height: var(--wn-vv-height, 100dvh);
+  max-height: var(--chat-vv-height, 100dvh);
   overflow: hidden;
   overscroll-behavior: contain;
   background: var(--bg);
@@ -94,9 +94,7 @@
   padding: 5px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface-card) 96%, transparent);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 600;
@@ -389,6 +387,37 @@ ol.wn-md-list { list-style: decimal outside; }
 }
 .wn-bubble .wn-local-badge { margin-top: 6px; }
 .wn-msg.is-user .wn-local-badge { display: none; }
+
+/* Long-press a Walletner answer to react (stored on this device only). */
+.wn-bubble-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.wn-bubble-wrap .wn-bubble { max-width: 100%; }
+.wn-react-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -10px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-elevated, var(--surface-card));
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 2px 7px rgba(10, 20, 30, 0.2);
+  font-size: 14px;
+  line-height: 1;
+}
+.wn-react-badge[hidden] { display: none; }
+.wn-msg.is-assistant .wn-bubble {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 140ms ease;
+}
+.wn-msg.is-assistant .wn-bubble.is-longpressing { transform: scale(0.97); }
 
 /* Smooth typewriter reveal for a newly arrived assistant reply. */
 .wn-msg.is-assistant.is-revealing { animation: none; }
@@ -686,6 +715,7 @@ ol.wn-md-list { list-style: decimal outside; }
   .wn-proposal { animation: none; }
   .wn-typing-dots span { animation: none; opacity: 0.8; }
   .wn-suggest-chip:active { transform: none; }
+  .wn-msg.is-assistant .wn-bubble { transition: none; }
 }
 
 /* --------------------------- Insights entry card ------------------------- */

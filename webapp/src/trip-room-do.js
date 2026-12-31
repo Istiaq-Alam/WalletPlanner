@@ -192,6 +192,7 @@ export class TripRoomDO {
       sender_name_snapshot: att.displayName || 'Member',
       body: body || null, reply_to_id: replyTo, reply_preview_snapshot: replyPreview,
       receipt_key: receiptKey, client_ts: clientTs, server_ts: now, created_at: now, deleted_at: null,
+      reactions: null,
     };
     await this.env.DB.prepare(
       `INSERT OR IGNORE INTO trip_messages

@@ -1226,6 +1226,50 @@ async function handleMessagePost(request, env, auth, tripId) {
   return json({ data: { message: row } }, 201);
 }
 
+function parseReactionMap(raw) {
+  if (!raw) return {};
+  let value = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { return {}; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [userId, reaction] of Object.entries(value)) {
+    if (userId && (reaction === 'like' || reaction === 'dislike')) out[userId] = reaction;
+  }
+  return out;
+}
+
+async function handleMessageReaction(request, env, auth, tripId, msgId) {
+  await requireTripMember(env, tripId, auth.user.id);
+  const trip = await getTrip(env, tripId);
+  if (!trip) return fail(404, 'Trip not found', 'not_found');
+  if (isTripClosed(trip)) return fail(410, 'This trip chat has expired', 'chat_expired');
+  const body = await readJson(request);
+  const raw = body?.reaction;
+  const reaction = raw === 'like' || raw === 'dislike' ? raw : null;
+  if (raw !== null && raw !== undefined && reaction === null) {
+    return fail(422, 'Invalid reaction', 'invalid_reaction');
+  }
+  const msg = await env.DB.prepare(
+    'SELECT * FROM trip_messages WHERE id = ? AND trip_id = ?'
+  ).bind(msgId, tripId).first();
+  if (!msg) return fail(404, 'Message not found', 'not_found');
+  if (msg.sender_user_id === auth.user.id) {
+    return fail(403, 'You can only react to messages from others', 'own_message');
+  }
+  const map = parseReactionMap(msg.reactions);
+  if (reaction) map[auth.user.id] = reaction;
+  else delete map[auth.user.id];
+  const keys = Object.keys(map);
+  const encoded = keys.length ? JSON.stringify(map) : null;
+  await env.DB.prepare(
+    'UPDATE trip_messages SET reactions = ? WHERE id = ? AND trip_id = ?'
+  ).bind(encoded, msgId, tripId).run();
+  await tripBroadcast(env, tripId, { type: 'chat_reaction', id: msgId, reactions: encoded });
+  return json({ data: { id: msgId, reactions: encoded } });
+}
+
 async function handleMessageDelete(env, auth, tripId, msgId) {
   const member = await requireTripMember(env, tripId, auth.user.id);
   const trip = await getTrip(env, tripId);
@@ -1417,6 +1461,10 @@ export async function handleTripsRequest(request, env, path, auth, deps) {
     const tripId = decodeURIComponent(match[1]);
     if (method === 'GET') return handleMessagesGet(request, env, auth, tripId, url);
     if (method === 'POST') return handleMessagePost(request, env, auth, tripId);
+  }
+  match = path.match(/^\/api\/trips\/([^/]+)\/messages\/([^/]+)\/reaction$/);
+  if (match && (method === 'PATCH' || method === 'POST')) {
+    return handleMessageReaction(request, env, auth, decodeURIComponent(match[1]), decodeURIComponent(match[2]));
   }
   match = path.match(/^\/api\/trips\/([^/]+)\/messages\/([^/]+)$/);
   if (match && method === 'DELETE') {
