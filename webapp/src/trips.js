@@ -1292,9 +1292,6 @@ async function handleMessageReaction(request, env, auth, tripId, msgId) {
     'SELECT * FROM trip_messages WHERE id = ? AND trip_id = ?'
   ).bind(msgId, tripId).first();
   if (!msg) return fail(404, 'Message not found', 'not_found');
-  if (msg.sender_user_id === auth.user.id) {
-    return fail(403, 'You can only react to messages from others', 'own_message');
-  }
   const map = parseReactionMap(msg.reactions);
   const previous = map[auth.user.id] || null;
   const next = reaction || null;

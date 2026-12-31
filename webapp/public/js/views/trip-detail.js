@@ -1971,7 +1971,7 @@ function wireChat(root, ctx) {
         const message = (ctx.messages || []).find((row) => row.id === id);
         if (!message) return null;
         const myId = getActiveUserId();
-        if (!myId || message.sender_user_id === myId) return null;
+        if (!myId) return null;
         if (message.status === 'pending' || message._pending) return null;
         if (tripIsClosed(ctx.trip)) return null;
         return { message, id };
@@ -2037,7 +2037,7 @@ function wireChat(root, ctx) {
     const message = (ctx.messages || []).find((row) => row.id === msgId);
     if (!message) return;
     const myId = getActiveUserId();
-    if (!myId || message.sender_user_id === myId) return;
+    if (!myId) return;
     if (tripIsClosed(ctx.trip)) { toast(t('trip.closedReadOnly')); return; }
     if (!isOnline()) { toast(t('trip.needsOnline'), 'error'); return; }
     const previous = message.reactions ?? null;
