@@ -44,6 +44,30 @@ async function deleteTripReceipt(env, key) {
   try { await bucket.delete(key); } catch { /* ignore missing file */ }
 }
 
+/** Trip ledger entries may reuse a photo already attached to trip chat. */
+function isTripReceiptKey(tripId, key) {
+  const text = String(key || '');
+  return Boolean(text && (
+    text.startsWith(`trips/${tripId}/receipts/`)
+    || text.startsWith(`trips/${tripId}/chat/`)
+  ));
+}
+
+/** Delete a trip R2 photo only after no ledger entry or chat message uses it. */
+async function releaseTripReceiptIfUnused(env, tripId, key) {
+  if (!isTripReceiptKey(tripId, key)) return;
+  const [txRef, msgRef] = await Promise.all([
+    env.DB.prepare(
+      'SELECT id FROM trip_transactions WHERE trip_id = ? AND receipt_key = ? AND deleted_at IS NULL LIMIT 1'
+    ).bind(tripId, key).first().catch(() => null),
+    env.DB.prepare(
+      'SELECT id FROM trip_messages WHERE trip_id = ? AND receipt_key = ? LIMIT 1'
+    ).bind(tripId, key).first().catch(() => null),
+  ]);
+  if (txRef || msgRef) return;
+  await deleteTripReceipt(env, key);
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -1030,7 +1054,7 @@ async function handleTxCreate(request, env, auth, tripId) {
     const member = await env.DB.prepare('SELECT id FROM trip_members WHERE id = ? AND trip_id = ?').bind(v.member_id, tripId).first();
     if (!member) return fail(422, 'Member not found in this trip', 'invalid_member');
   }
-  if (v.receipt_key && !v.receipt_key.startsWith(`trips/${tripId}/receipts/`)) {
+  if (v.receipt_key && !isTripReceiptKey(tripId, v.receipt_key)) {
     return fail(422, 'Invalid receipt key', 'invalid_receipt');
   }
   const clientRef = body.client_ref ? String(body.client_ref).slice(0, 120) : null;
@@ -1074,7 +1098,7 @@ async function handleTxPatch(request, env, auth, tripId, txId) {
   const parsed = parseTxInput(body, existing);
   if (parsed.error) return fail(422, parsed.error[0], parsed.error[1]);
   const v = parsed.value;
-  if (v.receipt_key && !v.receipt_key.startsWith(`trips/${tripId}/receipts/`)) {
+  if (v.receipt_key && !isTripReceiptKey(tripId, v.receipt_key)) {
     return fail(422, 'Invalid receipt key', 'invalid_receipt');
   }
   await env.DB.prepare(
@@ -1088,7 +1112,7 @@ async function handleTxPatch(request, env, auth, tripId, txId) {
     v.receipt_key, v.tx_at, nowMs(), txId, tripId,
   ).run();
   if (existing.receipt_key && existing.receipt_key !== v.receipt_key) {
-    await deleteTripReceipt(env, existing.receipt_key);
+    await releaseTripReceiptIfUnused(env, tripId, existing.receipt_key);
   }
   const row = await env.DB.prepare('SELECT * FROM trip_transactions WHERE id = ?').bind(txId).first();
   await tripBroadcast(env, tripId, { type: 'tx_changed', reason: 'tx_updated' });
@@ -1109,7 +1133,7 @@ async function handleTxDelete(env, auth, tripId, txId) {
   }
   const now = nowMs();
   await env.DB.prepare('DELETE FROM trip_transactions WHERE id = ? AND trip_id = ?').bind(txId, tripId).run();
-  if (existing.receipt_key) await deleteTripReceipt(env, existing.receipt_key);
+  if (existing.receipt_key) await releaseTripReceiptIfUnused(env, tripId, existing.receipt_key);
   await tripBroadcast(env, tripId, { type: 'tx_changed', reason: 'tx_deleted' });
   return json({ data: { id: txId, deleted_at: now, deleted: true } });
 }
@@ -1333,7 +1357,7 @@ async function handleMessageDelete(env, auth, tripId, msgId) {
   const now = nowMs();
   // Hard delete: remove the message row from D1 and its photo from R2.
   await env.DB.prepare('DELETE FROM trip_messages WHERE id = ? AND trip_id = ?').bind(msgId, tripId).run();
-  await deleteTripReceipt(env, msg.receipt_key);
+  await releaseTripReceiptIfUnused(env, tripId, msg.receipt_key);
   await tripBroadcast(env, tripId, { type: 'chat_deleted', id: msgId, deleted_at: now });
   return json({ data: { id: msgId, deleted: true, deleted_at: now } });
 }

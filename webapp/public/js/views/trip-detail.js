@@ -1432,7 +1432,7 @@ function openTxSheet({ root, ctx, type = 'expense', tx = null, presetReceiptKey 
         if (originalReceiptKey && originalReceiptKey !== (receiptKey || null)) {
           try {
             if (originalReceiptKey.startsWith('loc_')) await deleteLocalFile(originalReceiptKey);
-            else if (isOnline()) await deleteReceipt(originalReceiptKey);
+            else if (isOnline() && !originalReceiptKey.startsWith(`trips/${trip.id}/chat/`)) await deleteReceipt(originalReceiptKey);
           } catch { /* server also removes the old photo on update */ }
         }
         close();

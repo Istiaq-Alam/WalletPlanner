@@ -24,6 +24,10 @@ const MAX_ENTRIES = 5;
 const MAX_ACTIONS = 5;
 const MAX_CONTEXT_CHARS = 14_000;
 const MAX_HISTORY_CHARS = 500;
+const MAX_REPLY_TOKENS = 1200;
+const MAX_PLAN_TOKENS = 1800;
+const MAX_REPLY_CHARS = 6000;
+const MAX_CONTINUATIONS = 2;
 
 const COPY = {
   en: {
@@ -205,6 +209,11 @@ function fail(status, message, code = 'bad_request', details = null) {
 
 function clipText(value, max = 500) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** Keep line breaks in assistant replies so headings and lists stay readable. */
+function clipReply(value, max = MAX_REPLY_CHARS) {
+  return String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max).trim();
 }
 
 function intSetting(value, fallback, min, max) {
@@ -799,7 +808,8 @@ function extractModelOutput(out) {
     input: Number(usageRaw.prompt_tokens ?? usageRaw.input_tokens ?? usageRaw.inputTokens ?? 0) || null,
     output: Number(usageRaw.completion_tokens ?? usageRaw.output_tokens ?? usageRaw.outputTokens ?? 0) || null,
   } : null;
-  return { content, toolCalls, usage };
+  const finishReason = String(out?.choices?.[0]?.finish_reason ?? out?.finish_reason ?? '');
+  return { content, toolCalls, usage, finishReason };
 }
 
 function estimateTokens(text, lang) {
@@ -1011,7 +1021,7 @@ async function handleChat(request, env, auth, getEntitlements, limits) {
     messages,
     tools: TOOL_DEFINITIONS,
     tool_choice: 'auto',
-    max_completion_tokens: isFullPlan ? 650 : 500,
+    max_completion_tokens: isFullPlan ? MAX_PLAN_TOKENS : MAX_REPLY_TOKENS,
     temperature: 0.2,
     store: false,
   };
@@ -1026,6 +1036,8 @@ async function handleChat(request, env, auth, getEntitlements, limits) {
   const { model, parsed, out } = result;
   let content = parsed.content;
   let toolCalls = parsed.toolCalls;
+  let finishReason = parsed.finishReason;
+  let usage = parsed.usage ? { ...parsed.usage } : null;
   // Some models wrap a JSON answer (including tool calls) in plain text.
   if (!toolCalls.length) {
     const parsedReply = parseJsonReply(content);
@@ -1041,6 +1053,39 @@ async function handleChat(request, env, auth, getEntitlements, limits) {
     }
   }
 
+  // A response can stop mid-sentence when the model hits its token limit.
+  // Continue from the exact cut point so the user gets the full answer.
+  for (let attempt = 0; attempt < MAX_CONTINUATIONS; attempt += 1) {
+    if (finishReason !== 'length' || toolCalls.length || !content.trim()) break;
+    const continuation = {
+      messages: [
+        ...messages,
+        { role: 'assistant', content },
+        { role: 'user', content: 'Continue your previous answer exactly where it stopped. Do not repeat text already written. Finish the complete answer.' },
+      ],
+      max_completion_tokens: isFullPlan ? MAX_PLAN_TOKENS : MAX_REPLY_TOKENS,
+      temperature: 0.2,
+      store: false,
+    };
+    try {
+      const next = await callModelWithFallback(env, continuation);
+      const more = next.parsed.content || '';
+      if (!more.trim()) break;
+      content += more;
+      if (next.parsed.usage) {
+        usage = {
+          input: usage?.input && next.parsed.usage.input
+            ? usage.input + next.parsed.usage.input : (usage?.input || next.parsed.usage.input || null),
+          output: usage?.output && next.parsed.usage.output
+            ? usage.output + next.parsed.usage.output : (usage?.output || next.parsed.usage.output || null),
+        };
+      }
+      finishReason = next.parsed.finishReason;
+    } catch {
+      break;
+    }
+  }
+
   const { proposals, lead } = toolCalls.length
     ? normalizeProposals(toolCalls, context, now)
     : { proposals: [], lead: '' };
@@ -1053,9 +1098,9 @@ async function handleChat(request, env, auth, getEntitlements, limits) {
   };
   const reply = proposals.length
     ? clipText(lead || fallbackLead(proposals[0].kind), 600)
-    : clipText(content, 1800) || copy.empty;
+    : clipReply(content, MAX_REPLY_CHARS) || copy.empty;
   const outputForTokens = proposals.length ? JSON.stringify(proposals) : reply;
-  const neurons = estimateNeurons(model, parsed.usage, JSON.stringify(messages), outputForTokens, lang);
+  const neurons = estimateNeurons(model, usage, JSON.stringify(messages), outputForTokens, lang);
 
   let savedQuota;
   try {
