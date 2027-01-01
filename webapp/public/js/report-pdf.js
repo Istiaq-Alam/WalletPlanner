@@ -259,31 +259,55 @@ function categoryTable(info, base) {
   </table>`;
 }
 
+function rowsByDate(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const key = row.date || '';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
+  return map;
+}
+
 function ledgerMarkup(income, expense, totalIncomeMinor, totalExpenseMinor, base) {
   if (!income.length && !expense.length) {
     return `<div class="empty-box">${escapeHtml(t('settings.reportNoTransactions'))}</div>`;
   }
-  const count = Math.max(income.length, expense.length);
+  const incomeByDate = rowsByDate(income);
+  const expenseByDate = rowsByDate(expense);
+  // One date on both sides: income and expenses for that date line up.
+  const dates = [...new Set([...incomeByDate.keys(), ...expenseByDate.keys()])]
+    .filter(Boolean)
+    .sort();
   const body = [];
-  for (let index = 0; index < count; index += 1) {
-    const inc = income[index];
-    const exp = expense[index];
-    body.push(`<tr>
+  let incomeSerial = 0;
+  let expenseSerial = 0;
+  for (const date of dates) {
+    const incomeList = incomeByDate.get(date) || [];
+    const expenseList = expenseByDate.get(date) || [];
+    const count = Math.max(incomeList.length, expenseList.length);
+    for (let index = 0; index < count; index += 1) {
+      const inc = incomeList[index];
+      const exp = expenseList[index];
+      if (inc) incomeSerial += 1;
+      if (exp) expenseSerial += 1;
+      body.push(`<tr>
       ${inc ? `
-      <td class="center">${escapeHtml(localizeDigits(String(index + 1)))}</td>
+      <td class="center">${escapeHtml(localizeDigits(String(incomeSerial)))}</td>
       <td class="nowrap">${escapeHtml(localizeDigits(inc.date))}</td>
-      <td>${escapeHtml(inc.category || '—')}</td>
-      <td>${escapeHtml(inc.wallet || '—')}</td>
+      <td>${escapeHtml(inc.category)}</td>
+      <td>${escapeHtml(inc.wallet)}</td>
       <td class="num">${escapeHtml(rowMoney(inc))}</td>` : '<td></td><td></td><td></td><td></td><td></td>'}
       <td class="spacer"></td>
       ${exp ? `
-      <td class="center">${escapeHtml(localizeDigits(String(index + 1)))}</td>
+      <td class="center">${escapeHtml(localizeDigits(String(expenseSerial)))}</td>
       <td class="nowrap">${escapeHtml(localizeDigits(exp.date))}</td>
-      <td>${escapeHtml(exp.category || '—')}</td>
+      <td>${escapeHtml(exp.category)}</td>
       <td>${escapeHtml(exp.note || '—')}</td>
-      <td>${escapeHtml(exp.wallet || '—')}</td>
+      <td>${escapeHtml(exp.wallet)}</td>
       <td class="num">${escapeHtml(rowMoney(exp))}</td>` : '<td></td><td></td><td></td><td></td><td></td><td></td>'}
     </tr>`);
+    }
   }
   const totalLabel = `${t('settings.reportTotal')} (${base})`;
   return `<table class="ledger-table">

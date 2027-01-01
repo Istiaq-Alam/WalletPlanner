@@ -1713,7 +1713,7 @@ function openExportSheet(data) {
 
 /** Transaction rows as plain values, shared by every format. */
 function transactionRows(data) {
-  const categories = new Map(data.categories.map((row) => [row.id, row.name]));
+  const categories = new Map(data.categories.map((row) => [row.id, row]));
   const wallets = new Map(data.wallets.map((row) => [row.id, row]));
   return data.transactions
     .slice()
@@ -1728,7 +1728,9 @@ function transactionRows(data) {
         date: new Date(tx.transaction_at).toISOString().slice(0, 10),
         type: tx.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
         rawType: tx.type,
-        category: translateCategoryName(categories.get(tx.category_id)) || '',
+        category: translateCategoryName(categories.get(tx.category_id))
+          || tx.category_name_snapshot
+          || t('transactions.uncategorised'),
         wallet: wallet ? translateWalletName(wallet) : t(isCard ? 'settings.removedCard' : 'settings.removedWallet'),
         hasWallet: Boolean(wallet),
         isCard,
