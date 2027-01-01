@@ -20,11 +20,13 @@ class MainActivity : FlutterActivity() {
         private const val UPDATE_CHANNEL = "dev.pages.walletplanner/update"
         private const val NOTIFY_CHANNEL = "dev.pages.walletplanner/notify"
         private const val CLIPBOARD_CHANNEL = "dev.pages.walletplanner/clipboard"
+        private const val PDF_CHANNEL = "dev.pages.walletplanner/pdf"
         private const val NOTIFY_CHANNEL_ID = "walletplanner_chat"
     }
 
     private lateinit var reader: MrtFelicaReader
     private lateinit var updater: UpdateManager
+    private lateinit var pdfPrinter: PdfPrinter
     private var notifyChannel: MethodChannel? = null
     private var pendingNotificationUrl: String? = null
 
@@ -156,6 +158,18 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        pdfPrinter = PdfPrinter(this)
+        val pdfChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PDF_CHANNEL)
+        pdfChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "renderPdf" -> {
+                    val html = call.argument<String>("html") ?: ""
+                    pdfPrinter.render(html) { bytes -> result.success(bytes) }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         val localNotify = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFY_CHANNEL)
         notifyChannel = localNotify
         localNotify.setMethodCallHandler { call, result ->
@@ -179,6 +193,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         if (::updater.isInitialized) updater.destroy()
+        if (::pdfPrinter.isInitialized) pdfPrinter.destroy()
         super.onDestroy()
     }
 

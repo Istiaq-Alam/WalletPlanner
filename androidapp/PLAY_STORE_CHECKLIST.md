@@ -91,6 +91,7 @@ The release build enables R8 code shrinking and resource shrinking. `proguard-ru
 - [ ] Clear app data with airplane mode on and confirm the native **You are offline** screen shows **Retry** and **Scan MRT Card Offline**.
 - [ ] Check that a receipt photo can be selected from the file input.
 - [ ] Export a JSON/CSV/XLS backup and confirm the Android share sheet opens.
+- [ ] Export the WalletPlanner report PDF and confirm the shared file is a real A4 PDF with selectable text and the page header/footer on every page.
 - [ ] Check external links (`mailto:`, `rapidpass.com.bd`) open outside the app.
 - [ ] Confirm the hardware Back button goes back in the WebView and asks to close only at the root page.
 - [ ] Confirm the APK does not declare NFC as a required feature:

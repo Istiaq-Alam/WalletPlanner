@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/clipboard_service.dart';
 import '../services/mrt_nfc_service.dart';
+import '../services/pdf_printer_service.dart';
 import '../services/push_service.dart';
 import '../services/update_service.dart';
 import '../theme/native_palette.dart';
@@ -58,6 +59,8 @@ class _WebViewShellState extends State<WebViewShell>
   bool _offlineScanning = false;
   bool _wasBackgrounded = false;
   Map<String, dynamic>? _offlineScan;
+  String? _capturedPdfHtml;
+  DateTime? _capturedPdfHtmlAt;
   Timer? _offlineFallbackTimer;
   String? _googleClientIdCache;
   String? _pendingOpenPath;
@@ -391,6 +394,61 @@ class _WebViewShellState extends State<WebViewShell>
     };
   }
 
+  // Native Android PDF bridge. Report HTML is printed with the system WebView
+  // print engine, so the file keeps real text, A4 pages and page
+  // headers/footers on every page.
+  if (${Platform.isAndroid ? 'true' : 'false'}) {
+    window.WalletPlannerPdf = {
+      available: true,
+      save: function (html, filename) {
+        return new Promise(function (resolve) {
+          var tries = 0;
+          (function attempt() {
+            if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+              window.flutter_inappwebview.callHandler('walletPlannerPdf', {
+                html: String(html || ''),
+                filename: String(filename || '')
+              }).then(function (value) {
+                if (typeof value === 'string') {
+                  try { value = JSON.parse(value); } catch (e) { value = null; }
+                }
+                resolve(value || { error: 'failed' });
+              }).catch(function () { resolve({ error: 'failed' }); });
+              return;
+            }
+            if (tries++ > 150) { resolve({ error: 'bridge_unavailable' }); return; }
+            setTimeout(attempt, 20);
+          })();
+        });
+      }
+    };
+  }
+
+  // Older pages draw the report on a canvas before export. Keep the report
+  // HTML they put in the frame so the shell can print it to a real PDF.
+  if (${(Platform.isAndroid || Platform.isIOS) ? 'true' : 'false'}) {
+    try {
+      var frameProto = window.HTMLIFrameElement && window.HTMLIFrameElement.prototype;
+      var srcdocDesc = frameProto ? Object.getOwnPropertyDescriptor(frameProto, 'srcdoc') : null;
+      if (srcdocDesc && srcdocDesc.set && !window.__wpSrcdocHooked) {
+        window.__wpSrcdocHooked = true;
+        Object.defineProperty(frameProto, 'srcdoc', {
+          configurable: true,
+          get: srcdocDesc.get,
+          set: function (value) {
+            try {
+              if (typeof value === 'string' && value.length > 200 && value.indexOf('<html') >= 0) {
+                window.flutter_inappwebview.callHandler('walletPlannerPdfHtml', { html: value })
+                  .catch(function () {});
+              }
+            } catch (e) {}
+            return srcdocDesc.set.call(this, value);
+          }
+        });
+      }
+    } catch (e) {}
+  }
+
   // WebViews can lose the URL for programmatic target="_blank" links. Send
   // external links through the native bridge so payment and help pages always
   // open in the system browser.
@@ -697,8 +755,18 @@ class _WebViewShellState extends State<WebViewShell>
         }
         final rawName = (params['filename'] ?? '').toString().trim();
         final safeName = _safeFileName(rawName);
+        if (safeName.isEmpty) return <String, dynamic>{'error': 'empty_file'};
+        final mime = _safeMimeType(params['mime']?.toString() ?? '', safeName);
+        // Android prints report HTML with the system WebView print engine when
+        // the page used its canvas fallback. This keeps real text, A4 pages
+        // and page headers/footers on every page.
+        Uint8List? nativePdf;
+        if (Platform.isAndroid && mime == 'application/pdf') {
+          final html = _takeCapturedPdfHtml();
+          if (html != null) nativePdf = await PdfPrinterService.render(html);
+        }
         final rawBase64 = (params['base64'] ?? '').toString();
-        if (safeName.isEmpty || rawBase64.isEmpty) {
+        if (nativePdf == null && rawBase64.isEmpty) {
           return <String, dynamic>{'error': 'empty_file'};
         }
         // Keep the bridge payload bounded (about 45 MB of file data).
@@ -706,13 +774,16 @@ class _WebViewShellState extends State<WebViewShell>
           return <String, dynamic>{'error': 'file_too_large'};
         }
         Uint8List bytes;
-        try {
-          bytes = base64Decode(rawBase64);
-        } catch (_) {
-          return <String, dynamic>{'error': 'bad_payload'};
+        if (nativePdf != null && nativePdf.isNotEmpty) {
+          bytes = nativePdf;
+        } else {
+          try {
+            bytes = base64Decode(rawBase64);
+          } catch (_) {
+            return <String, dynamic>{'error': 'bad_payload'};
+          }
         }
         if (bytes.isEmpty) return <String, dynamic>{'error': 'empty_file'};
-        final mime = _safeMimeType(params['mime']?.toString() ?? '', safeName);
         try {
           final file = await _writeExportFile(safeName, bytes);
           await _shareSavedFile(file, mime, safeName);
@@ -720,6 +791,69 @@ class _WebViewShellState extends State<WebViewShell>
         } catch (_) {
           return <String, dynamic>{'error': 'save_failed'};
         }
+      },
+    );
+  }
+
+  String? _takeCapturedPdfHtml() {
+    final html = _capturedPdfHtml;
+    final at = _capturedPdfHtmlAt;
+    _capturedPdfHtml = null;
+    _capturedPdfHtmlAt = null;
+    if (html == null || at == null) return null;
+    if (DateTime.now().difference(at) > const Duration(minutes: 3)) {
+      return null;
+    }
+    return html;
+  }
+
+  void _registerPdfHandler(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerPdf',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) {
+          return <String, dynamic>{'error': 'forbidden'};
+        }
+        Map<String, dynamic> params = <String, dynamic>{};
+        if (args.isNotEmpty && args[0] is Map) {
+          params = Map<String, dynamic>.from(args[0] as Map);
+        }
+        final html = (params['html'] ?? '').toString();
+        final rawName = (params['filename'] ?? '').toString().trim();
+        var safeName = _safeFileName(rawName);
+        if (safeName.isEmpty) safeName = 'walletplanner-report.pdf';
+        if (!safeName.toLowerCase().endsWith('.pdf')) safeName = '$safeName.pdf';
+        if (html.trim().isEmpty) {
+          return <String, dynamic>{'error': 'empty_report'};
+        }
+        final bytes = await PdfPrinterService.render(html);
+        if (bytes == null || bytes.isEmpty) {
+          return <String, dynamic>{'error': 'render_failed'};
+        }
+        try {
+          final file = await _writeExportFile(safeName, bytes);
+          await _shareSavedFile(file, 'application/pdf', safeName);
+          return <String, dynamic>{'ok': true, 'name': safeName};
+        } catch (_) {
+          return <String, dynamic>{'error': 'save_failed'};
+        }
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'walletPlannerPdfHtml',
+      callback: (args) async {
+        final pageUrl = await controller.getUrl();
+        if (!_isAllowedHost(pageUrl)) return false;
+        Map<String, dynamic> params = <String, dynamic>{};
+        if (args.isNotEmpty && args[0] is Map) {
+          params = Map<String, dynamic>.from(args[0] as Map);
+        }
+        final html = (params['html'] ?? '').toString();
+        if (html.trim().isEmpty) return false;
+        _capturedPdfHtml = html;
+        _capturedPdfHtmlAt = DateTime.now();
+        return true;
       },
     );
   }
@@ -1293,6 +1427,7 @@ class _WebViewShellState extends State<WebViewShell>
                   _registerPushHandler(controller);
                   _registerOpenHandler(controller);
                   _registerDownloadHandler(controller);
+                  _registerPdfHandler(controller);
                   _registerUpdateHandler(controller);
                 },
                 onLoadStop: _onLoadStop,

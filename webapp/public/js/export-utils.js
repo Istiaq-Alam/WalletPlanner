@@ -16,6 +16,7 @@ export function isNativeWebView() {
     if (document.documentElement.getAttribute('data-native-app') === 'true') return true;
     if (window.WalletPlannerUpdate && window.WalletPlannerUpdate.available === true) return true;
     if (window.WalletPlannerDownload && window.WalletPlannerDownload.available === true) return true;
+    if (window.WalletPlannerPdf && window.WalletPlannerPdf.available === true) return true;
     if (window.flutter_inappwebview) return true;
   } catch { /* browser */ }
   return false;
@@ -290,6 +291,18 @@ function openPrintWindow(html) {
  */
 export async function exportHtmlReport(html, filename) {
   if (isNativeWebView()) {
+    // The Android app prints the report with the system WebView print engine:
+    // real A4 pages with text and a header/footer on every page.
+    const pdfBridge = window.WalletPlannerPdf;
+    if (pdfBridge && pdfBridge.available === true && typeof pdfBridge.save === 'function') {
+      try {
+        const saved = await pdfBridge.save(html, filename);
+        if (saved && saved.ok === true) return 'downloaded';
+        console.warn('Native PDF export failed:', saved?.error || 'render_failed');
+      } catch (error) {
+        console.warn('Native PDF export failed:', error?.message || error);
+      }
+    }
     const blob = await htmlToPdfBlob(html);
     if (!blob) return 'blocked';
     await downloadBlobFile(filename, blob, 'application/pdf');

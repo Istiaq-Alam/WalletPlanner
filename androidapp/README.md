@@ -48,6 +48,14 @@ Ambient taps dispatch `window.dispatchEvent(new CustomEvent('wp:nfc-card-scanned
 { detail: payload }))` while the foreground passive listener is active. The web
 app listens with `initPassiveMrtScanListener()`.
 
+PDF export:
+
+- `window.WalletPlannerPdf.save(html, filename)` → prints report HTML with the
+  Android WebView print engine (`PdfPrinter.kt` + `PdfPrint.kt`, MethodChannel
+  `dev.pages.walletplanner/pdf`) and opens the share sheet with a real A4 PDF.
+  The print CSS keeps `@page` size, page breaks and the page header/footer on
+  every page. The page falls back to its canvas PDF when the bridge fails.
+
 ## iOS build
 
 ### Quick steps
