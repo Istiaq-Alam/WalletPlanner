@@ -3,7 +3,7 @@
    scripts and styles arrive on the next load without a version change.
    API: network first, cached response when offline. */
 
-const VERSION = 'wallet-planner-v1.3.0';
+const VERSION = 'wallet-planner-v1.3.1';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 
@@ -54,6 +54,7 @@ const SHELL = [
   '/js/chat-viewport.js',
   '/js/chat-reactions.js',
   '/js/trip-report.js',
+  '/js/report-pdf.js',
   '/js/export-utils.js',
   '/js/automation.js',
   '/js/mrt.js',

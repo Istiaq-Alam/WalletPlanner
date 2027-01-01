@@ -27,6 +27,7 @@ import { processAutomations, nextRecurringOccurrence } from '../automation.js';
 import { openMrtSetupSheet } from './mrt-sheets.js';
 import { openPremiumSheet } from './family.js';
 import { downloadBlobFile, exportHtmlReport } from '../export-utils.js';
+import { buildReportPdfHtml } from '../report-pdf.js';
 import { PERF_OPTIONS, getPerformanceMode, setPerformanceMode } from '../perf.js';
 import {
   isMetroWallet, mrtCardType, categoryIconKey, mrtCardNumber, mrtChipId, maskMrtIdentifier,
@@ -1727,8 +1728,8 @@ function transactionRows(data) {
         date: new Date(tx.transaction_at).toISOString().slice(0, 10),
         type: tx.type === 'income' ? t('settings.typeIncome') : t('settings.typeExpense'),
         rawType: tx.type,
-        category: categories.get(tx.category_id) || '',
-        wallet: wallet?.name || t(isCard ? 'settings.removedCard' : 'settings.removedWallet'),
+        category: translateCategoryName(categories.get(tx.category_id)) || '',
+        wallet: wallet ? translateWalletName(wallet) : t(isCard ? 'settings.removedCard' : 'settings.removedWallet'),
         hasWallet: Boolean(wallet),
         isCard,
         // Each row keeps its own currency, so a report is never mislabelled.
@@ -1991,114 +1992,14 @@ function exportInsights(data) {
   return out;
 }
 
-function pdfSummaryTable(summaries) {
-  if (!summaries.length) return '';
-  return `<table>
-    <thead><tr>
-      <th>${escapeHtml(t('settings.reportWallet'))}</th>
-      <th>${escapeHtml(t('settings.reportType'))}</th>
-      <th class="num">${escapeHtml(t('settings.reportIncome'))}</th>
-      <th class="num">${escapeHtml(t('settings.reportExpense'))}</th>
-      <th class="num">${escapeHtml(t('settings.reportNetAmount'))}</th>
-      <th class="num">${escapeHtml(t('settings.reportBalance'))}</th>
-    </tr></thead>
-    <tbody>${summaries.map((row) => `<tr>
-      <td>${escapeHtml(row.name)}</td>
-      <td>${escapeHtml(row.type)}</td>
-      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.income))}</td>
-      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.expense))}</td>
-      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.net))}</td>
-      <td class="num">${escapeHtml(row.symbol + exportMoney(row, row.balance))}</td>
-    </tr>`).join('')}</tbody>
-  </table>`;
-}
-
-function pdfBarChart(summaries, emptyKey) {
-  if (!summaries.length) return `<p class="empty">${escapeHtml(t(emptyKey))}</p>`;
-  const max = Math.max(1, ...summaries.flatMap((row) => [row.income, row.expense]));
-  return `<div class="chart">${summaries.map((row) => `
-    <div class="bar-row">
-      <p class="bar-name">${escapeHtml(row.name)} <span>${escapeHtml(row.currency)}</span></p>
-      <div class="bar-line"><span class="bar-label">${escapeHtml(t('settings.reportIncome'))}</span>
-        <span class="bar-track"><span class="bar-fill income" style="width:${Math.max(2, Math.round((row.income / max) * 100))}%"></span></span>
-        <span class="bar-value">${escapeHtml(row.symbol + exportMoney(row, row.income))}</span></div>
-      <div class="bar-line"><span class="bar-label">${escapeHtml(t('settings.reportExpense'))}</span>
-        <span class="bar-track"><span class="bar-fill expense" style="width:${Math.max(2, Math.round((row.expense / max) * 100))}%"></span></span>
-        <span class="bar-value">${escapeHtml(row.symbol + exportMoney(row, row.expense))}</span></div>
-    </div>`).join('')}</div>`;
-}
-
-function pdfDetailTable(rows) {
-  if (!rows.length) return '';
-  return `<table>
-    <thead><tr>
-      <th>${escapeHtml(t('settings.reportDate'))}</th>
-      <th>${escapeHtml(t('settings.reportType'))}</th>
-      <th>${escapeHtml(t('settings.reportCategory'))}</th>
-      <th>${escapeHtml(t('settings.reportWallet'))}</th>
-      <th class="num">${escapeHtml(t('settings.reportAmount'))}</th>
-      <th>${escapeHtml(t('settings.reportNote'))}</th>
-    </tr></thead>
-    <tbody>${rows.map((row) => `<tr>
-      <td>${escapeHtml(row.date)}</td>
-      <td>${escapeHtml(row.type)}</td>
-      <td>${escapeHtml(row.category)}</td>
-      <td>${escapeHtml(row.wallet)}</td>
-      <td class="num">${escapeHtml(row.symbol + row.amount)}</td>
-      <td>${escapeHtml(row.note)}</td>
-    </tr>`).join('')}</tbody>
-  </table>`;
-}
-
 /** Open a print-ready report in browsers, or download a real PDF in the app. */
 async function exportPdf(data) {
-  const { rows, walletSummaries, cardSummaries, walletRows, cardRows } = reportSections(data);
-  const insights = exportInsights(data);
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(t('settings.reportTitleWithDate', { date: todayInputValue() }))}</title>
-  <style>
-    body { font: 12px/1.5 -apple-system, Segoe UI, Roboto, sans-serif; color: #1E2422; padding: 28px; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
-    h2 { font-size: 15px; margin: 26px 0 10px; color: #056B55; border-bottom: 1px solid #E8ECEA; padding-bottom: 6px; }
-    p.meta { color: #64706B; margin: 0 0 18px; }
-    p.empty { color: #64706B; margin: 0 0 10px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; page-break-inside: auto; }
-    tr { page-break-inside: avoid; }
-    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #E8ECEA; }
-    th { background: #E7F6F2; color: #056B55; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .chart { display: grid; gap: 10px; margin-bottom: 14px; }
-    .bar-row { border: 1px solid #E8ECEA; border-radius: 12px; padding: 10px 12px; page-break-inside: avoid; }
-    .bar-name { margin: 0 0 6px; font-weight: 700; }
-    .bar-name span { color: #64706B; font-weight: 500; margin-left: 4px; }
-    .bar-line { display: grid; grid-template-columns: 62px 1fr 92px; align-items: center; gap: 8px; margin: 3px 0; }
-    .bar-label { color: #64706B; font-size: 11px; }
-    .bar-track { height: 10px; border-radius: 999px; background: #EDF1EF; overflow: hidden; }
-    .bar-fill { display: block; height: 100%; border-radius: 999px; }
-    .bar-fill.income { background: #078A6E; }
-    .bar-fill.expense { background: #E53935; }
-    .bar-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .insights { margin: 0 0 12px; padding-left: 18px; }
-    .insights li { margin: 4px 0; }
-    @media print { body { padding: 0; } h2 { page-break-after: avoid; } }
-  </style></head><body>
-  <h1>${escapeHtml(t('settings.reportTitle'))}</h1>
-  <p class="meta">${escapeHtml(t('settings.reportMeta', { name: getActiveAccount()?.name || '', count: rows.length, date: todayInputValue() }))}</p>
-
-  <h2>${escapeHtml(t('settings.reportWalletSummary'))}</h2>
-  ${pdfBarChart(walletSummaries, 'settings.reportNoWallets')}
-  ${pdfSummaryTable(walletSummaries)}
-  ${pdfDetailTable(walletRows)}
-
-  <h2>${escapeHtml(t('settings.reportCardSummary'))}</h2>
-  ${pdfBarChart(cardSummaries, 'settings.reportNoCards')}
-  ${pdfSummaryTable(cardSummaries)}
-  ${pdfDetailTable(cardRows)}
-
-  <h2>${escapeHtml(t('settings.reportInsights'))}</h2>
-  ${insights.length
-    ? `<ul class="insights">${insights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
-    : `<p class="empty">${escapeHtml(t('settings.reportNoWallets'))}</p>`}
-  </body></html>`;
+  const sections = reportSections(data);
+  const html = buildReportPdfHtml(data, {
+    ...sections,
+    insights: exportInsights(data),
+    accountName: getActiveAccount()?.name || '',
+  });
   try {
     const mode = await exportHtmlReport(html, `wallet-planner-report-${todayInputValue()}.pdf`);
     if (mode === 'blocked') toast(t('settings.pdfBlocked'), 'error');
