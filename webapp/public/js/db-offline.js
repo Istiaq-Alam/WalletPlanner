@@ -997,8 +997,8 @@ export function saveSettings(patch, { sync = true } = {}) {
   return next;
 }
 
-/** Preferences that follow the account. Theme stays a per-device choice. */
-export const SYNCED_SETTING_KEYS = ['currency', 'locale', 'accent', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor', 'notifications_enabled', 'notification_times', 'notification_timezone'];
+/** Preferences that follow the account. Theme and accent stay per-device choices. */
+export const SYNCED_SETTING_KEYS = ['currency', 'locale', 'skin', 'monthly_income_minor', 'monthly_savings_target_minor', 'notifications_enabled', 'notification_times', 'notification_timezone'];
 
 export function settingsRowId(userId = activeUserId) {
   return userId ? `set_${userId}` : null;

@@ -24,6 +24,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
   <link rel="stylesheet" href="/css/skins.css" />
   <link rel="stylesheet" href="/css/performance.css" />
   <script type="module" src="/js/ui.js"></script>
+  <script src="/js/accent.js"></script>
   <script nonce="${nonce}">
     (function () {
       try {
@@ -31,7 +32,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
         var theme = raw.theme || 'auto';
         var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.documentElement.dataset.accent = raw.accent || 'teal';
+        if (window.WPAccent) window.WPAccent.applyAccent(document.documentElement, raw.accent);
         var skin = raw.skin;
         if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
         document.documentElement.dataset.skin = skin;
@@ -530,12 +531,13 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       { id: 'liquidglass', label: 'Glass' },
       { id: 'vertexone', label: 'Vertex' },
     ];
-    const ACCENT_CHOICES = [
-      { id: 'teal', label: 'Teal', color: '#0f6f5c' },
-      { id: 'blue', label: 'Blue', color: '#1c5fa8' },
-      { id: 'clay', label: 'Clay', color: '#a1502f' },
-      { id: 'plum', label: 'Plum', color: '#6d4a7c' },
-    ];
+    const ACCENT_CHOICES = (window.WPAccent ? window.WPAccent.PALETTE : ['#078a6e'])
+      .map((color) => ({ id: color, label: color, color }));
+
+    function isCurrentAccent(value, hex) {
+      if (!window.WPAccent) return (value || 'teal') === hex;
+      return !window.WPAccent.isDefaultAccent(value) && window.WPAccent.normalizeAccent(value) === hex;
+    }
 
     // Same keys and rules as the app (db-offline.js saveSettings, settings.js applyTheme).
     function readSettings() {
@@ -550,7 +552,7 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
       const dark = settings.theme === 'dark'
         || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      document.documentElement.dataset.accent = settings.accent || 'teal';
+      if (window.WPAccent) window.WPAccent.applyAccent(document.documentElement, settings.accent);
       var skin = settings.skin;
       if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
       document.documentElement.dataset.skin = skin;
@@ -573,12 +575,12 @@ export function renderAdminPage({ user, path, nonce, sessionToken }) {
             \${SKIN_CHOICES.map((k) => \`<button type="button" data-admin-skin="\${k.id}" aria-pressed="\${skin === k.id}">\${k.label}</button>\`).join('')}
           </div>
         </div>
-        \${skin === 'classic' ? \`<div class="set-row">
+        <div class="set-row">
           <span class="label">Accent</span>
           <div class="swatches" role="group" aria-label="Accent colour">
-            \${ACCENT_CHOICES.map((a) => \`<button class="swatch" type="button" data-admin-accent="\${a.id}" style="background:\${a.color}" aria-label="\${a.label}" aria-pressed="\${(s.accent || 'teal') === a.id}"></button>\`).join('')}
+            \${ACCENT_CHOICES.map((a) => \`<button class="swatch" type="button" data-admin-accent="\${a.id}" style="background:\${a.color}" aria-label="\${a.label}" aria-pressed="\${isCurrentAccent(s.accent, a.color)}"></button>\`).join('')}
           </div>
-        </div>\` : ''}
+        </div>
       </div>\`;
     }
 

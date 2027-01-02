@@ -42,17 +42,6 @@ import {
   clearSeenClipHashes, isClipboardBridgeAvailable, openManualPasteSms,
 } from '../clipboard-tx.js';
 
-const ACCENTS = [
-  { id: 'teal', color: '#0f6f5c' },
-  { id: 'blue', color: '#1c5fa8' },
-  { id: 'clay', color: '#a1502f' },
-  { id: 'plum', color: '#6d4a7c' },
-  { id: 'rose', color: '#b03a5b' },
-  { id: 'amber', color: '#9a6b0f' },
-  { id: 'forest', color: '#22734a' },
-  { id: 'midnight', color: '#35397f' },
-];
-
 /* Theme styles. Each one is a full re-skin from css/skins.css. */
 const SKINS = [
   { id: 'classic', thumb: 'linear-gradient(135deg, #00C698 0%, #078A6E 60%, #056B55 100%)' },
@@ -138,9 +127,9 @@ export function applyTheme() {
   const dark = settings.theme === 'dark'
     || (settings.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.dataset.accent = settings.accent || 'teal';
   const skin = normalizeSkin(settings.skin);
   document.documentElement.dataset.skin = skin;
+  if (window.WPAccent) window.WPAccent.applyAccent(document.documentElement, settings.accent);
   applyGlassBackground(skin);
   /* Two metas exist (light and dark media). Each one needs its own colour,
      else the dark browser bar keeps the classic tint under a new skin. */
@@ -186,6 +175,9 @@ export async function render(root) {
   const account = getActiveAccount();
   const accountPhoto = /^https:\/\//.test(account?.avatar || '') ? account.avatar : '';
   const skin = normalizeSkin(settings.skin);
+  const accentDot = window.WPAccent && !window.WPAccent.isDefaultAccent(settings.accent)
+    ? window.WPAccent.normalizeAccent(settings.accent)
+    : 'var(--accent-primary)';
   const perfMode = getPerformanceMode();
   const isGlass = skin === 'liquidglass';
   const glassBg = getGlassBackground();
@@ -386,19 +378,12 @@ export async function render(root) {
           ${glassBg ? `<button class="btn danger" type="button" data-clear-glass-bg>${t('settings.glassBackgroundRemove')}</button>` : ''}
         </div>
       </div>` : ''}
-      ${skin === 'classic' ? `
-      <div class="setting-row setting-row-block">
+      <button class="setting-row" type="button" data-open-accent aria-haspopup="dialog">
         <span class="setting-icon setting-icon-plum">${icon('sparkles', 20)}</span>
         <span class="setting-main"><span class="setting-title">${t('settings.accent')}</span><span class="setting-sub">${t('settings.accentSub')}</span></span>
-        <div class="swatches" role="group" aria-label="${t('settings.accentAria')}">
-          ${ACCENTS.map((accent) => `<button class="swatch" type="button" data-accent="${accent.id}"
-            style="background:${accent.color}" aria-label="${t(`settings.accents.${accent.id}`)}" aria-pressed="${settings.accent === accent.id}"></button>`).join('')}
-        </div>
-      </div>` : `
-      <div class="setting-row">
-        <span class="setting-icon setting-icon-soft">${icon('sparkles', 20)}</span>
-        <span class="setting-main"><span class="setting-title">${t('settings.accent')}</span><span class="setting-sub">${t('settings.accentFixedSub')}</span></span>
-      </div>`}
+        <span class="accent-current" style="background:${accentDot}" aria-hidden="true"></span>
+        <span class="setting-chevron">${icon('chevronRight', 18)}</span>
+      </button>
     </div>
 
     <p class="settings-section-title">${t('settings.sectionCategories')}</p>
@@ -786,13 +771,7 @@ export async function render(root) {
       render(root);
     });
   });
-  root.querySelectorAll('[data-accent]').forEach((button) => {
-    button.addEventListener('click', () => {
-      saveSettings({ accent: button.dataset.accent });
-      applyTheme();
-      render(root);
-    });
-  });
+  root.querySelector('[data-open-accent]')?.addEventListener('click', () => openAccentSheet(root));
   root.querySelectorAll('[data-set-skin]').forEach((button) => {
     button.addEventListener('click', () => {
       saveSettings({ skin: button.dataset.setSkin });
@@ -906,6 +885,118 @@ function openLanguageSheet(root) {
           render(root);
         });
       });
+    },
+  });
+}
+
+function parseAccentHex(text) {
+  let value = String(text || '').trim().toLowerCase();
+  if (!value.startsWith('#')) value = `#${value}`;
+  if (/^#[0-9a-f]{3}$/.test(value)) value = `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
+  return /^#[0-9a-f]{6}$/.test(value) ? value : null;
+}
+
+/* Accent colour picker. The value is stored on this device only: it is not
+   sent to the server, the API or D1. It works in every theme style. */
+function openAccentSheet(root) {
+  const api = window.WPAccent;
+  if (!api) return;
+  const settings = getSettings();
+  const themeDefault = api.normalizeAccent(
+    getComputedStyle(document.documentElement).getPropertyValue('--accent-primary'),
+  );
+  const current = api.isDefaultAccent(settings.accent) ? themeDefault : api.normalizeAccent(settings.accent);
+  openSheet({
+    title: t('settings.accentSheetTitle'),
+    render: () => `
+      <div class="sheet-head"><h2 class="sheet-title">${t('settings.accentSheetTitle')}</h2>
+        <button class="icon-btn" type="button" data-act="close" aria-label="${t('common.close')}">${icon('close')}</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <span class="label">${t('settings.accentPalette')}</span>
+          <div class="accent-palette" role="group" aria-label="${t('settings.accentAria')}">
+            ${api.PALETTE.map((hex) => `<button class="swatch accent-swatch" type="button" data-accent-hex="${hex}"
+              style="background:${hex}" aria-label="${hex}" aria-pressed="${hex === current}"></button>`).join('')}
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="accent-hex">${t('settings.accentCustom')}</label>
+          <div class="accent-custom-row">
+            <input class="accent-picker" id="accent-picker" type="color" value="${current}" aria-label="${t('settings.accentCustom')}" />
+            <input class="input" id="accent-hex" type="text" inputmode="text" autocomplete="off" spellcheck="false"
+              maxlength="7" value="${current}" aria-label="${t('settings.accentHex')}" />
+          </div>
+          <p class="field-hint">${t('settings.accentHexHint')}</p>
+          <p class="field-error" id="accent-error" hidden>${t('settings.accentHexInvalid')}</p>
+        </div>
+        <div class="accent-preview" id="accent-preview">
+          <span class="label">${t('settings.accentPreview')}</span>
+          <span class="accent-preview-row">
+            <span class="accent-preview-btn">${t('settings.accentPreviewButton')}</span>
+            <span class="accent-preview-chip">${t('settings.accentPreviewChip')}</span>
+            <span class="accent-preview-link">${t('settings.accentPreviewLink')}</span>
+          </span>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn" type="button" data-act="reset">${t('settings.accentReset')}</button>
+          <button class="btn primary" type="button" data-act="apply">${t('settings.accentApply')}</button>
+        </div>
+      </div>`,
+    mount: (sheet, close) => {
+      let selected = current;
+      const preview = sheet.querySelector('#accent-preview');
+      const picker = sheet.querySelector('#accent-picker');
+      const hexInput = sheet.querySelector('#accent-hex');
+      const error = sheet.querySelector('#accent-error');
+      const paint = (syncHex) => {
+        const tokens = api.accentTokens(selected, document.documentElement.dataset.theme === 'dark');
+        preview.style.setProperty('--accent-primary', tokens.primary);
+        preview.style.setProperty('--accent-strong', tokens.strong);
+        preview.style.setProperty('--accent-bright', tokens.bright);
+        preview.style.setProperty('--accent-weak', tokens.weak);
+        preview.style.setProperty('--accent-gradient', tokens.gradient);
+        preview.style.setProperty('--accent-contrast', tokens.contrast);
+        sheet.querySelectorAll('[data-accent-hex]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.accentHex === selected)));
+        picker.value = selected;
+        if (syncHex) hexInput.value = selected;
+        error.hidden = true;
+      };
+      sheet.querySelectorAll('[data-act="close"]').forEach((b) => b.addEventListener('click', close));
+      sheet.querySelectorAll('[data-accent-hex]').forEach((b) => b.addEventListener('click', () => {
+        selected = b.dataset.accentHex;
+        paint(true);
+      }));
+      picker.addEventListener('input', () => {
+        const value = parseAccentHex(picker.value);
+        if (!value) return;
+        selected = value;
+        paint(true);
+      });
+      hexInput.addEventListener('input', () => {
+        const value = parseAccentHex(hexInput.value);
+        if (!value) return;
+        selected = value;
+        paint(false);
+      });
+      sheet.querySelector('[data-act="reset"]').addEventListener('click', () => {
+        selected = api.DEFAULT_ACCENT;
+        paint(true);
+      });
+      sheet.querySelector('[data-act="apply"]').addEventListener('click', () => {
+        const value = parseAccentHex(hexInput.value);
+        if (!value) {
+          error.hidden = false;
+          hexInput.focus();
+          return;
+        }
+        saveSettings({ accent: value });
+        applyTheme();
+        closeSheet();
+        toast(t('settings.accentSaved'));
+        render(root);
+      });
+      paint(true);
     },
   });
 }

@@ -30,6 +30,7 @@ const SHELL = [
   '/css/splash.css',
   '/css/tour.css',
   '/css/walletner.css',
+  '/js/accent.js',
   '/js/boot.js',
   '/js/app.js',
   '/js/splash.js',

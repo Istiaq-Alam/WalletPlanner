@@ -6,7 +6,7 @@
     var theme = raw.theme || 'auto';
     var dark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.documentElement.dataset.accent = raw.accent || 'teal';
+    if (window.WPAccent) window.WPAccent.applyAccent(document.documentElement, raw.accent);
     var skin = raw.skin;
     if (skin !== 'classic' && skin !== 'liquidglass' && skin !== 'vertexone') skin = 'classic';
     document.documentElement.dataset.skin = skin;
